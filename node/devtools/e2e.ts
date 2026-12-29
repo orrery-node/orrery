@@ -10133,6 +10133,24 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       !!nlOne?.error && !nlOne.text && nlAsked.join() === 'long,typed,long' && nlCame.map((r) => r.ok).join() === 'false,true,true' && nlThen.join() === 'true,false' && !!nlTyped?.text.trim() && !nlTyped.error
       && nlUnits === bsUnits(nlTyped.cost) + bsUnits(nlCame[1]?.paid) && nlTakes(true) && nlLate > 11_000 && bsUnits(nlCame[2]?.paid) > 5n * bsUnits(nlCame[1]?.paid) && nlSaid.length === 2,
       nl ? `the file: ${nlOne?.error || nlOne?.text} \u00b7 the site asked ${nlAsked.join(', ')}: ${nlCame.map((r) => (r.ok ? `$${r.paid}` : 'no')).join(', ')} \u00b7 typed ${nlThen[0] ? 'yes' : 'no'}, files ${nlThen[1] ? 'yes' : 'no'}, later ${nlTakes(true) ? 'yes' : 'no'} \u00b7 ${nlSaid.join(' / ')}` : 'the site does not tell the two apart');
+    // The same server turning everything away: the node is up all the while, so only this record can tell whoever runs it.
+    const upRows = await import(`../../web/src/lib/${'genesis-rows'}.ts`) as { genesisRows(e: unknown, paid: null, now: number, team: string[]): unknown[] };
+    const upStand = await import(`../../web/src/lib/${'standing'}.ts`) as { standing(rows: unknown, a: string, t: null, now: number, away: unknown): unknown; monitorAnswer(s: unknown, ok: boolean): { status: number; body: { on?: boolean; turnedAway?: { models: string[]; all: boolean; since: string } } } };
+    const upSays = () => upStand.monitorAnswer(upStand.standing(upRows.genesisRows([...registry.entries.values()], null, Date.now(), []), bsAt, null, Date.now(), (nl as unknown as { away?(a: string): unknown[] } | null)?.away?.(bsAt) ?? []), true);
+    const upBefore = upSays(), upCame = nlCame.length;
+    porchRoom = 0;
+    nlNow += nlMod?.LOOK_AGAIN_MS ?? 0;
+    const upFrom = nlNow;
+    nl?.turnedAway(bsAt, 'porch-8b');
+    if (nl) await nlHeard(upCame + 1);
+    const upAway = upSays(), upTakes = nlTakes(false);
+    porchRoom = Infinity;
+    if (nl) { nlNow += nlMod!.LOOK_AGAIN_MS; nl.look(registry.usable()); await nlHeard(upCame + 2); }
+    const upAfter = upSays();
+    check('a node that is up while its model server turns every question away: its page and the address an uptime monitor watches say so, with the model and since when, nobody is sent to it, and both are back once it answers one',
+      upBefore.status === 200 && !upBefore.body.turnedAway && upAway.status === 503 && upAway.body.on === true && !upTakes
+      && JSON.stringify(upAway.body.turnedAway) === JSON.stringify({ models: ['porch-8b'], all: true, since: new Date(upFrom).toISOString() }) && upAfter.status === 200 && !upAfter.body.turnedAway && nlTakes(false),
+      `${upBefore.status}, ${upAway.status} with ${JSON.stringify(upAway.body.turnedAway)}, ${upAfter.status} \u00b7 the site asked ${nlCame.length - upCame} more: ${nlCame.slice(upCame).map((r) => (r.ok ? 'answered' : 'turned away')).join(', ')}`);
     // A lease mostly comes as a PDF, and a long one does not fit in one question. The browser takes the words out of it and
     // sends the parts closest to what was asked, looked up again for the next question.
     const loFrom = bsHeld.length, loBefore = bsSigned(), loHeard: string[] = [];

@@ -14,7 +14,10 @@ export type Came = { ok: boolean; byModel?: boolean };
 export const LOOK_AGAIN_MS = 10 * 60_000;
 export const LEFT_AT_MOST_MS = 60 * 60_000;
 
-type State = { off: boolean; wait: number; next: number };
+/** A model that is left out for every question, and the first of the site's own that was turned away. */
+export type Away = { model: string; since: number };
+
+type State = { off: boolean; wait: number; next: number; since?: number };
 type Shown = { address: string; manifest: { models: readonly { id: string }[] } | null };
 const keyOf = ({ address, model, long }: Look) => `${long ? 'long' : 'any'} ${address} ${model}`;
 const lookOf = (key: string): Look => {
@@ -31,6 +34,12 @@ export class NotNow {
     return !!this.m.get(keyOf({ address, model }))?.off || (long && !!this.m.get(keyOf({ address, model, long }))?.off);
   }
 
+  /** The models a node lists and its model server turns away, for whoever runs it. One that only has no room for a long
+   * question answers the others, and is not among them. */
+  away(address: string): Away[] {
+    return [...this.m].filter(([key, s]) => s.off && key.startsWith(`any ${address} `)).map(([key, s]) => ({ model: lookOf(key).model, since: s.since! })).sort((a, b) => a.since - b.since);
+  }
+
   /** What one of the site's own questions came to, whoever sent it: a round, an operator's press, or this. */
   heard(n: Look, came: Came) {
     const { address, model, long } = n, key = keyOf(n), was = this.m.get(key);
@@ -39,7 +48,7 @@ export class NotNow {
       if (was?.off) this.log(`${address.slice(0, 6)} answers ${long ? 'long questions ' : ''}with ${model} again`);
     } else if (came.byModel) {
       const wait = was?.off ? Math.min(LEFT_AT_MOST_MS, was.wait * 2) : LOOK_AGAIN_MS;
-      this.m.set(key, { off: true, wait, next: this.now() + wait });
+      this.m.set(key, { off: true, wait, next: this.now() + wait, since: (was?.off && was.since) || this.now() });
       if (!was?.off) this.log(`${address.slice(0, 6)} has a model server that turns ${long ? 'a long question to ' : ''}${model} away: not offered ${long ? 'for one ' : ''}until it answers with it`);
       // It may have been the model and not the length: a typed question tells.
       if (long && !was?.off) this.turnedAway(address, model);
@@ -50,7 +59,7 @@ export class NotNow {
   turnedAway(address: string, model: string, long = false) {
     const n: Look = { address, model, ...(long ? { long } : {}) }, key = keyOf(n), was = this.m.get(key);
     if (was && was.next > this.now()) return;
-    this.m.set(key, { off: was?.off ?? false, wait: was?.wait ?? LOOK_AGAIN_MS, next: this.now() + (was?.wait ?? LOOK_AGAIN_MS) });
+    this.m.set(key, { off: was?.off ?? false, wait: was?.wait ?? LOOK_AGAIN_MS, next: this.now() + (was?.wait ?? LOOK_AGAIN_MS), ...(was?.since ? { since: was.since } : {}) });
     void this.ask(n).catch(() => undefined);
   }
 

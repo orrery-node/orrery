@@ -90,12 +90,16 @@ const JOIN = 'npx -y orrery-node join';
 /** For whoever runs the node, often from a phone: is it on, is it in the Genesis pool, and what to do when it is not. */
 function Now({ s, address }: { s: Standing; address: string }) {
   const at = s.checkedAt ? ` at ${new Date(s.checkedAt).toISOString().slice(11, 16)} UTC` : '';
-  const watch = `https://orrerynode.com/api/node/${address}`;
+  const watch = `https://orrerynode.com/api/node/${address}`, turned = s.turned, since = turned && when(turned.since / 1000);
   return (
     <section className="addr__now" aria-label="Right now">
       <div className="addr__state">
-        <h2><i className={s.state === 'on' ? 'is-on' : undefined} aria-hidden="true" />{s.state === 'on' ? 'On the network' : s.state === 'off' ? 'Off right now' : 'Taken off the network'}</h2>
-        {s.state === 'on' && <p>It answered the last check{at}. Every node is checked once an hour.</p>}
+        <h2><i className={s.state === 'on' && !turned?.all ? 'is-on' : undefined} aria-hidden="true" />{turned?.all ? 'On, and its model is not answering' : s.state === 'on' ? 'On the network' : s.state === 'off' ? 'Off right now' : 'Taken off the network'}</h2>
+        {s.state === 'on' && !turned?.all && <p>It answered the last check{at}. Every node is checked once an hour.</p>}
+        {turned && (turned.all
+          ? <p>The node takes a question, and since {since} the model server behind it has turned every one away. So this site sends nobody to it, and asks again by itself, an hour apart at most, until it answers one.</p>
+          : <p>Its model server has turned questions with {turned.models.join(', ')} away since {since}. Until it answers one, this site offers only its other models.</p>)}
+        {turned && <p className="addr__small">Is it yours? Ask the model server something on the computer it runs on. One that is still loading its model, has run out of memory or has gone to sleep looks like this from here.</p>}
         {s.state === 'off' && <p>It did not answer the last check{at}. Is it yours? Type this on the computer it runs on, and the same node comes back:</p>}
         {s.state === 'closed' && <p>Its operator closed the listing, so no router asks it. This line on the same computer brings it back:</p>}
         {s.state !== 'on' && (
@@ -120,7 +124,7 @@ function Now({ s, address }: { s: Standing; address: string }) {
       )}
       {s.state !== 'closed' && (
         <p className="addr__watch">
-          <span>Want to hear when it goes off? Give this address to any uptime monitor. It answers 200 while the node is on and 503 while it is off.</span>
+          <span>Want to hear when it goes off? Give this address to any uptime monitor. It answers 200 while the node is on, and 503 while it is off or its model is not answering.</span>
           <code className="num">{watch.replace('https://', '').replace(address, short(address))}</code>
           <CopyButton text={watch} />
         </p>
@@ -139,7 +143,7 @@ export default async function Address({ params }: { params: Promise<{ wallet: st
   const open = w.channels.filter((c) => !c.closingAt).length;
   const nothing = w.checked && !w.channels.length && !w.nodes.length;
   const g = w.isNode ? await genesis() : null;
-  const now = g?.checked ? standing(g.rows, address, g.pool.tokens, Date.now()) : null;
+  const now = g?.checked ? standing(g.rows, address, g.pool.tokens, Date.now(), g.away.get(address)) : null;
 
   return (
     <div className="docs netp addr">

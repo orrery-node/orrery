@@ -64,6 +64,28 @@ describe('a model its node cannot answer with right now', () => {
     assert.equal(t.logged.length, 2, 'it is said when it goes and when it is back, and not each time in between');
   });
 
+  it('keeps since when, for whoever runs the node, through every look until the model answers', async () => {
+    let runs = false;
+    const t = desk((n) => runs || !!n.long), from = t.now;
+    t.d.turnedAway('A', 'm');
+    await settled();
+    t.now += 5 * 60_000;
+    t.d.turnedAway('A', 'two');
+    await settled();
+    for (let m = 1; m <= 90; m++) { t.now += 60_000; t.d.look([node('A', 'm', 'two')]); await settled(); }
+    assert.deepEqual(t.d.away('A'), [{ model: 'm', since: from }, { model: 'two', since: from + 5 * 60_000 }]);
+    assert.deepEqual(t.d.away('B'), []);
+    runs = true;
+    for (let m = 1; m <= 60; m++) { t.now += 60_000; t.d.look([node('A', 'm', 'two')]); await settled(); }
+    assert.deepEqual(t.d.away('A'), []);
+    runs = false;
+    t.d.heard({ address: 'A', model: 'm' }, { ok: false, byModel: true });
+    assert.deepEqual(t.d.away('A'), [{ model: 'm', since: t.now }], 'the next time is a new one');
+    t.d.heard({ address: 'C', model: 'm', long: true }, { ok: false, byModel: true });
+    await settled();
+    assert.ok(!t.d.away('C').some((a) => a.model.startsWith('long')), 'no room for a long one is not told here');
+  });
+
   it('is not judged by a question that never got as far as the model, and is forgotten when the node stops listing it', async () => {
     const t = desk(() => false);
     t.d.heard({ address: 'A', model: 'm' }, { ok: false });

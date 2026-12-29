@@ -98,7 +98,9 @@ export default async function Run() {
   const g = await genesis();
   const fresh = g.rows.filter((r) => r.newcomer && r.live && !r.team);
   const poolPct = (POOL_BPS / 100).toFixed(1);
-  const up = g.rows.filter((r) => r.live).length;
+  // A node whose model server turns everything away is on the network, and nobody gets an answer from it.
+  const mute = (r: (typeof g.rows)[number]) => r.live && r.models.length > 0 && r.models.every((m) => g.away.get(r.address)?.some((a) => a.model === m));
+  const up = g.rows.filter((r) => r.live && !mute(r)).length;
   const now = Date.now(), stage = weekStage(now), ended = stage === 'closed' || stage === 'sent';
   const stand = POOL_OPEN && g.checked ? poolNow(g.rows, g.pool.tokens, now) : null;
   const full = Math.floor(1 / OPERATOR_CAP);
@@ -195,7 +197,7 @@ export default async function Run() {
             <span className="lead">Every node,</span> in the order it listed on Solana
           </h2>
           <p className="d-lead">
-            Read from each node&apos;s own account on chain, so a place on it cannot be added later or taken away. {g.rows.length > 0 && `${g.rows.length} ${g.rows.length === 1 ? 'node' : 'nodes'} so far. `}A green light means it answered the last hourly check.
+            Read from each node&apos;s own account on chain, so a place on it cannot be added later or taken away. {g.rows.length > 0 && `${g.rows.length} ${g.rows.length === 1 ? 'node' : 'nodes'} so far. `}A green light means it answered the last hourly check and its model turns nobody away.
           </p>
           {g.checked ? (
             <div className="runp__tablewrap">
@@ -217,9 +219,10 @@ export default async function Run() {
                     <tr key={r.address} className={!r.live ? 'is-off' : undefined}>
                       <td className="num">{r.n}</td>
                       <td>
-                        <Link href={`/address/${r.address}`}><i className={r.live ? 'runp__dot is-live' : 'runp__dot'} aria-hidden="true" />{r.name}</Link>
+                        <Link href={`/address/${r.address}`}><i className={r.live && !mute(r) ? 'runp__dot is-live' : 'runp__dot'} aria-hidden="true" />{r.name}</Link>
                         {r.team ? <span className="runp__tag">team</span> : r.newcomer && r.live ? <span className="runp__tag runp__tag--new">first week</span> : null}
                         {!r.live && <span className="runp__off">off right now</span>}
+                        {mute(r) && <span className="runp__off">its model is not answering right now</span>}
                         {at && <small className={at.in ? 'runp__place is-in' : 'runp__place'}>{at.text}</small>}
                         {r.live && g.ways.has(r.address) && <small className="runp__place">{g.ways.get(r.address)}</small>}
                       </td>
