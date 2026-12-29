@@ -84,13 +84,14 @@ export function manualOf(help: string, readme: string, cli: string): Manual {
 /** The parts to print for a question, the closest first. */
 export const lookIn = (m: Manual, question: string, most = 3): Part[] => docsFor(m.parts, question, [], most);
 
-/** The parts for somebody to read: sentences wrapped, a command left on its own line however long it is, so a copy of it
- * is whole. */
+/** The parts for somebody to read: sentences wrapped, and so is what a command takes. A line to type is left on its own
+ * line however long it is, so a copy of it is whole. */
 export function manualText(found: readonly Part[], code: ReadonlySet<string>, columns = 80, ink = PLAIN): string {
   const wide = Math.max(34, Math.min(columns, 100)) - 4;
   return found.map((p) => {
     const lines = p.says.split('\n'), usage = p.go !== README && lines[0]!.startsWith(p.name) ? lines.shift()! : p.name;
-    return [p.go === README ? `README: ${usage}` : ink.green(usage), ...lines.flatMap((l) => (!l.trim() ? [''] : code.has(l.trim()) ? [`    ${ink.green(l)}`] : wrap(l.replace(/\s+/g, ' '), wide).map((w) => `  ${w}`)))].join('\n');
+    const head = wrap(p.go === README ? `README: ${usage}` : usage, wide).map((l, i) => (i ? `    ${l}` : l));
+    return [...(p.go === README ? head : head.map(ink.green)), ...lines.flatMap((l) => (!l.trim() ? [''] : code.has(l.trim()) ? [`    ${ink.green(l)}`] : wrap(l.replace(/\s+/g, ' '), wide).map((w) => `  ${w}`)))].join('\n');
   }).join('\n\n');
 }
 /** The commands the parts belong to, each with all its options one line away. */

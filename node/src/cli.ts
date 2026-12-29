@@ -1534,7 +1534,9 @@ function askDocs() {
   else if (found.length) console.log(manualText(found, manual.code, process.stdout.columns || 80, tty ? inkOf(process.env) : PLAIN));
   if (!found.length) process.exitCode = 1;
   const more = moreOn(found);
-  if (!json) console.error(found.length ? `\nFrom the help and the README of ${version}, found on this computer. Nothing was sent.${more.length ? ` All of a command: ${more[0]}.` : ''} Not it? orrerynode.com/docs answers in a sentence.` : `Nothing in the help or the README of ${version} has these words. Try others, or ask at orrerynode.com/docs`);
+  const say = (l: string) => console.error(process.stderr.isTTY ? wrap(l, Math.min(process.stderr.columns || 80, 100) - 1).join('\n') : l);
+  if (!json && found.length) console.error();
+  if (!json) say(found.length ? `From the help and the README of ${version}, found on this computer. Nothing was sent.${more.length ? ` All of a command: ${more[0]}.` : ''} Not it? orrerynode.com/docs answers in a sentence.` : `Nothing in the help or the README of ${version} has these words. Try others, or ask at orrerynode.com/docs`);
 }
 async function askNetwork() {
   if (has('each')) return askEach();

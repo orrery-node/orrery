@@ -50,7 +50,8 @@ describe('orrery docs', () => {
 
   it('prints sentences to the width of the window and every command whole', () => {
     const found = lookIn(m, 'claude code'), text = manualText(found, m.code, 60);
-    for (const l of text.split('\n')) assert.ok(l.length <= 60 || /^ {4}\S|^orrery /.test(l), l);
+    for (const l of text.split('\n')) assert.ok(l.length <= 60 || l.trim() === 'ANTHROPIC_BASE_URL=http://127.0.0.1:7171 ANTHROPIC_API_KEY=orrery claude', l);
+    assert.match(text, /^orrery run claude .*\n {4}\S/, 'and what a command takes goes on, further in');
     assert.ok(text.includes('    ANTHROPIC_BASE_URL=http://127.0.0.1:7171 ANTHROPIC_API_KEY=orrery claude\n') || text.endsWith('    ANTHROPIC_BASE_URL=http://127.0.0.1:7171 ANTHROPIC_API_KEY=orrery claude'));
     assert.deepEqual(moreOn(found), ['orrery run claude --help', 'orrery run --help']);
     assert.doesNotMatch(text, / $/m);
