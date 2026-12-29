@@ -10013,7 +10013,7 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
     type BsFile = { name: string; text: string };
     type BsTurn = { q: string; a: string; file?: BsFile };
     type BsEvent = { t: string; d?: string; cost?: string | null; sealed?: string | null; name?: string };
-    const bsPage = await import(`../../web/src/lib/${'asksealed'}.ts`).catch(() => null) as { askSealed(q: string, model: string | null, on: (e: BsEvent) => void, get: (url: string, init: { body: string }) => Promise<Response>, past?: { node: string; turns: BsTurn[] }, file?: BsFile, not?: string[], lines?: unknown): Promise<void> } | null;
+    const bsPage = await import(`../../web/src/lib/${'asksealed'}.ts`).catch(() => null) as { askSealed(q: string, model: string | null, on: (e: BsEvent) => void, get: (url: string, init: { body: string }) => Promise<Response>, past?: { node: string | null; turns: BsTurn[] }, file?: BsFile, not?: string[], lines?: unknown): Promise<void> } | null;
     const bsSite = await import(`../../web/src/lib/${'passon'}.ts`).catch(() => null) as {
       LONGEST?: { question: number; answer: number }; sealable(d: unknown, t: unknown, model: string | null, o: Record<string, unknown>): Promise<unknown[]>; readSealed(v: unknown): unknown; passOn(d: unknown, t: unknown, s: unknown, say: (e: BsEvent) => void, o: { team: string[]; turnedAway?: (address: string, model: string) => void }): Promise<string>;
     } | null;
@@ -10030,8 +10030,8 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
     let bsAway: ((address: string, model: string) => void) | undefined;
     const bsGet = async (_: string, init: { body: string }) => {
       bsHeld.push(init.body);
-      const b = JSON.parse(init.body) as { to?: string | null; node?: string; bytes?: number; sealed?: unknown };
-      if ('to' in b) return Response.json({ nodes: await bsSite!.sealable(bsD, bsTools, b.to ?? null, { team: [], models: [], nowMs: Date.now(), coolingUntil: () => 0, ...(b.node ? { only: b.node } : {}), ...(b.bytes ? { bytes: b.bytes } : {}) }), longest: bsSite!.LONGEST });
+      const b = JSON.parse(init.body) as { to?: string | null; node?: string; not?: string[]; bytes?: number; sealed?: unknown };
+      if ('to' in b) return Response.json({ nodes: await bsSite!.sealable(bsD, bsTools, b.to ?? null, { team: [], models: [], nowMs: Date.now(), coolingUntil: () => 0, ...(b.node ? { only: b.node } : {}), ...(b.not ? { not: b.not } : {}), ...(b.bytes ? { bytes: b.bytes } : {}) }), longest: bsSite!.LONGEST });
       const sealed = bsSite!.readSealed(b.sealed);
       return new Response(new ReadableStream<Uint8Array>({
         async start(out) {
@@ -10041,13 +10041,13 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       }));
     };
     const bsSigned = () => channels.list().filter((c) => c.provider === bsAt).reduce((n, c) => n + c.cumulative, 0n);
-    const bsAsk = async (q: string, past?: { node: string; turns: BsTurn[] }, file?: BsFile, lines?: unknown) => {
+    const bsAsk = async (q: string, past?: { node: string | null; turns: BsTurn[] }, file?: BsFile, lines?: unknown, not: string[] = []) => {
       const got = { text: '', cost: null as string | null, sealed: null as string | null, by: '', error: '' };
       await bsPage?.askSealed(q, 'porch-8b', (e) => {
         if (e.t === 'text') got.text += e.d;
         else if (e.t === 'node') Object.assign(got, { by: e.name, sealed: e.sealed });
         else if (e.t === 'paid') got.cost = e.cost ?? null;
-      }, bsGet, past, file, [], lines).catch((e: Error) => (got.error = e.message));
+      }, bsGet, past, file, not, lines).catch((e: Error) => (got.error = e.message));
       return got;
     };
     const bsBefore = bsSigned(), bsFrom = performance.now();
@@ -10097,6 +10097,19 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       !!dcOne?.text.trim() && !dcOne.error && dcOne.by === 'Porch Node' && dcOne.sealed === 'browser' && /^What the docs of Orrery.*\n- Troubleshooting: your airship is moored and nobody boards it \| orrery provider check says why/.test(dcRead) && !/Fund a wallet/.test(dcRead) && /My question: Why does nobody board my airship\?$/.test(dcRead)
       && dcStray.join() === 'orrery provider moor,--aloft' && dcBoxes.length === 1 && dcBoxes[0] === fuBoxes[0] && !inPlain(/airship|nobody boards/i, bsHeld.slice(dcFrom)),
       dcOne ? `${dcOne.error || `${dcOne.by}, $${dcOne.cost}`} \u00b7 went along: ${[...dcRead.matchAll(/^- ([^:]+):/gm)].map((m) => m[1]).join(', ') || 'nothing'} \u00b7 not in the docs: ${dcStray.join(', ') || 'nothing'}` : 'the docs cannot be asked');
+    // The talk is saved as a file, the page is closed, and another day the file is opened on it. Then the computer in it is gone.
+    type TkTalk = { on: string; heard: { name: string; address: string; model: string; outside: boolean }; turns: BsTurn[]; also: unknown[] };
+    const tkMod = await import(`../../web/src/lib/${'talk'}.ts`).catch(() => null) as { talkText(t: TkTalk): string; talkOf(text: string): TkTalk | null } | null;
+    const tkPaper = { name: 'mooring.txt', text: 'MOORING AGREEMENT\n\nOwner: Odalys Brennecke.\n\nThe zeppelin leaves the porch by noon.', hidden: [{ kind: 'name', as: 'Person A', show: 'Odalys Brennecke', words: ['Odalys Brennecke', 'Brennecke', 'Odalys'] }] };
+    const tkFile = tkMod?.talkText({ on: '29 December 2026', heard: { name: 'Porch Node', address: bsAt, model: 'porch-8b', outside: true }, turns: [{ q: 'When does the zeppelin leave?', a: 'By noon, wrote Odalys Brennecke.', file: tkPaper }], also: [] }) ?? '', tkBack = tkMod?.talkOf(tkFile) ?? null;
+    const tkFrom = bsHeld.length, tkNext = tkBack && bsSite ? await bsAsk('Who signed for it?', { node: tkBack.heard.address, turns: tkBack.turns }) : null, tkRead = porchHeard;
+    const tkGone = Keypair.generate().publicKey.toBase58(), tkStops = tkBack && bsSite ? await bsAsk('Who signed for it?', { node: tkGone, turns: tkBack.turns }) : null, tkStill = porchHeard === tkRead;
+    const tkOver = tkBack && bsSite ? await bsAsk('Who else signed for it?', { node: null, turns: tkBack.turns }, undefined, undefined, [tkGone]) : null, tkLast = porchHeard;
+    check('a talk saved as a file goes on another day with the computer that heard it, the name in its paper staying where it was saved; when that computer is gone nobody else is asked, until the visitor lets another one read the talk',
+      !!tkNext?.text.trim() && !tkNext.error && tkNext.by === 'Porch Node' && [tkRead, tkLast].every((r) => /leaves the porch by noon/.test(r) && /By noon, wrote Person A\./.test(r) && !/Brennecke|Odalys/.test(r)) && /Who signed for it\?/.test(tkRead)
+      && /goes to no other computer/.test(tkStops?.error ?? '') && tkStill && !!tkOver?.text.trim() && tkOver.by === 'Porch Node' && /Who else signed for it\?/.test(tkLast) && bsHeld.slice(tkFrom).some((h) => h.includes(`"not":["${tkGone}"]`))
+      && /Odalys Brennecke/.test(tkFile) && !inPlain(/zeppelin|Brennecke|signed for it/i, bsHeld.slice(tkFrom)),
+      tkBack ? `${tkNext?.error || `${tkNext?.by}, $${tkNext?.cost}`} \u00b7 the file has ${tkFile.length} characters and the name, the node read "Person A" \u00b7 gone: ${tkStops?.error} \u00b7 handed over: ${tkOver?.error || `${tkOver?.by}, $${tkOver?.cost}`}` : 'a talk cannot be saved');
     // A visitor drops a file on the page. It is read and sealed in the browser with the question, and so is the next question about it.
     const atPage = await import(`../../web/src/lib/${'attach'}.ts`).catch(() => null) as { attach(name: string, bytes: Uint8Array): BsFile | Promise<BsFile> } | null;
     const atText = Array.from({ length: 120 }, (_, i) => `${i + 1}. The keeper of the aquarium shall count the sea otters twice on Sundays.`).join('\n');

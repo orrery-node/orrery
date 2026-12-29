@@ -128,12 +128,14 @@
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
-  justify-content: space-between;
   gap: 8px 24px;
   margin-top: 16px;
   font-size: 15px;
   line-height: 24px;
   color: var(--fg-2);
+}
+.ask__foot > p {
+  flex-basis: 100%;
 }
 .ask__foot a,
 .ask__paid p a {
@@ -166,6 +168,34 @@
 }
 .ask__foot details[open] {
   flex-basis: 100%;
+}
+.ask__open {
+  padding: 0;
+  font: inherit;
+  color: var(--fg-3);
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.ask__open:hover:not(:disabled) {
+  color: var(--fg);
+}
+.ask__open:focus-visible {
+  outline: 2px solid var(--purple);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.ask__opened {
+  margin-top: 8px;
+  font-size: 15px;
+  line-height: 24px;
+  color: var(--fg-2);
+}
+.ask__opened a {
+  color: var(--fg);
+  text-decoration: underline;
+  text-decoration-color: var(--fg-3);
+  text-underline-offset: 3px;
 }
 .ask__foot details > div {
   display: flex;

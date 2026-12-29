@@ -13,6 +13,7 @@ import { staying } from '@/lib/veil';
 import KeptBack, { WhatItRead } from './KeptBack';
 import ReadOn from './ReadOn';
 import { SaveAnswer } from './SavePicture';
+import SaveTalk from './SaveTalk';
 import { useAsk } from './useAsk';
 import Words from './Words';
 
@@ -22,7 +23,7 @@ const [FIRST, ...MORE] = QUESTIONS;
  * question is sealed here, and the answer opens above the bar with who gave it and what they were paid. From then on the
  * bar asks that same computer, which heard the rest, until the conversation is closed. */
 export default function AskBar() {
-  const { run, busy, error, status, elapsed, file, over, addFile, addFiles, addMonths, turnAround, removeFile, keepBack, paste, ask, follow, other, clear } = useAsk();
+  const { run, busy, error, status, elapsed, file, over, addFile, addFiles, addMonths, turnAround, removeFile, keepBack, paste, ask, follow, other, alone, handOver, clear } = useAsk();
   const [own, setOwn] = useState('');
   /** What stays here of the file is being gone through. */
   const [look, setLook] = useState(false);
@@ -73,7 +74,9 @@ export default function AskBar() {
               <h2>{run.q}</h2>
               {run.file && <><FileName file={run.file} asked={run.q} /><WhatItRead file={run.file} asked={run.q} /></>}
               <p className="bar__who">
-                {paid
+                {run.opened
+                  ? <span>Saved on {run.opened}. <Link href={`/address/${paid!.provider.address}`}>{paid!.provider.name}</Link> answered it</span>
+                  : paid
                   ? <><span>Answered by <Link href={`/address/${paid.provider.address}`}>{paid.provider.name}</Link> in {(paid.totalMs / 1000).toFixed(1)} s</span>{!run.before.length && <button type="button" className="other" disabled={busy} onClick={() => void other()}>Ask another computer</button>}</>
                   : run.node
                     ? `Sealed to ${run.node.name}, answering, ${(elapsed / 1000).toFixed(1)} s`
@@ -89,7 +92,7 @@ export default function AskBar() {
               </div>
             </>
           )}
-          {paid && (
+          {paid && !run?.opened && (
             <div className="bar__paid">
               <p>
                 {paid.cost === null
@@ -99,10 +102,10 @@ export default function AskBar() {
               </p>
               <Link href="/run" className="pill pill--gray">Get paid like this</Link>
               <a className="ghost" href={shareSealed(paid.outside)} title={SHARE_LEAVES_OUT} target="_blank" rel="noopener noreferrer">Share</a>
-              <SaveAnswer run={run!} />
+              <div className="saves"><SaveAnswer run={run!} /><SaveTalk run={run!} /></div>
             </div>
           )}
-          {error && <p className="bar__error" role="alert">{error}</p>}
+          {error && <p className="bar__error" role="alert">{error}{alone && <> <button type="button" className="other" disabled={busy} onClick={() => { setOwn(''); void handOver(); }}>Let another computer read the talk and go on</button></>}</p>}
         </article>
       )}
       {!run && file && look && <article className="bar__run bar__kept"><KeptBack file={file} onChange={keepBack} onMonths={addMonths} onTurn={turnAround} open /></article>}

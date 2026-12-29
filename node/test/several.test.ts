@@ -160,7 +160,7 @@ describe('/models', () => {
     assert.match(one, /= useAsk\(start, first\);/);
     assert.match(use, /useState<Run \| null>\(start\)/);
     assert.match(use, /runOf = \(q: string, \{ text, paid \}: Answer, both = false\): Run => \(\{ before: \[\], also: \[\], q, file: null, [^\n]*node: \{ \.\.\.paid\.provider, [^\n]*, text, paid \}\)/);
-    assert.match(use, /const past = from\?\.paid \? \{ node: from\.paid\.provider\.address, turns: /, 'a follow-up names the computer it goes to');
+    assert.match(use, /const past = from\?\.paid \? \{ node: over \? null : from\.paid\.provider\.address, turns: /, 'a follow-up names the computer it goes to');
     assert.match(box, /<div className="ask sev" ref=\{top\} hidden=\{talking\}>/, 'the other answers stay on the page behind it');
   });
 

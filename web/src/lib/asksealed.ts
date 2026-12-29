@@ -14,7 +14,7 @@ type Fetch = (url: string, init: { method: string; headers: Record<string, strin
 /** What was said before this question, and the one computer that heard it. It lives in the visitor's tab and goes back
  * out only inside the seal, to that computer. */
 export type Turn = { q: string; a: string; file?: Attached | null };
-export type Past = { node: string; turns: Turn[] };
+export type Past = { /** Null when another computer takes the talk over, which reads all that goes along of it. */ node: string | null; turns: Turn[] };
 type Chunk = { choices?: { delta?: { content?: string | null } }[] };
 
 /** The words in one opened frame: a chunk of the answer, or a list of them from a node that keeps an even beat. */
@@ -41,6 +41,8 @@ export class Said extends Error {
     this.status = status;
   }
 }
+/** Nobody was asked, because the one computer that heard the talk is not there. */
+export class Alone extends Error {}
 const sizeOf = (request: unknown) => new TextEncoder().encode(JSON.stringify(request)).length;
 /** One site's wallet asks for everybody who comes: a word made here for this tab tells the node whose prompts are whose, so
  * that it never tells one visitor what another had it read. It goes inside the box and names nobody. */
@@ -87,7 +89,8 @@ export type Lines = { pick: (question: string, before?: readonly string[]) => Fa
 
 /** Asks one question and tells `on` what happens as it happens, the way the site's own stream does. When a node does not
  * answer, the question is sealed again, to the next one. Throws what the visitor should read when nobody did.
- * With `past`, it is a follow-up: it goes to the computer that heard the rest, and to no other one when that is off.
+ * With `past`, it is a follow-up: it goes to the computer that heard the rest, and to no other one when that is off
+ * (Alone), unless whoever asks said that another one may take over.
  * With `file`, the question and the file leave together in the larger box, to a model that has room for both.
  * With `lines`, what goes along is picked by the page the question is asked on, and not from what the site says about itself.
  * With `not`, the question goes to a computer that is none of those, whatever the site offers. */
@@ -100,10 +103,11 @@ export async function askSealed(question: string, model: string | null, on: (e: 
   // A follow-up brings what was said before it. When that is more than the smaller box holds, it goes in the larger one.
   const talk = !long && !!past && sizeOf(requestFor(model ?? '', past.turns, null, about?.(question, Infinity) ?? question)) > QUESTION_BYTES, bytes = long || talk ? LONG_BYTES : QUESTION_BYTES;
   if (facts.length) on({ t: 'about', pages: pagesOf(facts) });
-  const listed = await (past ? post({ to: model, node: past.node }) : not.length ? post({ to: model, not, ...(long ? { bytes } : {}) }) : long ? post({ to: model, bytes }) : post({ to: model }));
+  const alone = past?.node ?? null;
+  const listed = await (alone ? post({ to: model, node: alone }) : not.length ? post({ to: model, not, ...(long || talk ? { bytes } : {}) }) : long ? post({ to: model, bytes }) : post({ to: model }));
   if (!listed.ok) throw new Said(await said(listed), listed.status);
   const nodes = ((await listed.json()) as { nodes: SealTo[] }).nodes.filter((n) => !not.includes(n.address));
-  let failed = past ? 'The computer that heard the rest is not answering right now.' : not.length ? 'No other computer that takes a sealed question is up right now.' : 'No node that takes a sealed question is up right now. Try again in a minute.';
+  let failed = alone ? 'The computer that heard the rest is not answering right now.' : not.length ? 'No other computer that takes a sealed question is up right now.' : 'No node that takes a sealed question is up right now. Try again in a minute.';
   for (const [i, n] of nodes.entries()) {
     // Three bytes to a token. A talk longer than the model has room for loses its oldest words, as it does at the end of a box.
     const room = n.context ? Math.max(QUESTION_BYTES, (n.context - PRESS_OUT) * 3) : bytes;
@@ -123,7 +127,7 @@ export async function askSealed(question: string, model: string | null, on: (e: 
     }
     on({ t: 'reading', both: !!seal.kem });
     // A node with nobody after it is waited for as long as it may take to read a question of this size.
-    const r = await post({ sealed: { to: n.address, model: n.model, epk: seal.epk, ...(seal.kem ? { kem: seal.kem } : {}), box: seal.box }, ...(!past && i < nodes.length - 1 ? { more: true } : {}) });
+    const r = await post({ sealed: { to: n.address, model: n.model, epk: seal.epk, ...(seal.kem ? { kem: seal.kem } : {}), box: seal.box }, ...(!alone && i < nodes.length - 1 ? { more: true } : {}) });
     if (!r.ok || !r.body) throw new Said(await said(r), r.status);
     let words = '', paid: LiveEvent | null = null, broke = false;
     // The answer speaks of stand-ins, and the names go back into it here.
@@ -143,5 +147,5 @@ export async function askSealed(question: string, model: string | null, on: (e: 
     if (paid) failed = 'The model spent its whole budget thinking and never answered. Ask again, or pick another model.';
     else if (!broke) failed = 'The answer broke off. Ask again.';
   }
-  throw new Error(past ? `${failed} A follow-up goes to no other computer, so nothing else was asked.` : failed);
+  throw alone ? new Alone(`${failed} A follow-up goes to no other computer, so nothing else was asked.`) : new Error(failed);
 }

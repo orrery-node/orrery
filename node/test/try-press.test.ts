@@ -112,7 +112,7 @@ describe('the bar on the first screen', () => {
   it('asks a question that got no answer again with one press, of any model when the one picked was busy, and not one the site said no to', () => {
     const hook = src('components/useAsk.ts'), box = src('components/TryBox.tsx');
     assert.match(hook, /if \(!from && !again && !\(e instanceof Said && e\.status < 500\)\) setMissed\(\{ q: q\.trim\(\), model \}\);/);
-    assert.equal(hook.match(/setMissed\(null\);/g)?.length, 2, 'gone with the next question, and when the answer is closed');
+    assert.equal(hook.match(/setMissed\(null\);/g)?.length, 3, 'gone with the next question, when the answer is closed, and when a saved talk is opened');
     assert.match(box, /onClick=\{\(\) => \{ setModel\(null\); void send\(missed\.q, null\); \}\}>\{missed\.model \? 'Ask any other model' : 'Ask again'\}</);
   });
 

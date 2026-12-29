@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { askSealed, Said, type Lines, type Past } from '@/lib/asksealed';
+import { Alone, askSealed, Said, type Lines, type Past } from '@/lib/asksealed';
 import { PassBook, type Kept } from '@/lib/holderpass';
 import { attach, attachWords, PASTE_CHARS, PASTED, type Attached } from '@/lib/attach';
 import type { Page } from '@/lib/itself';
@@ -11,7 +11,7 @@ import type { Hidden } from '@/lib/veil';
 type Node = { name: string; address: string; outside: boolean };
 /** What a computer said to a question that another one was asked after it. */
 export type Answer = { text: string; paid: Paid };
-export type Run = { before: Past['turns']; also: Answer[]; q: string; file: Attached | null; asking: Node | null; reading: boolean; /** Sealed to both of its keys. */ both: boolean; node: (Node & { sealed: Sealing; ms: number }) | null; text: string; paid: Paid | null; /** Where this site says more, when the question was about it. */ pages?: Page[] };
+export type Run = { before: Past['turns']; also: Answer[]; q: string; file: Attached | null; asking: Node | null; reading: boolean; /** Sealed to both of its keys. */ both: boolean; node: (Node & { sealed: Sealing; ms: number }) | null; text: string; paid: Paid | null; /** Where this site says more, when the question was about it. */ pages?: Page[]; /** The day it is from, when it came out of a file. */ opened?: string };
 export type Status = { online: boolean; providers?: number; spentToday?: string; cap?: string; newModels?: string[]; /** How long each model usually takes to begin, in milliseconds. */ waits?: Record<string, number>; next?: { name: string; address: string; model: string } | null };
 
 /** An answer that came some other way than through useAsk, as a run that a follow-up can go on from. */
@@ -29,6 +29,8 @@ export function useAsk(start: /** An answer that is there already, to go on from
   const [error, setError] = useState<string | null>(null);
   /** A first question that nobody answered, to ask again without typing it again. */
   const [missed, setMissed] = useState<{ q: string; model: string | null } | null>(null);
+  /** A follow-up that went nowhere, because the computer that heard the rest is off. */
+  const [alone, setAlone] = useState<string | null>(null);
   const [status, setStatus] = useState<Status | null>(null);
   const [elapsed, setElapsed] = useState(0);
   const [file, setFile] = useState<Attached | null>(null);
@@ -79,7 +81,7 @@ export function useAsk(start: /** An answer that is there already, to go on from
     const { isStatement, monthsOf } = await import('@/lib/months');
     return (isStatement(now) ? monthsOf([now], was) : (await import('@/lib/twice')).versionsOf(was, now)) || now;
   };
-  const addFile = (f: File) => void take(async () => beside(held.current, await open(f)));
+  const addFile = (f: File) => void openTalk(f).then((was) => { if (!was) void take(async () => beside(held.current, await open(f))); });
   /** Several at once: the months of a statement, or two versions of a contract, of which the one that was saved first is the older. */
   const addFiles = (fs: File[]) => {
     const [a, b, ...more] = [...fs].sort((x, y) => x.lastModified - y.lastModified);
@@ -92,6 +94,30 @@ export function useAsk(start: /** An answer that is there already, to go on from
       if (!both) throw new Error(more.length ? 'Several files go together when they are months of a bank statement, or two versions of one contract. Add the one you want to ask about.' : `${a!.name} and ${b.name} do not read as two versions of one contract. Add the one you want to ask about.`);
       return both;
     });
+  };
+  /** A talk that was saved goes on where it stopped. Whether the file was one. */
+  const openTalk = async (f: File): Promise<boolean> => {
+    const talks = import('@/lib/talk');
+    if (!(await talks).isTalk(await f.slice(0, 200).text().catch(() => ''))) return false;
+    setOpening(true);
+    try {
+      const talk = (await talks).talkOf(await f.text())!, at = talk.turns.find((t) => t.file);
+      if (at) {
+        // What stayed here the day it was saved stays here, by the same stand-ins.
+        const { alsoIn, keepBack } = await finder();
+        at.file = talk.turns.reduce((x, t) => alsoIn(t.q, x), at.file!.hidden ? at.file! : keepBack(at.file!));
+      }
+      setRun((await import('@/lib/talkrun')).runOfTalk(talk));
+      setFile(null);
+      setError(null);
+      setMissed(null);
+      setAlone(null);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setOpening(false);
+    }
+    return true;
   };
   /** More months, or another account, for the statement that is there. */
   const addMonths = (fs: File[]) => void take(async () => {
@@ -144,18 +170,21 @@ export function useAsk(start: /** An answer that is there already, to go on from
 
   const ask = (q: string, model: string | null = null) => send(q, model, null);
   const follow = (q: string) => (run?.paid ? send(q, run.paid.model, run) : Promise.resolve(false));
+  /** The follow-up that found nobody, to a computer that has heard none of it, with the talk along. */
+  const handOver = () => (run?.paid && alone ? send(alone, null, run, null, true) : Promise.resolve(false));
   /** The same question, sealed anew to a computer that has not answered it. What the others said stays on the page. */
   const other = () => (run?.paid && !run.before.length ? send(run.q, null, null, run) : Promise.resolve(false));
 
   /** Whether it was answered. A follow-up that was not leaves the conversation as it stood, and so does a second asking. */
-  async function send(q: string, model: string | null, from: Run | null, again: Run | null = null): Promise<boolean> {
+  async function send(q: string, model: string | null, from: Run | null, again: Run | null = null, over = false): Promise<boolean> {
     if (!q.trim() || busy) return false;
-    const past = from?.paid ? { node: from.paid.provider.address, turns: [...from.before, { q: from.q, a: from.text, file: from.file }] } : undefined;
+    const past = from?.paid ? { node: over ? null : from.paid.provider.address, turns: [...from.before, { q: from.q, a: from.text, file: from.file }] } : undefined;
     let along = again ? again.file : from ? null : file;
-    const also = again?.paid ? [...again.also, { text: again.text, paid: again.paid }] : from?.also ?? [], not = again ? also.map((a) => a.paid.provider.address) : [];
+    const also = again?.paid ? [...again.also, { text: again.text, paid: again.paid }] : from?.also ?? [], not = again ? also.map((a) => a.paid.provider.address) : over ? [from!.paid!.provider.address] : [];
     setBusy(true);
     setError(null);
     setMissed(null);
+    setAlone(null);
     t0.current = Date.now();
     setElapsed(0);
     let settled = false;
@@ -184,6 +213,7 @@ export function useAsk(start: /** An answer that is there already, to go on from
     } catch (e) {
       setError(e instanceof TypeError ? 'The request did not reach the site. Try again in a moment.' : (e as Error).message);
       setRun((x) => from ?? again ?? (x?.text ? x : null));
+      if (from && (over || e instanceof Alone)) setAlone(q.trim());
       // What the site said no to, it says no to again: five questions in ten minutes, say.
       if (!from && !again && !(e instanceof Said && e.status < 500)) setMissed({ q: q.trim(), model });
       return false;
@@ -197,6 +227,7 @@ export function useAsk(start: /** An answer that is there already, to go on from
     setRun(null);
     setError(null);
     setMissed(null);
+    setAlone(null);
     look().catch(() => undefined);
   };
 
@@ -206,5 +237,5 @@ export function useAsk(start: /** An answer that is there already, to go on from
     setPass(book.current?.held() ?? null);
   };
 
-  return { run, busy: busy || opening, error, missed, status, elapsed, file, over, addFile, addFiles, addMonths, turnAround, addWords, addPasted, removeFile: () => setFile(null), keepBack, paste, ask, follow, other, clear, pass, hold };
+  return { run, busy: busy || opening, error, missed, status, elapsed, file, over, addFile, addFiles, addMonths, turnAround, addWords, addPasted, removeFile: () => setFile(null), keepBack, paste, ask, follow, other, alone, handOver, clear, pass, hold };
 }

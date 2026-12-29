@@ -15,6 +15,7 @@ import LookedUp from './LookedUp';
 import ReadOn from './ReadOn';
 import { useAsk, type Run } from './useAsk';
 import { SaveAnswer } from './SavePicture';
+import SaveTalk, { OpenTalk } from './SaveTalk';
 import Words from './Words';
 
 const MODELS = ['gpt-oss-120b', 'llama-3.3-70b', 'deepseek-v3', 'qwen3-235b'];
@@ -30,7 +31,7 @@ export default function TryBox({ mail = false, contract = false, statement = fal
   const [own, setOwn] = useState('');
   const [model, setModel] = useState<string | null>(first);
   const [more, setMore] = useState('');
-  const { run, busy, error, missed, status, elapsed, file, over, addFile, addFiles, addMonths, turnAround, addWords, addPasted, removeFile, keepBack, paste: pasteLong, ask: send, follow, other, clear, pass, hold } = useAsk(start, first);
+  const { run, busy, error, missed, status, elapsed, file, over, addFile, addFiles, addMonths, turnAround, addWords, addPasted, removeFile, keepBack, paste: pasteLong, ask: send, follow, other, alone, handOver, clear, pass, hold } = useAsk(start, first);
   const box = useRef<HTMLDivElement>(null), now = useRef<HTMLDivElement>(null);
 
   // /network sends people here with a model in the address, once the site says it can be asked.
@@ -155,6 +156,7 @@ export default function TryBox({ mail = false, contract = false, statement = fal
               {Object.keys(waits).length > 0 && <p>The seconds are how long each one usually takes to begin.</p>}
             </details>
             {!file && <Link href="/models">Ask four at once</Link>}
+            {!file && <OpenTalk onFile={addFile} disabled={busy} />}
             <Link href="/app" className="onphone">Keep it on your phone</Link>
           </div>
           <HolderAsk pass={pass} hold={hold} />
@@ -175,7 +177,8 @@ export default function TryBox({ mail = false, contract = false, statement = fal
           <div ref={now} />
           <h2>{run.q}</h2>
           {run.file && <><FileName file={run.file} asked={run.q} /><WhatItRead file={run.file} asked={run.q} /></>}
-          <ol className="ask__way">
+          {run.opened && <p className="ask__opened">Saved on {run.opened}. <Link href={`/address/${run.paid!.provider.address}`}>{run.paid!.provider.name}</Link> answered with {run.paid!.model}, and your next question goes back to it with the talk, sealed.</p>}
+          {!run.opened && <ol className="ask__way">
             <li className={run.node || reading ? 'is-done' : 'is-now'}>
               <b>{run.node || reading ? (reading || run.node?.sealed ? 'Sealed' : 'Sent') : 'Sending'}</b>
               <span>{who ? (reading || run.node?.sealed === 'browser' ? `here, to ${who.name}\u2019s ${run.both ? 'two keys' : 'key'}` : `to ${who.name}`) : 'picking a computer'}</span>
@@ -188,14 +191,14 @@ export default function TryBox({ mail = false, contract = false, statement = fal
               <b>{run.paid ? 'Paid' : 'Payment'}</b>
               <span>{run.paid?.cost ? `$${run.paid.cost}` : run.paid ? 'with the next answer' : 'after the answer'}</span>
             </li>
-          </ol>
+          </ol>}
           <p className="ask__a">
             <Words text={run.text} live={busy} />
             {busy && <i aria-hidden="true" />}
           </p>
           {run.paid && <ReadOn pages={run.pages} />}
           {run.paid && <LookedUp answer={run.text} turns={[...run.before, run]} />}
-          {run.paid && !run.before.length && !start && <button type="button" className="other" disabled={busy} onClick={() => void other()}>Ask another computer the same question</button>}
+          {run.paid && !run.before.length && !start && !run.opened && <button type="button" className="other" disabled={busy} onClick={() => void other()}>Ask another computer the same question</button>}
           {!run.before.length && <Also answers={run.also} asked={run} />}
           {run.paid && (
             <form className="ask__own ask__more" onSubmit={(e) => { e.preventDefault(); void goOn(); }}>
@@ -204,7 +207,8 @@ export default function TryBox({ mail = false, contract = false, statement = fal
               <button className="pill" type="submit" disabled={busy || !more.trim()}>Ask</button>
             </form>
           )}
-          {run.paid && (
+          {run.opened && <div className="cta"><button type="button" className="pill pill--gray" onClick={again}>Ask something else</button></div>}
+          {run.paid && !run.opened && (
             <div className="ask__paid">
               <p>
                 <Link href={`/address/${run.paid.provider.address}`}>{run.paid.provider.name}</Link>
@@ -214,13 +218,13 @@ export default function TryBox({ mail = false, contract = false, statement = fal
                   <> The money is locked for it on Solana in <a className="num" href={`https://solscan.io/account/${run.paid.channel.address}`} target="_blank" rel="noopener noreferrer">{short(run.paid.channel.address)}</a>, ${run.paid.channel.signed} signed to it so far.</>
                 )}
               </p>
-              <SaveAnswer run={run} />
+              <div className="saves"><SaveAnswer run={run} /><SaveTalk run={run} /></div>
               <div className="cta">
                 <button type="button" className="pill pill--gray" onClick={again}>Ask something else</button>
                 <Link href="/run" className="pill pill--gray">Get paid like this</Link>
                 <a className="ghost" href={shareSealed(run.paid.outside)} target="_blank" rel="noopener noreferrer">Share</a>
               </div>
-              <p className="ask__left">{SHARE_LEAVES_OUT} The picture has your question in it, so whoever sees it can tell that you asked. Your browser draws it, and this site never gets it.</p>
+              <p className="ask__left">{SHARE_LEAVES_OUT} The picture has your question in it, so whoever sees it can tell that you asked. Your browser draws it, and this site never gets it. The saved talk has everything in it, the real names too, and this page keeps nothing once you close it.</p>
             </div>
           )}
         </article>
@@ -228,7 +232,7 @@ export default function TryBox({ mail = false, contract = false, statement = fal
 
       {error && (
         <p className="try__error" role="alert">
-          {error} {missed && <button type="button" className="ask__retry" disabled={busy} onClick={() => { setModel(null); void send(missed.q, null); }}>{missed.model ? 'Ask any other model' : 'Ask again'}</button>} {run && <button type="button" className="ask__retry" onClick={again}>Start over</button>}
+          {error} {missed && <button type="button" className="ask__retry" disabled={busy} onClick={() => { setModel(null); void send(missed.q, null); }}>{missed.model ? 'Ask any other model' : 'Ask again'}</button>} {alone && <button type="button" className="ask__retry" disabled={busy} onClick={() => { setMore(''); void handOver(); }}>Let another computer read the talk and go on</button>} {run && <button type="button" className="ask__retry" onClick={again}>Start over</button>}
         </p>
       )}
     </div>

@@ -651,7 +651,17 @@
   gap: 12px 20px;
   margin-top: 20px;
 }
-.bar__paid .save1 {
+.bar__paid .saves {
+  margin-top: 0;
+}
+.saves {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 20px;
+  margin-top: 20px;
+}
+.saves .save1 {
   margin-top: 0;
 }
 .save1 label {

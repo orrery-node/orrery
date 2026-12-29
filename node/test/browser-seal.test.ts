@@ -10,7 +10,7 @@ import { costOf } from '../src/pricing.ts';
 import { firstWordMs, whileItReads } from '../src/reading.ts';
 import { decrypt, encrypt, mlkemKey, mlkemMessage, newEnclaveKey, openRequest, padFrame, padRequest, sealRequest, wireMessage, type SealedBox } from '../src/seal.ts';
 import { fetchWithTimeout } from '../src/sse.ts';
-import { askSealed, requestFitting, wordsOf, type Past } from '../../web/src/lib/asksealed.ts';
+import { Alone, askSealed, requestFitting, wordsOf, type Past } from '../../web/src/lib/asksealed.ts';
 import { attach, withFile, type Attached } from '../../web/src/lib/attach.ts';
 import { keepBack } from '../../web/src/lib/findprivate.ts';
 import { ORRERY_FACTS } from '../../web/src/lib/facts.ts';
@@ -641,7 +641,7 @@ describe('the same question, asked of another computer', () => {
     assert.match(use, /const other = \(\) => \(run\?\.paid && !run\.before\.length \? send\(run\.q, null, null, run\)/, 'a talk is not handed to a computer that has not heard it');
     assert.match(use, /setRun\(\(x\) => from \?\? again \?\? /, 'an answer already there stays when nobody else has one');
     for (const page of ['components/AskBar.tsx', 'components/TryBox.tsx']) {
-      assert.match(src(page), page.endsWith('TryBox.tsx') ? /!run\.before\.length && !start && <button type="button" className="other" disabled=\{busy\} onClick=\{\(\) => void other\(\)\}>Ask another computer/ : /!run\.before\.length && <button type="button" className="other" disabled=\{busy\} onClick=\{\(\) => void other\(\)\}>Ask another computer/, page);
+      assert.match(src(page), page.endsWith('TryBox.tsx') ? /!run\.before\.length && !start && !run\.opened && <button type="button" className="other" disabled=\{busy\} onClick=\{\(\) => void other\(\)\}>Ask another computer/ : /!run\.before\.length && <button type="button" className="other" disabled=\{busy\} onClick=\{\(\) => void other\(\)\}>Ask another computer/, page);
       assert.equal(src(page).match(/<Also answers=\{run\.also\} asked=\{(?:t|run)\} \/>/g)?.length, 2, `${page}: under the first question, before and after a follow-up`);
     }
     assert.match(src('components/AskBar.tsx'), /run\?\.also\.length \? 'Each computer you asked opened its own copy, and none of them can see who asked\.' : <>Only that computer could open/, 'two computers have read it, and the line under the answer says so');
@@ -650,11 +650,34 @@ describe('the same question, asked of another computer', () => {
   });
 });
 
+describe('a talk whose computer is gone', () => {
+  const turns = [{ q: 'Can I leave my lease early?', a: 'Often, for a fee.' }];
+  it('stops there, and goes on with another one only when whoever asks says so', async () => {
+    const gone = await standIn('Gone'), here = await standIn('Here'), s = site([gone, here]);
+    s.d.registry.usable = () => [here.entry];
+    let stopped: unknown;
+    await askSealed('And the fee?', 'muse', () => undefined, s.get, { node: gone.address, turns }).catch((e: unknown) => { stopped = e; });
+    assert.ok(stopped instanceof Alone);
+    assert.equal(here.raw.length, 0, 'nobody was asked');
+    const r = await ask(s, 'And the fee?', null, { node: null, turns }, undefined, [gone.address]);
+    assert.deepEqual([r.error, r.text, (r.paid as { provider: { name: string } }).provider.name], [null, WORDS.join(''), 'Here']);
+    // It has heard none of it, so what was said goes along, in the same seal.
+    assert.deepEqual((here.asked[0]!.messages as { content: string }[]).slice(1).map((m) => m.content), [turns[0]!.q, turns[0]!.a, 'And the fee?']);
+    assert.ok(!s.seen.join('').includes('lease'), 'and this site sees none of it');
+  });
+
+  it('does not come back to the one that is gone, whatever the site offers', async () => {
+    const gone = await standIn('Gone'), s = site([gone]);
+    const r = await ask(s, 'And the fee?', null, { node: null, turns }, undefined, [gone.address]);
+    assert.match(r.error ?? '', /^No other computer that takes a sealed question is up right now\.$/);
+  });
+});
+
 describe('the pages', () => {
   it('ask through the seal, and nothing they send carries the words', () => {
     const use = src('components/useAsk.ts');
     assert.match(use, /await askSealed\(q\.trim\(\), model, /);
-    assert.match(use, /past = from\?\.paid \? \{ node: from\.paid\.provider\.address, turns: /, 'a follow-up names the computer that answered');
+    assert.match(use, /past = from\?\.paid \? \{ node: over \? null : from\.paid\.provider\.address, turns: /, 'a follow-up names the computer that answered, until whoever asks lets another one take over');
     assert.match(src('app/api/try/route.ts'), /if \(only !== null && !d\.registry\.usable\(\)\.find\(\(n\) => n\.address === only\)/, 'and the site offers that one or none');
     assert.doesNotMatch(use, /prompt:/);
     assert.doesNotMatch(src('lib/asksealed.ts').replace(/\{ role: 'user', content: question \}/, ''), /content: question/, 'the question goes into the seal and nowhere else');

@@ -7,7 +7,7 @@ import Words from './Words';
 export default function Also({ answers, asked }: { answers: Answer[]; /** The question, with the file that went along. */ asked: { q: string; file?: Attached | null } }) {
   return answers.map(({ text, paid }) => (
     <details className="also" key={paid.provider.address}>
-      <summary>{paid.provider.name} answered it too, in {(paid.totalMs / 1000).toFixed(1)} s</summary>
+      <summary>{paid.provider.name} answered it too{paid.totalMs > 0 && `, in ${(paid.totalMs / 1000).toFixed(1)} s`}</summary>
       <p><Words text={text} /></p>
       <LookedUp answer={text} turns={[asked]} />
     </details>
