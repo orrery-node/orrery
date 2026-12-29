@@ -4,6 +4,7 @@ import { FOLDER_NOTE } from './folder.ts';
 import { isLong, leaving, statementOf, withFile, type Attached } from './attach.ts';
 import { LEFT_OUT } from './closest.ts';
 import { ORRERY_FACTS } from './facts.ts';
+import type { Fact } from './itself.ts';
 import { eachLine, type LiveEvent } from './live.ts';
 import { PRESS_OUT } from './newcomers.ts';
 import type { SealTo } from './passon.ts';
@@ -53,11 +54,14 @@ const requestFor = (model: string, turns: Turn[], file: Attached | null, asked: 
   messages: [{ role: 'system', content: file || turns.some((t) => t.file) ? `${file?.folder ? ABOUT_A_FOLDER : file?.row ? ABOUT_A_ROW : [file, ...turns.map((t) => t.file)].some((f) => f?.labs) ? ABOUT_LABS : [file, ...turns.map((t) => t.file)].some((f) => f?.bill) ? ABOUT_A_BILL : ABOUT_A_FILE}${file?.mail || turns.some((t) => t.file?.mail) ? A_LETTER : ''}${file && !file.folder && isLong(file) && !(file.list || statementOf(file)) ? IN_PARTS : ''}${as ? STANDING(as) : ''}` : ORRERY_FACTS }, ...turns.flatMap((t) => [{ role: 'user', content: withFile(t.q, t.file) }, { role: 'assistant', content: t.a }]), { role: 'user', content: asked }],
 });
 
+/** The question with what this site says about itself, in so many bytes (lib/itself). Only the newest question brings it. */
+type About = (question: string, bytes: number) => string;
+
 /** The question with as many of the last turns as fit in a box of this size, and the one that brought a file whatever
  * else has to go. The answer just before the question stays longest: it is what a follow-up is about. A file too long for one box, and a statement, is looked through again for each question, so it is the newest question that
  * brings its parts. Every box of a size is as long as every other, so neither the site nor anyone on the way can tell a
  * tenth question from a first by its length. */
-export function requestFitting(bytes: number, model: string, question: string, before: Turn[], added?: Attached | null): ReturnType<typeof requestFor> {
+export function requestFitting(bytes: number, model: string, question: string, before: Turn[], added?: Attached | null, about?: About | null): ReturnType<typeof requestFor> {
   // Everything below, from here on, is only ever handed the words as they leave.
   const back = keptBack(before, added);
   question = veil(question, back);
@@ -65,7 +69,7 @@ export function requestFitting(bytes: number, model: string, question: string, b
   added &&= leaving(added);
   const long = before.find((t) => t.file && (t.file.list || t.file.bill || isLong(t.file)))?.file, file = added ?? long ?? null;
   // Looking through a long file takes a moment, so it is done once, whatever has to go below.
-  const asked = withFile(question, file, long ? `${before.at(-1)!.q} ${question}` : question);
+  const asked = !file && about ? about(question, bytes - sizeOf(requestFor(model, [], null, ''))) : withFile(question, file, long ? `${before.at(-1)!.q} ${question}` : question);
   // Of a lab report or a bill no line with a name in it goes, so there may be no stand-in to speak of.
   const goes = [asked, ...before.flatMap((t) => [t.a, withFile(t.q, t.file)])], as = back.find((h) => goes.some((t) => t.includes(h.as)))?.as;
   let kept: Turn[] = long ? before.map((t) => ({ q: t.q, a: t.a })) : before, request = requestFor(model, kept, file, asked, as);
@@ -86,9 +90,12 @@ export function requestFitting(bytes: number, model: string, question: string, b
 export async function askSealed(question: string, model: string | null, on: (e: LiveEvent) => void, get: Fetch, past?: Past, file?: Attached | null, not: readonly string[] = []): Promise<void> {
   const post = (body: unknown) => get('/api/try', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   const said = async (r: Response) => ((await r.json().catch(() => ({}))) as { error?: string }).error ?? `Something went wrong (${r.status}).`;
-  const long = !!file || !!past?.turns.some((t) => t.file), { sealTo, QUESTION_BYTES, LONG_BYTES } = await import('./sealbox.ts');
+  // Both come with every question, whatever it is about, so that what a browser loads says nothing of it.
+  const long = !!file || !!past?.turns.some((t) => t.file), [{ sealTo, QUESTION_BYTES, LONG_BYTES }, { factsFor, pagesOf, withFacts }] = await Promise.all([import('./sealbox.ts'), import('./itself.ts')]);
+  const facts: Fact[] = long ? [] : factsFor(question, past?.turns.map((t) => t.q)), about: About | null = facts.length ? (q, most) => withFacts(q, facts, most) : null;
   // A follow-up brings what was said before it. When that is more than the smaller box holds, it goes in the larger one.
-  const talk = !long && !!past && sizeOf(requestFor(model ?? '', past.turns, null, question)) > QUESTION_BYTES, bytes = long || talk ? LONG_BYTES : QUESTION_BYTES;
+  const talk = !long && !!past && sizeOf(requestFor(model ?? '', past.turns, null, about?.(question, Infinity) ?? question)) > QUESTION_BYTES, bytes = long || talk ? LONG_BYTES : QUESTION_BYTES;
+  if (facts.length) on({ t: 'about', pages: pagesOf(facts) });
   const listed = await (past ? post({ to: model, node: past.node }) : not.length ? post({ to: model, not, ...(long ? { bytes } : {}) }) : long ? post({ to: model, bytes }) : post({ to: model }));
   if (!listed.ok) throw new Said(await said(listed), listed.status);
   const nodes = ((await listed.json()) as { nodes: SealTo[] }).nodes.filter((n) => !not.includes(n.address));
@@ -96,7 +103,7 @@ export async function askSealed(question: string, model: string | null, on: (e: 
   for (const [i, n] of nodes.entries()) {
     // Three bytes to a token. A talk longer than the model has room for loses its oldest words, as it does at the end of a box.
     const room = n.context ? Math.max(QUESTION_BYTES, (n.context - PRESS_OUT) * 3) : bytes;
-    const request = requestFitting(long ? bytes : Math.min(bytes, room), n.model, question, past?.turns ?? [], file);
+    const request = requestFitting(long ? bytes : Math.min(bytes, room), n.model, question, past?.turns ?? [], file, about);
     // With a file, a model with less room would read the end of it and never say so.
     if (long && n.context && sizeOf(request) > (n.context - PRESS_OUT) * 3) {
       failed = `${n.name} has no room for all of it.`;

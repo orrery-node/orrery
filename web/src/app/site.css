@@ -1111,6 +1111,22 @@
     display: inline;
   }
 }
+/* The pages an answer about Orrery was made from. */
+
+.readon {
+  margin-top: 16px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--fg-3);
+}
+.readon a {
+  color: var(--fg);
+  text-decoration-color: var(--line-2);
+  text-underline-offset: 4px;
+}
+.readon a:hover {
+  text-decoration-color: var(--fg-2);
+}
 /* The same question again, to another computer, and what the ones before it said. */
 .other {
   padding: 8px 0;

@@ -1,6 +1,8 @@
 // What /try shows while an answer is on its way, as it happens: the site sends one JSON object a line, first the node it
 // is asking, then the node that took the question, then the words as they arrive, then what was paid.
 
+import type { Page } from './itself.ts';
+
 /** What a question was sealed to, and where: an enclave or the node's own key by this site's router, or that same key
  * by the visitor's browser, before it reached this site. Null when it was not. */
 export type Sealing = 'enclave' | 'node' | 'browser' | null;
@@ -26,6 +28,8 @@ export type LiveEvent =
   | { t: 'reading'; /** Sealed to both keys the node showed. */ both?: boolean }
   | { t: 'node'; name: string; address: string; outside: boolean; sealed: Sealing; ms: number }
   | { t: 'text'; d: string }
+  /** Said in the browser alone: the question is about this site, and these pages say more (lib/itself). */
+  | { t: 'about'; pages: Page[] }
   /** A piece of an answer only the browser that asked can open (lib/sealbox). */
   | { t: 'box'; d: string }
   | ({ t: 'paid' } & Paid)

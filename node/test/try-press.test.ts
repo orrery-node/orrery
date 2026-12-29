@@ -92,7 +92,7 @@ describe('the bar on the first screen', () => {
     assert.match(bar, /placeholder=\{talking \? 'Ask a follow-up' : file \? aboutIt : FIRST\}/);
     assert.match(bar, /<button type="submit" className="pill" disabled=\{off \|\| busy \|\| \(talking && !own\.trim\(\)\)\}>/);
     assert.match(bar, /const \[FIRST, \.\.\.MORE\] = QUESTIONS;/);
-    assert.match(bar, /MORE\.map\(\(q\) => <button key=\{q\} type="button" disabled=\{off \|\| busy\} onClick=\{\(\) => void ask\(q\)\}>/, 'and so are the others beside it');
+    assert.match(bar, /\[ABOUT_US, MORE\[0\]\]\.map\(\(q\) => <button key=\{q\} type="button" disabled=\{off \|\| busy\} onClick=\{\(\) => void ask\(q\)\}>/, 'and so are the others beside it');
     assert.match(src('components/TryBox.tsx'), /\{questionsFor\(file, mail\)\.map\(/, 'the same ones as on /try');
     assert.deepEqual([questionsFor(), questionsFor(null, true), questionsFor(attachWords('a.txt', 'Some words.')), questionsFor(attachWords('a.txt', 'Some words.'), true)], [QUESTIONS, QUESTIONS, FILE_QUESTIONS, MAIL_QUESTIONS]);
   });

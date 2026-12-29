@@ -1,6 +1,8 @@
 // The questions the pages offer to ask with one press: ordinary ones a person would rather not type into an account
 // with their name on it. The first is also what an empty bar asks.
 export const QUESTIONS = ['How do I ask for a raise?', 'Can my landlord keep my deposit?', 'How do I tell my boss I\u2019m leaving?'] as const;
+/** The first thing somebody who has never heard of it wants to know. lib/itself has what the answer is made from. */
+export const ABOUT_US = 'What is Orrery?';
 /** The same for a file the visitor added. */
 export const FILE_QUESTIONS = ['What should worry me?', 'What could cost me money?', 'How do I get out of it early?'] as const;
 /** A contract that came back with changes. */

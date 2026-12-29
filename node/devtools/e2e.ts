@@ -10068,6 +10068,18 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       !!fuNext?.text.trim() && !fuNext.error && fuNext.by === 'Porch Node' && fuHeld.some((h) => h.includes(`"node":"${bsAt}"`)) && !inPlain(/zeppelin/i, bsHeld) && fuBoxes.length === 3 && new Set(fuBoxes).size === 1
       && bsUnits(fuNext.cost) > 0n && /goes to no other computer/.test(fuElse?.error ?? '') && !fuElse?.text,
       fuNext ? `${fuNext.error || `${fuNext.by}, $${fuNext.cost} for the follow-up ($${bsTwo?.cost} for a question alone)`} \u00b7 ${fuBoxes.length} questions sealed in the browser, ${[...new Set(fuBoxes)].join(' and ')} characters \u00b7 elsewhere: ${fuElse?.error}` : 'the site has no such way to ask');
+    // A visitor asks the site about itself. The model behind the node never heard of it, so the lines that fit go along inside
+    // the seal, and nothing the site held tells this question from one about a zeppelin.
+    const itFrom = bsHeld.length, itOne = bsPage && bsSite ? await bsAsk('Who can read my question on Orrery?') : null, itRead = porchHeard;
+    const itNext = bsPage && bsSite ? await bsAsk('and what does running a node earn?', { node: bsAt, turns: [{ q: 'Who can read my question on Orrery?', a: itOne?.text.trim() || 'The node.' }] }) : null, itAgain = porchHeard;
+    const itPlain = bsPage && bsSite ? await bsAsk('Whose zeppelin is this one?') : null, itOther = porchHeard;
+    const itSaid = (raw: string) => { try { return (JSON.parse(raw) as { messages: { role: string; content: string }[] }).messages.filter((m) => m.role === 'user').at(-1)?.content ?? ''; } catch { return ''; } };
+    const itBoxes = bsHeld.slice(itFrom).flatMap((h) => /^\{"sealed":.*"box":"([^"]+)"/.exec(h)?.[1].length ?? []);
+    check('a question about the site itself takes what the site says about that along inside the seal, the follow-up takes what it asks for, any other question takes none of it, and the three boxes the site carried are of one length',
+      !!itOne?.text.trim() && !!itNext?.text.trim() && !!itPlain?.text.trim() && /- Who can read a question: The node that answers reads it\./.test(itSaid(itRead)) && /My question: Who can read my question on Orrery\?$/.test(itSaid(itRead))
+      && /- What a node earns: /.test(itSaid(itAgain)) && !/\$OREY token:/.test(itSaid(itAgain)) && itSaid(itOther) === 'Whose zeppelin is this one?'
+      && itBoxes.length === 3 && new Set(itBoxes).size === 1 && itBoxes[0] === fuBoxes[0] && !inPlain(/who can read|running a node|zeppelin/i, bsHeld.slice(itFrom)),
+      `${itOne?.error || itNext?.error || itPlain?.error || 'answered three times'} \u00b7 went along: ${[...itSaid(itRead).matchAll(/^- ([^:]+):/gm)].map((m) => m[1]).join(', ') || 'nothing'} \u00b7 then ${[...itSaid(itAgain).matchAll(/^- ([^:]+):/gm)].map((m) => m[1]).join(', ') || 'nothing'} \u00b7 boxes of ${[...new Set(itBoxes)].join(' and ')} characters`);
     // A visitor drops a file on the page. It is read and sealed in the browser with the question, and so is the next question about it.
     const atPage = await import(`../../web/src/lib/${'attach'}.ts`).catch(() => null) as { attach(name: string, bytes: Uint8Array): BsFile | Promise<BsFile> } | null;
     const atText = Array.from({ length: 120 }, (_, i) => `${i + 1}. The keeper of the aquarium shall count the sea otters twice on Sundays.`).join('\n');

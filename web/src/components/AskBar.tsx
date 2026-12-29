@@ -5,12 +5,13 @@ import { useEffect, useRef, useState } from 'react';
 import LookedUp from './LookedUp';
 import { Arrow } from './parts';
 import { SHARE_LEAVES_OUT, shareSealed } from '@/lib/live';
-import { QUESTIONS } from '@/lib/questions';
+import { ABOUT_US, QUESTIONS } from '@/lib/questions';
 import Also from './Also';
 import { AddFile, FileName } from './Attach';
 import { billOf, isLong, labsOf, leaving, questionsFor, statementOf } from '@/lib/attach';
 import { staying } from '@/lib/veil';
 import KeptBack, { WhatItRead } from './KeptBack';
+import ReadOn from './ReadOn';
 import { SaveAnswer } from './SavePicture';
 import { useAsk } from './useAsk';
 import Words from './Words';
@@ -80,6 +81,7 @@ export default function AskBar() {
                 <Words text={run.text} live={busy} />
                 {busy && <i aria-hidden="true" />}
               </p>
+              {paid && <ReadOn pages={run.pages} />}
               {paid && <LookedUp answer={run.text} turns={[...run.before, run]} />}
               {!run.before.length && <Also answers={run.also} asked={run} />}
               </div>
@@ -105,7 +107,7 @@ export default function AskBar() {
       {!run && (!error || file) && (
         <div className="bar__more">
           {file ? <FileName file={file} onRemove={removeFile} /> : <p>Free to ask, no account</p>}
-          {!file && MORE.map((q) => <button key={q} type="button" disabled={off || busy} onClick={() => void ask(q)}>{q}</button>)}
+          {!file && [ABOUT_US, MORE[0]].map((q) => <button key={q} type="button" disabled={off || busy} onClick={() => void ask(q)}>{q}</button>)}
           {file && <button type="button" aria-expanded={look} onClick={() => setLook(!look)}>{look ? 'Done' : file.pair ? 'See what changed' : labs ? 'See what is outside the range' : bill ? 'See what to ask about' : statementOf(file) ? 'See what goes out by itself' : 'See what it reads'}</button>}
           {file && !look && moreAboutIt.map((q) => <button key={q} type="button" disabled={off || busy} onClick={() => void ask(q)}>{q}</button>)}
         </div>

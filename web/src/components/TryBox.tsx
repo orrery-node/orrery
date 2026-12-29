@@ -11,6 +11,7 @@ import { AddBill, AddContract, AddFile, AddMail, AddResults, AddStatement, FileN
 import HolderAsk from './HolderAsk';
 import KeptBack, { WhatItRead } from './KeptBack';
 import LookedUp from './LookedUp';
+import ReadOn from './ReadOn';
 import { useAsk, type Run } from './useAsk';
 import { SaveAnswer } from './SavePicture';
 import Words from './Words';
@@ -190,6 +191,7 @@ export default function TryBox({ mail = false, contract = false, statement = fal
             <Words text={run.text} live={busy} />
             {busy && <i aria-hidden="true" />}
           </p>
+          {run.paid && <ReadOn pages={run.pages} />}
           {run.paid && <LookedUp answer={run.text} turns={[...run.before, run]} />}
           {run.paid && !run.before.length && !start && <button type="button" className="other" disabled={busy} onClick={() => void other()}>Ask another computer the same question</button>}
           {!run.before.length && <Also answers={run.also} asked={run} />}
