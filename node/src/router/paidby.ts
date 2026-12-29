@@ -9,6 +9,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { APART, askSealed, BOXES, BOX_BYTES, costOfBill, count, keyFor, namedBy, plain, roomIn, SiteSaid, tokensOf, type Get, type Target, type Through } from '../ask.ts';
 import { estimateInputTokens } from '../pricing.ts';
+import { apiPath } from './api-path.ts';
 import { handsTools } from '../provider/tools.ts';
 import type { Short } from '../provider/window.ts';
 import { sseFrame } from '../sse.ts';
@@ -271,7 +272,7 @@ export function paidHandler(o: PaidBy): (req: IncomingMessage, res: ServerRespon
   }
 
   return (req, res) => {
-    const path = (req.url ?? '/').split('?')[0].replace(/\/+$/, '') || '/', form = FORMS[path];
+    const path = apiPath((req.url ?? '/').split('?')[0].replace(/\/+$/, '') || '/'), form = FORMS[path];
     const send = (status: number, body: unknown) => void res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(body));
     const refuse = (e: No) => { if (e.over > 0) res.setHeader(OVER_HEADER, String(e.over)); (form === 'anthropic' || path.startsWith('/v1/messages') ? send(e.status, anthropicError(e.status, e.message)) : send(e.status, { error: { message: e.message, type: e.status === 429 ? 'rate_limit_error' : e.status < 500 ? 'invalid_request_error' : 'api_error', code: e.code } })); };
     const handle = async () => {

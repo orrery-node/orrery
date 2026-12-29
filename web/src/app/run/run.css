@@ -316,6 +316,9 @@
   line-height: 1.55;
   color: var(--fg-2);
 }
+.runp__asleep p:first-child {
+  margin-top: 0;
+}
 .acheck {
   display: flex;
   gap: 8px;

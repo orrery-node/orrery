@@ -142,7 +142,8 @@ describe('orrery router --paid-by, for the AI tools on a computer without a wall
     assert.deepEqual([whole.object, whole.status, whole.output[0].content[0].text], ['response', 'completed', 'The grey one.']);
     assert.equal(n.read[2].max_tokens, 400, 'a tool that names no length gets the longest answer the site pays for');
     assert.match(await (await r.post('/v1/responses', { model: 'muse', input: 'Which cat?', stream: true })).text(), /event: response\.created[^]*event: response\.completed/);
-    assert.deepEqual(await (await r.post('/v1/messages/count_tokens', ask)).json(), { input_tokens: 22 });
+    // Claude Code given the address that ends in /v1 asks for /v1/v1/messages: it is the same call.
+    for (const path of ['/v1/messages/count_tokens', '/v1/v1/messages/count_tokens', '/messages/count_tokens']) assert.deepEqual(await (await r.post(path, ask)).json(), { input_tokens: 22 }, path);
   });
 
   it('asks the next node until one has said a word, and says so in the stream when one stops after that', async () => {

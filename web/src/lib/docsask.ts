@@ -12,10 +12,10 @@ export const AROUND = {
 };
 
 const even = (text: string) => text.replace(/[\u2010-\u2015\u2212]/g, '-');
-/** What an answer tells somebody to type: options, orrery's own commands, and settings in capitals. */
+/** What an answer tells somebody to type: options, orrery's own commands, settings in capitals, and an address given to a tool. */
 const typed = (text: string): string[] => {
   const out = new Set<string>();
-  for (const m of even(text).matchAll(/(?<![\w-])--[a-z][a-z0-9-]*[a-z0-9]|\borrery(?:-node(?:@[\w.]+)?)?[ \t]+[a-z][a-zA-Z-]*[a-zA-Z](?:[ \t]+[a-z]+(?=[ \t]*(?:$|[`"'<&|#\\-])))?|\bORRERY_[A-Z_]+[A-Z]/gm)) out.add(m[0].replace(/^orrery(?:-node(?:@[\w.]+)?)?[ \t]+/, 'orrery ').replace(/[ \t]+/g, ' '));
+  for (const m of even(text).matchAll(/(?<![\w-])--[a-z][a-z0-9-]*[a-z0-9]|\borrery(?:-node(?:@[\w.]+)?)?[ \t]+[a-z][a-zA-Z-]*[a-zA-Z](?:[ \t]+[a-z]+(?=[ \t]*(?:$|[`"'<&|#\\-])))?|\bORRERY_[A-Z_]+[A-Z]|\b[A-Z][A-Z0-9_]+=https?:\/\/[^\s`"'),;]*[\w/]/gm)) out.add(m[0].replace(/^orrery(?:-node(?:@[\w.]+)?)?[ \t]+/, 'orrery ').replace(/[ \t]+/g, ' '));
   return [...out];
 };
 /** What the answer says to type and the docs have nowhere. A model that was not handed the right part makes one up that
@@ -23,7 +23,7 @@ const typed = (text: string): string[] => {
  * "orrery takes no fee" is no command, so only what stands in code is held against them. */
 export function notInDocs(answer: string, docs: string): string[] {
   const code = [...even(answer).matchAll(/```[^\n]*\n([^]*?)(?:```|$)|`([^`\n]+)`/g)].map((m) => m[1] ?? m[2]!).join('\n'), known = even(docs);
-  const has = (t: string) => new RegExp(`(?<![\\w-])${t.replace(/^orrery /, '\u0000').replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace('\u0000', 'orrery(?:-node)?[ \\t]+')}(?![\\w-])`).test(known);
+  const has = (t: string) => new RegExp(`(?<![\\w-])${t.replace(/^orrery /, '\u0000').replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace('\u0000', 'orrery(?:-node)?[ \\t]+')}(?![\\w${t.includes('=') ? '/' : ''}-])`).test(known);
   const loose = typed(answer).filter((t) => !t.startsWith('orrery ')), inCode = typed(code);
   return [...new Set([...inCode, ...loose])].filter((t) => !has(t));
 }

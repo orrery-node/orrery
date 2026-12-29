@@ -94,6 +94,11 @@ describe('the docs, asked', () => {
     assert.deepEqual(notInDocs('Orrery takes no fee, and orrery nodes are paid per answer. `orrery leave` closes it.', text), [], 'a sentence is no command');
     assert.deepEqual(notInDocs('Set ORRERY_MAGIC=1 and `orrery provider dance`, then --finish-now.', text), ['orrery provider dance', 'ORRERY_MAGIC', '--finish-now']);
     assert.deepEqual(notInDocs('', text), []);
+    // An address given to a tool is held against the docs whole: one path too many, and the tool gets a 404.
+    const tools = 'ANTHROPIC_BASE_URL=http://127.0.0.1:7171 ANTHROPIC_API_KEY=orrery claude, or OPENAI_BASE_URL=http://127.0.0.1:7171/v1 for the other kind';
+    assert.deepEqual(notInDocs('Set ANTHROPIC_BASE_URL=http://127.0.0.1:7171/v1 and ANTHROPIC_API_KEY=anything, then start claude.', tools), ['ANTHROPIC_BASE_URL=http://127.0.0.1:7171/v1']);
+    assert.deepEqual(notInDocs('OPENAI_BASE_URL=http://127.0.0.1:7171.', tools), ['OPENAI_BASE_URL=http://127.0.0.1:7171']);
+    assert.deepEqual(notInDocs('`ANTHROPIC_BASE_URL=http://127.0.0.1:7171 claude`, and OPENAI_BASE_URL=http://127.0.0.1:7171/v1.', tools), []);
   });
 
   it('reads a page made of sections: each part under the heading before it, a line of a list with its head, and not its own field', () => {

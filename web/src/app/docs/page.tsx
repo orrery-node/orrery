@@ -453,7 +453,7 @@ export default function Docs() {
           </table>
 
           <H2 id="tools" n={n('tools')}>Connect your tools</H2>
-          <p>The router speaks the OpenAI Chat Completions API (<code>/v1/chat/completions</code>, streaming or not, and <code>/v1/models</code>). Anything that lets you set a base URL works unchanged. The API key can be any string.</p>
+          <p>The router speaks the OpenAI Chat Completions API (<code>/v1/chat/completions</code>, streaming or not, and <code>/v1/models</code>). Anything that lets you set a base URL works unchanged. From 1.22.0 an address with the <code>/v1</code> missing or there twice is understood too, so a tool made for Anthropic&apos;s API can be given the same one. The API key can be any string.</p>
           <p>With no wallet, <code>{FREE_ROUTER}</code> opens the same address, and this site pays for the answers within <Link href="/integrations">the limits it keeps</Link>. <code>--model auto</code> answers whatever model a tool has built in. Requests longer than 16 KB, embeddings and the route suffixes need a wallet of your own.</p>
           <table className="d-table">
             <thead>

@@ -57,11 +57,11 @@ ${code('sh', FOR_CLAUDE)}
 
 ## Use it as your own endpoint
 
-The npm package \`${NPM_PACKAGE}\` runs a router on your own computer that speaks the OpenAI and Anthropic APIs at http://127.0.0.1:7171/v1. With no wallet, ${SITE} pays, within the same limit, and any model name a tool sends is answered:
+The npm package \`${NPM_PACKAGE}\` runs a router on your computer that speaks the OpenAI API at http://127.0.0.1:7171/v1, Anthropic's without the /v1. With no wallet, ${SITE} pays, within the same limit, and any model name sent is answered:
 
 ${code('sh', FREE_ROUTER)}
 
-From your own wallet, for long requests and coding agents: ${SITE}/docs. The lines for each tool: ${SITE}/integrations.
+From your own wallet, for long requests and coding agents: ${SITE}/docs. Lines per tool: ${SITE}/integrations.
 
 ## Run a node
 

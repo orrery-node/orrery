@@ -711,6 +711,11 @@ const trips = router.trips;
 const am = await fetch(`${ROUTER}/v1/messages`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': 'any' }, body: JSON.stringify({ model: 'llama-3.3-70b', max_tokens: 64, system: 'Be brief.', messages: [{ role: 'user', content: 'Say hello.' }] }) });
 const amj = (await am.json()) as { type?: string; content?: { type: string; text?: string }[]; stop_reason?: string; usage?: { input_tokens: number; output_tokens: number } };
 check('/v1/messages answers in the Anthropic shape', am.status === 200 && amj.type === 'message' && amj.content?.[0]?.type === 'text' && (amj.content[0].text ?? '').length > 5 && (amj.usage?.output_tokens ?? 0) > 0, `${amj.stop_reason} · ${amj.usage?.input_tokens}+${amj.usage?.output_tokens} tok`);
+const apCount = (path: string) => fetch(`${ROUTER}${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'llama-3.3-70b', max_tokens: 64, messages: [{ role: 'user', content: 'Say hello.' }] }) }).then(async (r) => `${r.status} ${JSON.stringify(await r.json().catch(() => null))}`);
+const apSaid = await Promise.all(['/v1/messages/count_tokens', '/v1/v1/messages/count_tokens', '/messages/count_tokens'].map(apCount));
+const apModels = await Promise.all(['/v1/models', '/v1/v1/models', '/models'].map((path) => fetch(`${ROUTER}${path}`).then(async (r) => ((await r.json().catch(() => null)) as { data?: unknown[] } | null)?.data?.length ?? r.status)));
+check('a tool given the address meant for the other kind of tool is understood: with /v1 on it twice or not at all, a call is the same call',
+  /^200 \{"input_tokens":\d+\}$/.test(apSaid[0]) && new Set(apSaid).size === 1 && Number(apModels[0]) > 1 && new Set(apModels).size === 1, `${apSaid.join(' · ')} · ${apModels.join(', ')} models`);
 const as = await fetch(`${ROUTER}/v1/messages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'deepseek-v3', max_tokens: 64, stream: true, messages: [{ role: 'user', content: [{ type: 'text', text: 'Say hello.' }] }] }) });
 const raw = await as.text();
 const evs = [...raw.matchAll(/^event: (\S+)/gm)].map((m) => m[1]);

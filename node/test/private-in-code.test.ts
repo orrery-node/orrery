@@ -46,7 +46,7 @@ describe('the private inference page on checking an answer in your own code', ()
   it('names every other kind of work :private seals, each a route the router serves through the same path as chat', () => {
     assert.deepEqual(SEALED_KINDS.map((k) => k.path), ['/v1/embeddings', '/v1/rerank', '/v1/audio/speech', '/v1/images/generations']);
     for (const k of SEALED_KINDS) {
-      const at = server.indexOf(`req.method === 'POST' && (url.pathname === '${k.path}'`);
+      const at = server.indexOf(`req.method === 'POST' && url.pathname === '${k.path}'`);
       assert.ok(at > 0, k.path);
       const handler = /return await this\.([a-z]+)\(req, res\)/.exec(server.slice(at, server.indexOf('\n', at)))?.[1];
       assert.ok(handler, k.path);

@@ -3,6 +3,7 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { apiPath } from './api-path.ts';
 import { fitting, textTokensAtLeast, tooLong } from './context.ts';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { Connection } from '@solana/web3.js';
@@ -1421,6 +1422,7 @@ export class Router {
 
   private async handle(req: IncomingMessage, res: ServerResponse) {
     const url = new URL(req.url ?? '/', 'http://x');
+    url.pathname = apiPath(url.pathname);
     const origin = req.headers.origin;
     if (origin && !/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(origin)) return send(res, 403, { error: { code: 'origin', message: 'the router only answers this computer' } });
     // A page on some other site that points its own domain at 127.0.0.1 (DNS rebinding) would read this router with no
@@ -1432,14 +1434,14 @@ export class Router {
       res.once('close', () => (this.answering -= 1));
     }
     try {
-      if (req.method === 'GET' && (url.pathname === '/v1/models' || url.pathname === '/models')) return this.models(res, ['1', 'true'].includes(url.searchParams.get('holder_perks') ?? ''), url.searchParams.get('holder_only') === '0', url.searchParams.get('private_only') === '0');
-      if (req.method === 'POST' && (url.pathname === '/v1/chat/completions' || url.pathname === '/chat/completions')) return await this.chat(req, res);
+      if (req.method === 'GET' && url.pathname === '/v1/models') return this.models(res, ['1', 'true'].includes(url.searchParams.get('holder_perks') ?? ''), url.searchParams.get('holder_only') === '0', url.searchParams.get('private_only') === '0');
+      if (req.method === 'POST' && url.pathname === '/v1/chat/completions') return await this.chat(req, res);
       if (req.method === 'POST' && url.pathname === '/v1/messages') return await this.messages(req, res);
-      if (req.method === 'POST' && (url.pathname === '/v1/responses' || url.pathname === '/responses')) return await this.responses(req, res);
-      if (req.method === 'POST' && (url.pathname === '/v1/embeddings' || url.pathname === '/embeddings')) return await this.embeddings(req, res);
-      if (req.method === 'POST' && (url.pathname === '/v1/rerank' || url.pathname === '/rerank')) return await this.rerank(req, res);
-      if (req.method === 'POST' && (url.pathname === '/v1/audio/speech' || url.pathname === '/audio/speech')) return await this.speech(req, res);
-      if (req.method === 'POST' && (url.pathname === '/v1/images/generations' || url.pathname === '/images/generations')) return await this.images(req, res);
+      if (req.method === 'POST' && url.pathname === '/v1/responses') return await this.responses(req, res);
+      if (req.method === 'POST' && url.pathname === '/v1/embeddings') return await this.embeddings(req, res);
+      if (req.method === 'POST' && url.pathname === '/v1/rerank') return await this.rerank(req, res);
+      if (req.method === 'POST' && url.pathname === '/v1/audio/speech') return await this.speech(req, res);
+      if (req.method === 'POST' && url.pathname === '/v1/images/generations') return await this.images(req, res);
       if (req.method === 'POST' && url.pathname === '/v1/messages/count_tokens') return send(res, 200, { input_tokens: estimateInputTokens(toOpenAI(await readJson(req))) });
       if (req.method === 'GET' && url.pathname === '/orrery/status') return await this.status(res);
       if (req.method === 'POST' && url.pathname === '/orrery/book') return await this.bookAhead(req, res);

@@ -438,6 +438,13 @@ export default async function Run() {
             </li>
           </ul>
           <div className="runp__check">
+            <h3 id="sleep">When your computer goes to sleep</h3>
+            <div className="runp__asleep">
+              <p>Your node picks up again by itself. While the computer sleeps, questions go to other nodes, and your listing and what you earned stay as they are. Once it wakes, the node connects again, is asked as soon as it passes the next check, and tells you how long it was away.</p>
+              <p>A laptop can run one all day. A Mac stays awake for as long as its node runs, and only closing the lid puts it to sleep, so leave it open and plugged in. On Windows and Linux, turn off sleep in the power settings.</p>
+            </div>
+          </div>
+          <div className="runp__check">
             <div>
               <h3 id="check">Check your address before you list it</h3>
               <p>Start the node, then put its address here. This site asks it for its health from the outside, the same request routers send, and tells you what came back.</p>
@@ -450,10 +457,7 @@ export default async function Run() {
             If your node has an address, it can be the way in for up to 16 that have none: <code>orrery join --carry</code>. It passes on what is sealed to them, 5 GB a day at most, reads none of it and is paid nothing for it.
           </p>
           <p className="runp__note">
-            A computer that falls asleep takes its node off the network. A Mac stays awake while its node runs, and any node says how long its computer was asleep once it is back. Closing a laptop&apos;s lid still puts it to sleep, so leave it open and plugged in.
-          </p>
-          <p className="runp__note">
-            Whatever you put in front carries prompts sealed to your node&apos;s own key, so it cannot read them. If your address stops working, the node notices that routers have gone quiet and tells you, in its log and in your Slack or Discord. Both need orrery-node 1.14.0 or later.
+            Whatever you put in front carries prompts sealed to your node&apos;s own key, so it cannot read them. If your address stops working, the node notices that routers have gone quiet and tells you, in its log and in your Slack or Discord.
           </p>
         </section>
 
