@@ -13,8 +13,8 @@ export type Turn = { q: string; a: string; file?: Paper | null; signed?: Signatu
 export type Heard = { name: string; address: string; model: string; /** Not one of ours. */ outside: boolean };
 export type Talk = { /** "29 December 2026". */ on: string; heard: Heard; turns: Turn[]; /** What other computers said to the first question. */ also: (Heard & { text: string; signed?: Signature | null })[]; /** Whoever had it kept names on their own computer, with no paper to say which. */ names?: true };
 
-/** Saved by the page, or kept by `orrery ask --talk` in a terminal. */
-const HEAD = /^A talk with private AI, (?:saved from orrerynode\.com|kept by orrery ask) on /, NOT_OURS = ', which orrerynode.com does not run';
+/** Saved by the page, or kept by `orrery ask --talk` in a terminal or by a program (`conversation.save` in ask.py). */
+const HEAD = /^A talk with private AI, (?:saved from orrerynode\.com|kept by (?:orrery ask|ask\.py)) on /, NOT_OURS = ', which orrerynode.com does not run';
 const SAYS = 'orrerynode.com has no copy of this talk. To go on with it, open this file on orrerynode.com/try.';
 const PROVES = 'The signature under an answer is from the computer that gave it. orrerynode.com/signed says who that is, and whether a word was changed since.';
 const NAMES = 'Names: stay on my computer';

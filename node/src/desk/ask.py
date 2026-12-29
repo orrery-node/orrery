@@ -36,6 +36,9 @@ ANSWER_TOKENS = 400
 APART = os.urandom(9).hex()
 SILENT_SECONDS = 75
 CHAIN_SECONDS = 8
+MONTHS = "January February March April May June July August September October November December".split()
+# What JavaScript trims from the ends of a text. A computer trims the words it signs so, and whoever checks them does too.
+SPACE = "\t\n\v\f\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff"
 # What a program says about its own user, and what is between it and an API company: no computer that answers needs it.
 UNSENT = ("user", "metadata", "safety_identifier", "prompt_cache_key", "store")
 # The headers a framework adds to say what it is. Nobody is told that either.
@@ -49,17 +52,40 @@ class NoAnswer(Exception):
     """Says in words why there is no answer."""
 
 
+class _Turn(tuple):
+    """A question and its answer, with the signature that came under it."""
+    signed = None
+
+
 class Talk:
     """What was said so far, and the one computer that heard it."""
 
-    def __init__(self, node, model, turns):
-        self.node, self.model, self.turns = node, model, turns
+    def __init__(self, node, model, turns, name="", outside=False):
+        self.node, self.model, self.turns, self.name, self.outside = node, model, turns, name or "a computer", outside
+
+    def save(self, path):
+        """Keeps the talk in a file: words anybody can read, all of them. orrerynode.com/try goes on from it, and
+        orrerynode.com/signed says of each answer who signed it, and whether a word was changed since."""
+        ran, now, signed = " ".join(self.name.split()) + (", which orrerynode.com does not run" if self.outside else ""), time.localtime(), [getattr(t, "signed", None) for t in self.turns]
+        lines = ["A talk with private AI, kept by ask.py on %d %s %d" % (now.tm_mday, MONTHS[now.tm_mon - 1], now.tm_year), "", "orrerynode.com has no copy of this talk. To go on with it, open this file on orrerynode.com/try."]
+        if any(signed):
+            lines.append("The signature under an answer is from the computer that gave it. orrerynode.com/signed says who that is, and whether a word was changed since.")
+        lines += ["", "Computer: " + ran, "Address: " + self.node, "Model: " + self.model, ""]
+        # A line of the talk that looks like one of the headings gets a space in front.
+        for (q, a), by in zip(self.turns, signed):
+            for heading, words in (("You", q), ("Answer", a)):
+                lines += ["=== %s ===" % heading, re.sub(r"(?m)^( *)=== ", r" \1=== ", words.strip(SPACE)), ""]
+            if by:
+                lines += ["=== Signed by %s, with %s at %s ===" % (ran, self.model, self.node), _json(by), ""]
+        with open(path, "w", encoding="utf-8", newline="\n") as f:
+            f.write("\n".join(lines))
 
 
 class Answer:
     """An answer: its text, who gave it (node, address, model), whether somebody other than the site runs that computer
     (outside), whether its key was found on Solana (on_chain), what the site paid for it in dollars (cost), whether it was
-    cut at the longest answer the site pays for (cut), and what to hand in with a follow-up (conversation)."""
+    cut at the longest answer the site pays for (cut), the computer's signature under these words (signed, None from one that
+    does not sign), and what to hand in with a follow-up (conversation). answer.conversation.save("boss.txt") keeps it all."""
 
     def __init__(self, **k):
         self.__dict__.update(k)
@@ -525,6 +551,27 @@ class _Site:
             r.close()
 
 
+def _json(v):
+    """As JavaScript writes it, which is how the messages were read by the computer that signs them."""
+    return json.dumps(v, ensure_ascii=False, separators=(",", ":"))
+
+
+def _sum(text):
+    return hashlib.sha256(re.sub(r"\r\n?", "\n", text).strip(SPACE).encode()).hexdigest()
+
+
+def _by(n, messages, words, mark):
+    """The signature that came with an answer, when it is by the computer that was asked, for these words and for all that was
+    asked of it. None for any other, and the answer stands without it."""
+    try:
+        s, newest = {k: mark[k] for k in ("at", "asked", "last", "key", "sig")}, messages[-1]["content"]
+        asked = {"asked": hashlib.sha256(_json(messages).encode()).hexdigest(), "last": _sum(newest) if isinstance(newest, str) else hashlib.sha256(_json(newest).encode()).hexdigest(), "key": n["node"]}
+        lines = "\n".join(("orrery/answer/1", n["model"], "%d" % s["at"], s["asked"], s["last"], _sum(words)))
+        return s if type(s["at"]) is int and dict(s, **asked) == s and _signed(bytes.fromhex(s["key"]), bytes.fromhex(s["sig"]), lines.encode()) else None
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
 def _cost(paid):
     """What the site paid, in dollars, or None when it does not say."""
     cost = paid.get("cost")
@@ -545,7 +592,7 @@ def ask(question, desk=None, model=None, instructions="", conversation=None, on_
 
     def request(name, turns, tokens):
         said = [m for q, a in turns for m in ({"role": "user", "content": q}, {"role": "assistant", "content": a})]
-        return {"model": name, "stream": True, "max_tokens": tokens, "apart": APART, "messages": ([{"role": "system", "content": instructions}] if instructions else []) + said + [{"role": "user", "content": question}]}
+        return {"model": name, "stream": True, "max_tokens": tokens, "signed": True, "apart": APART, "messages": ([{"role": "system", "content": instructions}] if instructions else []) + said + [{"role": "user", "content": question}]}
 
     # Which size this question takes is asked about before it is sealed: the site names computers with room for it.
     least = _pad(request(talk.model if talk else model or "x" * 24, (), ANSWER_TOKENS), BOXES[-1])
@@ -566,8 +613,9 @@ def ask(question, desk=None, model=None, instructions="", conversation=None, on_
             continue
         if on_asking:
             on_asking(n)
-        end, answer, ended = {}, "", None
+        end, answer, ended, mark = {}, "", None, None
         for piece in site.send(n, text, end, not talk and n is not nodes[-1]):
+            mark = piece.get("signed", mark) if isinstance(piece, dict) else mark
             for said, why in _choices(piece):
                 words, ended = _plain(said["content"]) if isinstance(said.get("content"), str) else "", why or ended
                 answer += words
@@ -575,8 +623,10 @@ def ask(question, desk=None, model=None, instructions="", conversation=None, on_
                     on_text(words)
         answer = answer.strip()
         if "paid" in end and answer:
-            return Answer(text=answer, model=n["model"], node=n["name"], address=n["address"], outside=n["outside"], on_chain=n["on_chain"], cost=_cost(end["paid"]),
-                          cut=ended == "length", dropped=len(talk.turns) - len(turns) if talk else 0, conversation=Talk(n["address"], n["model"], turns + [(question, answer)]))
+            turn = _Turn((question, answer))
+            turn.signed = _by(n, request(n["model"], turns, tokens)["messages"], answer, mark)
+            return Answer(text=answer, signed=turn.signed, model=n["model"], node=n["name"], address=n["address"], outside=n["outside"], on_chain=n["on_chain"], cost=_cost(end["paid"]),
+                          cut=ended == "length", dropped=len(talk.turns) - len(turns) if talk else 0, conversation=Talk(n["address"], n["model"], turns + [turn], n["name"], n["outside"] and site.name == "orrerynode.com"))
         failed = end.get("broke") or ("The model spent its whole answer thinking and said nothing. Ask again." if "paid" in end else "The answer broke off.")
         # Words are on the screen already: another computer would start over, so the person decides.
         if answer:
@@ -660,8 +710,10 @@ class OpenAI:
     stream=True, tools and the other settings of a chat go into the box as they are. What a program says about its own user
     (user, metadata, safety_identifier, prompt_cache_key) is left out of it. No key is needed: one that is given is not read
     and not sent. client.models.list() names the models, and "auto" takes any. A chat comes whole with every call, so the
-    computer that answered last is asked first, and another only when that one does not answer. desk, invite, session and rpc
-    are what they are for ask()."""
+    computer that answered last is asked first, and another only when that one does not answer. With
+    extra_body={"signed": True}, answer.signed is the signature of the computer that answered, checked here: with its key in
+    the listing on Solana it covers every message, the answer, the model and the time. desk, invite, session and rpc are what
+    they are for ask()."""
 
     def __init__(self, *, desk=None, invite=None, session=None, rpc=RPC, api_key=None, organization=None, project=None, timeout=None, max_retries=None):
         self._site, self._heard = _Site(desk, invite, session, rpc).waiting(timeout), {}
@@ -691,7 +743,7 @@ class OpenAI:
         if not stream:
             return _theirs(self._whole(list(pieces)))
         bill = bool((stream_options or {}).get("include_usage"))
-        return _Stream(_theirs(p) for p in pieces if bill or p.choices)
+        return _Stream(_theirs(p) for p in pieces if bill or p.choices or p.signed)
 
     def _answer(self, site, model, request):
         """The pieces of one answer and then its bill. While a computer has said nothing yet, the next one is asked. A model
@@ -731,12 +783,13 @@ class OpenAI:
                 if why:
                     failed = why
                     continue
-                end, held, begun, full, born = {}, [], False, False, int(time.time())
+                end, held, begun, full, born, words, mark = {}, [], False, False, int(time.time()), "", None
                 about = {"id": "chatcmpl-" + os.urandom(9).hex(), "object": "chat.completion.chunk", "created": born, "model": n["model"], "node": n["name"], "address": n["address"], "outside": n["outside"], "on_chain": n["on_chain"]}
                 for piece in site.send(n, text, end, not only and any(x["address"] not in tried for x in nodes)):
-                    said = _choices(piece)
+                    said, mark = _choices(piece), piece.get("signed", mark) if isinstance(piece, dict) else mark
                     if not said:
                         continue
+                    words += "".join(d["content"] for d, _ in said[:1] if isinstance(d.get("content"), str))
                     held.append(_Said(dict(about, choices=[{"index": 0, "delta": d, "finish_reason": why} for d, why in said[:1]])))
                     begun = begun or any(str(d.get("content") or "").strip() or d.get("tool_calls") or why and why != "length" for d, why in said)
                     full = full or any(why == "length" for _, why in said)
@@ -745,7 +798,8 @@ class OpenAI:
                         held = []
                 if (begun or full) and "paid" in end and "broke" not in end:
                     took, gave = (int(v) if str(v).isdigit() else 0 for v in (end["paid"].get("inputTokens"), end["paid"].get("outputTokens")))
-                    held.append(_Said(dict(about, choices=[], usage={"prompt_tokens": took, "completion_tokens": gave, "total_tokens": took + gave, "cost": _cost(end["paid"])})))
+                    asked = request(n["model"], tokens)
+                    held.append(_Said(dict(about, choices=[], usage={"prompt_tokens": took, "completion_tokens": gave, "total_tokens": took + gave, "cost": _cost(end["paid"])}, **({"signed": _by(n, asked["messages"], words, mark)} if asked.get("signed") else {}))))
                     if begun or model:
                         self._heard[model] = (n["address"], n["model"])
                         yield from held

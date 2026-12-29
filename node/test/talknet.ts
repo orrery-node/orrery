@@ -22,7 +22,7 @@ export const dir = mkdtempSync(join(tmpdir(), 'talk-')), at = (name: string) => 
 export type Said = { role: string; content: string };
 /** Computers behind a site on a port of this one: what each of them read, and which of them are off. */
 export async function network(names: string[], open: Server[]) {
-  const nodes = names.map((name) => ({ name, signs: true, wire: newEnclaveKey(), key: Keypair.generate(), address: Keypair.generate().publicKey.toBase58(), read: [] as Said[][], off: false, says: 'It is fine.', listed: null as Keypair | null })), solana = { off: true };
+  const nodes = names.map((name) => ({ name, signs: true, wire: newEnclaveKey(), key: Keypair.generate(), address: Keypair.generate().publicKey.toBase58(), read: [] as Said[][], off: false, says: 'It is fine.', listed: null as Keypair | null, /** With a key that is not its own. */ signsWith: null as Keypair | null })), solana = { off: true };
   const lookups: string[] = [], held: string[] = [];
   const s = createServer((req, res) => {
     let raw = '';
@@ -49,7 +49,7 @@ export async function network(names: string[], open: Server[]) {
       res.writeHead(200);
       line({ t: 'node', name: n.name, address: n.address, outside: true, sealed: 'browser', ms: 4 });
       line({ t: 'box', d: box({ choices: [{ delta: { content: n.says }, finish_reason: 'stop' }] }) });
-      if (n.signs && asked.signed) line({ t: 'box', d: box({ model: 'muse', choices: [], signed: await signAnswer({ key: n.key.publicKey.toBytes(), sign: signerOf(n.key) }, 'muse', await hashesOf(asked.messages), n.says) }) });
+      if (n.signs && asked.signed) line({ t: 'box', d: box({ model: 'muse', choices: [], signed: await signAnswer({ key: (n.signsWith ?? n.key).publicKey.toBytes(), sign: signerOf(n.signsWith ?? n.key) }, 'muse', await hashesOf(asked.messages), n.says) }) });
       line({ t: 'paid', cost: '0.000483', inputTokens: 21, outputTokens: 9 });
       res.end();
     });

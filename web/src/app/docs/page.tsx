@@ -101,7 +101,9 @@ const DESK_PY_CODE = `from ask import ask
 first = ask("What is a payment channel?", on_text=lambda s: print(s, end="", flush=True))
 print(first.node, first.on_chain, first.cost)
 # A follow-up goes to the computer that heard the rest.
-then = ask("Can I get the deposit back?", conversation=first.conversation)`;
+then = ask("Can I get the deposit back?", conversation=first.conversation)
+# The talk as a file, with the signature of the computer under each answer.
+then.conversation.save("deposit.txt")`;
 
 const EMBED = `curl localhost:7171/v1/embeddings -d '{"model": "bge-m3", "input": ["first text", "second text"]}'`;
 
@@ -562,12 +564,13 @@ export default function Docs() {
           <Code lang="bash" copy>{DESK_PY}</Code>
           <p>It finds the node&apos;s key in its listing on Solana, seals the question to that key and opens the answer, all on your computer. This site pays, for five questions every ten minutes, each up to 16,384 bytes with its file. In a program of your own:</p>
           <Code lang="python" copy>{DESK_PY_CODE}</Code>
+          <p>Whoever you give that file to can drop it on <Link href="/signed">orrerynode.com/signed</Link> and see which computer gave each answer, and whether a word was changed since. <code>first.signed</code> is the signature by itself, or <code>None</code> from a computer that doesn&apos;t sign.</p>
           <p>A program written for openai&apos;s client keeps its calls. It changes its import and the name of the model:</p>
           <Code lang="python" copy>{PY_SWAP}</Code>
           <p>An agent written in Python takes it too. <code>AsyncOpenAI</code> stands where openai&apos;s own async client would, with tools and streaming, and many questions can be on their way at once. In the OpenAI Agents SDK:</p>
           <Code lang="python" copy>{AGENT_PY}</Code>
           <p>That SDK sends a record of every run to OpenAI unless its tracing is off, so the example turns it off. LangChain takes <code>ChatOpenAI(model=&quot;auto&quot;, api_key=&quot;none&quot;, client=OpenAI().chat.completions, async_client=AsyncOpenAI().chat.completions)</code>, and Pydantic AI takes <code>OpenAIProvider(openai_client=AsyncOpenAI())</code>. Tried with versions 0.30, 1.8 and 2.84 of the three. The name a framework gives itself in its headers is not passed on. A desk of your own serves this.</p>
-          <p>Chat goes this way, whole or with <code>stream=True</code>, with <code>tools</code> and the other settings. What the program says about its own user (<code>user</code>, <code>metadata</code>) is left out, and a key it had before is not read and not sent. <code>client.models.list()</code> names the models. A chat comes whole with every call, so the computer that answered last is asked first. One request here is 16 KB at the most; a desk of your own takes up to 64 with <code>--longest-question 64</code>. A library that brings openai&apos;s client with it uses <code>orrery router --paid-by</code> as its address instead, below.</p>
+          <p>Chat goes this way, whole or with <code>stream=True</code>, with <code>tools</code> and the other settings. What the program says about its own user (<code>user</code>, <code>metadata</code>) is left out, and a key it had before is not read and not sent. <code>client.models.list()</code> names the models. A chat comes whole with every call, so the computer that answered last is asked first. With <code>extra_body=&#123;&quot;signed&quot;: True&#125;</code>, <code>answer.signed</code> is that computer&apos;s <a href="#signed">signature</a>, checked on yours; it covers the system message too. One request here is 16 KB at the most; a desk of your own takes up to 64 with <code>--longest-question 64</code>. A library that brings openai&apos;s client with it uses <code>orrery router --paid-by</code> as its address instead, below.</p>
           <p>Every desk serves the file with its own address in it: <code>curl -sO https://desk.example.com/ask.py</code>. Hand in <code>invite=</code> where the desk answers only some people, and <code>session=</code> with a session of the <code>requests</code> package that pays x402 where it charges. When there is no answer, <code>NoAnswer</code> says why. The <code>cryptography</code> package does the sealing where it is installed; without it the file does the same in plain Python.</p>
           <h3 id="javascript">From an AI SDK in JavaScript</h3>
           <p>A program that uses OpenAI&apos;s or Anthropic&apos;s SDK keeps it and adds one option. <code>npm i orrery-node</code>, then:</p>

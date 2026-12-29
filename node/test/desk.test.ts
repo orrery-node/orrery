@@ -1012,7 +1012,7 @@ print(json.dumps({"sent": [[hashlib.sha256(ct).hexdigest(), base64.b64encode(k).
       assert.deepEqual(said, { text: WORDS.join(''), node: 'Attic Mac', outside: true, on_chain: true, cost: '0.000030', cut: false, dropped: 0, turns: [[QUESTION, WORDS.join('')]] });
       assert.deepEqual([(heard as string[]).join(''), (heard as string[]).length > 1, sol.looked], [WORDS.join(''), true, [n.address]]);
       await ask(QUESTION, { desk: d.at });
-      assert.deepEqual(asWritten(n.asked[0]), asWritten(n.asked[1]));
+      assert.deepEqual(asWritten(n.asked[0]), { ...(asWritten(n.asked[1]) as object), signed: true }, 'and for the signature, which a program can keep');
       assert.notEqual((n.asked[0] as { apart?: string }).apart, (n.asked[1] as { apart?: string }).apart, 'two askers under one wallet');
       const boxes = d.held.filter((h) => h.startsWith('{"sealed"')).map((h) => (JSON.parse(h) as { sealed: { box: string } }).sealed.box.length);
       assert.deepEqual(boxes, [charsOf(4_096), charsOf(4_096)]);
