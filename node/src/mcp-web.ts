@@ -57,8 +57,10 @@ const UNPACK: Record<string, () => ReturnType<typeof createGunzip>> = { gzip: cr
 export const opener = (find: LookupFunction = onlyOpen()): typeof fetchPeer => async (url, init = {}) => {
   const to = new URL(url), host = to.hostname.replace(/^\[|\]$/g, '');
   if (isIP(host) ? !openToAll(host) : privateAddress(url) || !host.replace(/\.$/, '').includes('.')) throw inside(to.host);
-  // A proxy looks names up by itself, and what is inside is on this side of it.
-  if (nodeProxy()) return fetchPeer(url, init);
+  // A proxy looks names up by itself, so where one leads can't be seen from here. Tor turns down what is inside.
+  const proxy = nodeProxy();
+  if (proxy && !proxy.label.startsWith('Tor (')) throw new NotOpened(`this server reaches the web through the proxy at ${proxy.label}, which looks names up by itself, so it opens only the sites its owner named with --web ${to.hostname}`);
+  if (proxy) return fetchPeer(url, init);
   return new Promise<Response>((yes, no) => {
     const headers = { ...Object.fromEntries(new Headers(init.headers)), 'accept-encoding': 'gzip, br' };
     const req = (to.protocol === 'https:' ? overTls : inPlain)(to, { agent: false, headers, lookup: find, ...(init.signal ? { signal: init.signal } : {}) }, (res) => {

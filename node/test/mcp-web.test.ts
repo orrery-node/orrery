@@ -10,6 +10,7 @@ import { brotliCompressSync, gzipSync } from 'node:zlib';
 import { agentKeeper } from '../src/kept.ts';
 import { aboutThis, handle, toolsFor, type McpOptions } from '../src/mcp.ts';
 import { NotOpened, onlyOpen, opener, openToAll, unaddressed, Web } from '../src/mcp-web.ts';
+import { parseProxy, setNodeProxy, torProxy } from '../src/proxy.ts';
 import { Shelf } from '../src/shelf.ts';
 import { pageAt } from '../src/webpage.ts';
 
@@ -154,6 +155,17 @@ describe('what an agent may have this computer open', () => {
     const no = `is not one of the sites this server opens: ${host}, docs.example.com`;
     for (const [a, h] of [[`http://${host}/on`, other], [`http://${other}/`, other], ['http://example.com/', 'example.com'], ['http://notdocs.example.com/', 'notdocs.example.com'], ['https://docs.example.com.evil.example/', 'docs.example.com.evil.example']]) await assert.rejects(web.page(a), { message: `${h} ${no}` });
     for (const bad of ['a b', 'https://', 'you@example.com', '?']) assert.throws(() => new Web(bad), /^Error: --web takes the hosts an agent may ask about, e\.g\. /, bad);
+  });
+
+  it('is what the owner named behind a proxy, which looks names up by itself, and goes by Tor when that is the way', async () => {
+    try {
+      setNodeProxy(parseProxy('http://127.0.0.1:1'));
+      await assert.rejects(new Web().page('https://example.com/terms'), { message: 'this server reaches the web through the proxy at 127.0.0.1:1, which looks names up by itself, so it opens only the sites its owner named with --web example.com' });
+      await assert.rejects(new Web('example.com').page('https://example.com/terms'), /^Error: example\.com could not be reached \(/);
+      setNodeProxy(torProxy(['--tor', '1']));
+      await assert.rejects(new Web().page('http://printer.local/'), /is on this computer or in its own network/);
+      await assert.rejects(new Web().page('https://example.com/terms'), /^Error: example\.com could not be reached \(/);
+    } finally { setNodeProxy(null); }
   });
 
   it('is not in what the agent wrote, and other sites it names stay', () => {

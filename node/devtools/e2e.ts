@@ -10798,7 +10798,7 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
           return q.exitCode;
         };
       };
-      const prDesk = prStart(pr.desk, ['desk', '--port', '17348', '--wallet', join(prHome, 'owner.json'), '--mint', usdc.toBase58(), '--model', 'porch-8b', '--longest-question', '16', '--longest-answer', '1000'], prHome);
+      const prDesk = prStart(pr.desk, ['desk', '--port', '17348', '--wallet', join(prHome, 'owner.json'), '--mint', usdc.toBase58(), '--model', 'porch-8b', '--longest-question', '16', '--longest-answer', '1000', '--per-visitor', '20'], prHome);
       const prOpen = await saysBy(pr.desk, /ask --paid-by http:\/\/127\.0\.0\.1:17348/, 30_000) && pr.desk.said.includes('1 node can answer now, with porch-8b');
       const prSite = createHttpServer((req, res) => {
         let body = '';
