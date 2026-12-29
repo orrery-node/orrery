@@ -72,7 +72,7 @@ import { pickModel, plan, planCommand, privateRefusal, readBill, renderBill, rou
 import { paidRouter } from './router/paidby.ts';
 import { askRouter, Refused, pickSizes, privateNodes, renderReceipts, runAgent, type Listed } from './agent.ts';
 import { stoodIn, whoIn, type Who } from './findprivate.ts';
-import { agentKeeper, keeper, standing as swapped, standsFor, type Keeper } from './kept.ts';
+import { agentKeeper, keeper, standsFor, type Keeper } from './kept.ts';
 import { veil, type Hidden } from './veil.ts';
 import { readSigned } from './signed.ts';
 import { SIGNED_MEANS, signatureOf, vouched, vouchLine } from './signedtalk.ts';
@@ -1532,11 +1532,6 @@ async function datesAhead() {
   }
   process.stderr.write(`\nRead and counted on this computer, with no AI in it. Nothing was sent.${none ? ` ${none}.` : ''} It goes by the words papers like these are written with, so it can miss a date or take one the wrong way: read the line before you go by it.\n`);
 }
-/** What `orrery ask` may have sent for a question of a talk: with the note about stand-ins, and with the paper it is about. */
-function wentAs(turns: TalkTurn[], i: number, hidden: Hidden[]): string[] {
-  const paper = turns.find((t) => t.file)?.file, q = veil(turns[i].q, hidden), heads = [q, ...(hidden.length ? [`${q}\n\n${swapped(standsFor(hidden))}`] : [])];
-  return [...heads, ...(paper ? heads.map((h) => `${h}\n\n${veil(paper.text, hidden)}`) : [])];
-}
 /** `orrery verify boss.txt`: whether the answers in a saved talk are still what the computers signed. Solana says whose key a
  * signature is, and nobody else is asked. 1 says that one of them is not what was signed. */
 async function verifyTalk() {
@@ -1544,8 +1539,8 @@ async function verifyTalk() {
   if (!file || more) throw new Error(`name one saved talk: ${CLI} verify boss.txt`);
   const { talk, name } = openBook(expand(file));
   if (!talk) throw new Error(`${name} is not there, or there is nothing in it`);
-  const listedKey = listedOn(rpcConnection(rpc())), found = await vouched(talk, async (at) => { const key = await listedKey(at); return key && { key: Buffer.from(key).toString('hex') }; }, ed25519Verify, stoodIn(talk), wentAs);
-  if (json) console.log(JSON.stringify({ file: name, answers: found.map((v) => ({ to: v.n, computer: v.address, signedAt: v.at ? new Date(v.at * 1000).toISOString() : null, state: v.state, wholeQuestion: v.asked })) }));
+  const listedKey = listedOn(rpcConnection(rpc())), found = await vouched(talk, async (at) => { const key = await listedKey(at); return key && { key: Buffer.from(key).toString('hex') }; }, ed25519Verify, stoodIn(talk));
+  if (json) console.log(JSON.stringify({ file: name, answers: found.map((v) => ({ to: v.n, computer: v.address, signedAt: v.at ? new Date(v.at * 1000).toISOString() : null, state: v.state, asked: v.asked })) }));
   else {
     found.forEach((v) => console.log(`${wrap(`${v.n}. ${talk.turns[v.n - 1].q.replace(/\s+/g, ' ').slice(0, 200)}`, wide - 1).join('\n')}\n${wrap(vouchLine(v), wide - 4).map((l) => `   ${l}`).join('\n')}\n`));
     console.error(wrap(`${SIGNED_MEANS} The words were checked on this computer, and the keys against the listings on Solana.`, wide - 1).join('\n'));

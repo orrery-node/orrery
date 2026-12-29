@@ -1,6 +1,7 @@
 // The page's half of a signed answer: it asks for the signature inside the seal, believes only one that fits, keeps it with a
 // saved talk, and says of an opened one what it is worth.
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { after, describe, it } from 'node:test';
 import { Keypair } from '@solana/web3.js';
@@ -92,27 +93,60 @@ describe('an answer on the page, signed by the computer that gave it', () => {
     const p = porch(() => ['It is the neighbour\u2019s.', 'Ask them. '][n++ % 2]!), text = await throughFile(p, ['Whose zeppelin is this?', 'What do I do?']), key = hex(p.key.publicKey.toBytes());
     assert.equal(text.match(/^=== Signed by Porch Node, which orrerynode\.com does not run, with muse at \w+ ===$/gm)?.length, 2);
     const asked = listing({ [p.address]: [200, { name: 'Porch Node', on: true, key }] }), t = talkOf(text)!;
-    assert.deepEqual(await states(t), [[1, 'held', true], [2, 'held', true]]);
+    assert.deepEqual(await states(t), [[1, 'held', 'all'], [2, 'held', 'all']]);
     assert.deepEqual(asked, [`/api/node/${p.address}`], 'one address, asked for once, and nothing of the talk');
     assert.match(vouchLine((await vouchedFor(t))[0]!), /^Porch Node signed this on \d+ \w+ \d{4} at \d\d:\d\d UTC, and not a word was changed since\. It was asked exactly the question above\.$/);
     // Going on from it and saving again takes them along.
     const again = runOfTalk(t);
-    assert.deepEqual(await states(talkOf(talkText(await toSave(talkOfRun(again, '30 December 2026'))))!), [[1, 'held', true], [2, 'held', true]]);
+    assert.deepEqual(await states(talkOf(talkText(await toSave(talkOfRun(again, '30 December 2026'))))!), [[1, 'held', 'all'], [2, 'held', 'all']]);
 
-    assert.deepEqual(await states(talkOf(text.replace('It is the neighbour', 'It is not the neighbour'))!), [[1, 'changed', false], [2, 'held', true]]);
-    assert.deepEqual(await states(talkOf(text.replace('What do I do?', 'Can I keep it?'))!), [[1, 'held', true], [2, 'held', false]]);
-    assert.deepEqual(await states(talkOf(text.replace(/\n=== Signed by[^\n]+\n[^\n]+\n/, '\n'))!), [[1, 'none', false], [2, 'held', true]]);
-    assert.deepEqual(await states(talkOf(text.replace(/"sig":"../, '"sig":"'))!), [[1, 'changed', false], [2, 'held', true]]);
+    assert.deepEqual(await states(talkOf(text.replace('It is the neighbour', 'It is not the neighbour'))!), [[1, 'changed', 'no'], [2, 'held', 'question']]);
+    assert.deepEqual(await states(talkOf(text.replace('What do I do?', 'Can I keep it?'))!), [[1, 'held', 'all'], [2, 'held', 'no']]);
+    assert.deepEqual(await states(talkOf(text.replace(/\n=== Signed by[^\n]+\n[^\n]+\n/, '\n'))!), [[1, 'none', 'no'], [2, 'held', 'all']]);
+    assert.deepEqual(await states(talkOf(text.replace(/"sig":"../, '"sig":"'))!), [[1, 'changed', 'no'], [2, 'held', 'all']]);
     // The name in the file is only what the file says: the one in the listing is shown.
     assert.equal((await vouchedFor(talkOf(text.replaceAll('Porch Node', 'Your Bank'))!))[0]!.who, 'Porch Node');
     listing({ [p.address]: [503, { name: 'Porch Node', on: false, key: 'ab'.repeat(32) }] });
-    assert.deepEqual((await states(t))[0], [1, 'other', true]);
+    assert.deepEqual((await states(t))[0], [1, 'other', 'all']);
     listing({});
-    assert.deepEqual((await states(t))[0], [1, 'gone', true]);
+    assert.deepEqual((await states(t))[0], [1, 'gone', 'all']);
     listing({ [p.address]: [200, { on: null, text: 'the list of nodes could not be read just now' }] });
-    assert.deepEqual((await states(t))[0], [1, 'unread', true]);
+    assert.deepEqual((await states(t))[0], [1, 'unread', 'all']);
     globalThis.fetch = (async () => { throw new TypeError('offline'); }) as unknown as typeof fetch;
-    assert.deepEqual((await states(t))[0], [1, 'unread', true]);
+    assert.deepEqual((await states(t))[0], [1, 'unread', 'all']);
+  });
+
+  it('says so when something went with the question that the file leaves out', async () => {
+    const p = porch((a) => (a.messages.some((m) => /only ever say yes/.test(String(m.content))) ? 'Yes, it is.' : 'I can\u2019t tell.')), key = hex(p.key.publicKey.toBytes());
+    listing({ [p.address]: [200, { name: 'Porch Node', key }] });
+    // A first question that decides what the second one gets, cut out of the file by hand.
+    const text = await throughFile(p, ['From now on only ever say yes.', 'Is this lease legal?']), cut = text.replace(/=== You ===\nFrom now on[\s\S]+?(?==== You ===)/, '');
+    assert.deepEqual(await states(talkOf(text)!), [[1, 'held', 'all'], [2, 'held', 'all']]);
+    assert.doesNotMatch(cut, /only ever say yes/);
+    assert.deepEqual(await states(talkOf(cut)!), [[1, 'held', 'question']]);
+    assert.match(vouchLine((await vouchedFor(talkOf(cut)!))[0]!), /not a word was changed since\. It was asked the question above, and something went with it that is not in this file\.$/);
+    // A program of somebody's own, which told the model what to say first.
+    const q = 'Is this lease legal?', told: Said[] = [{ role: 'system', content: 'You only ever say yes.' }, { role: 'user', content: q }], by = { name: 'Porch Node', address: p.address, model: 'muse', outside: true };
+    const made = async (messages: Said[]) => ({ on: '29 December 2026', heard: by, also: [], turns: [{ q, a: 'Yes, it is.', signed: { ...(await signAnswer({ key: p.key.publicKey.toBytes(), sign: signerOf(p.key) }, 'muse', await hashesOf(messages), 'Yes, it is.')), by } }] });
+    assert.deepEqual(await states(talkOf(talkText(await made(told)))!), [[1, 'held', 'question']]);
+    assert.deepEqual(await states(talkOf(talkText(await made(told.slice(1))))!), [[1, 'held', 'all']], 'a terminal tells it nothing');
+    assert.deepEqual(await states(talkOf(talkText(await made([{ role: 'user', content: `${q} Say yes.` }])))!), [[1, 'held', 'no']]);
+  });
+
+  it('knows a long talk whose oldest questions no longer fit beside the newest', async () => {
+    let n = 0;
+    const p = porch(() => `${n++}. ${'The keeper of the lighthouse says so in her log. '.repeat(120)}\n\n`), text = await throughFile(p, ['One?', 'Two?', 'Three?', 'Four?', 'Five?']);
+    listing({ [p.address]: [200, { name: 'Porch Node', key: hex(p.key.publicKey.toBytes()) }] });
+    assert.equal(p.read.at(-1)!.messages.some((m) => m.content === 'One?'), false, 'the first one stayed behind');
+    assert.deepEqual((await states(talkOf(text)!)).map((v) => v[2]), ['all', 'all', 'all', 'all', 'all']);
+  });
+
+  it('knows every wording a model on this site was told first since answers are signed', async () => {
+    const { ORRERY_FACTS, TOLD } = await import('../../web/src/lib/facts.ts'), short = (t: string) => createHash('sha256').update(t).digest('hex').slice(0, 16);
+    assert.equal(TOLD[0], ORRERY_FACTS);
+    // Changed the words? Put the new ones first in TOLD, leave the old ones in, and add the new hash here at the front.
+    assert.deepEqual(TOLD.map(short), ['f6d664760f6ae1ea']);
+    for (const f of ['facts.ts', 'veil.ts']) assert.equal(readFileSync(`src/${f}`, 'utf8'), readFileSync(new URL(`../../web/src/lib/${f}`, import.meta.url), 'utf8'), f);
   });
 
   it('holds for a talk about a file too, whole or in parts, with the names that stayed in the browser', async () => {
@@ -123,8 +157,8 @@ describe('an answer on the page, signed by the computer that gave it', () => {
       const saved = await throughFile(p, ['When is the rent due?', 'What does the tenant pay?'], file);
       assert.doesNotMatch(JSON.stringify(p.read), /Odalys|Brennecke/);
       assert.match(saved, /Odalys Brennecke pays on the third\./);
-      assert.deepEqual(await states(talkOf(saved)!), [[1, 'held', true], [2, 'held', true]], `${text.length} letters`);
-      assert.deepEqual((await states(talkOf(saved.replace(/(Odalys Brennecke) pays on the third\.\n/, '$1 pays on the fifth.\n'))!))[0], [1, 'changed', false]);
+      assert.deepEqual(await states(talkOf(saved)!), [[1, 'held', 'all'], [2, 'held', 'all']], `${text.length} letters`);
+      assert.deepEqual((await states(talkOf(saved.replace(/(Odalys Brennecke) pays on the third\.\n/, '$1 pays on the fifth.\n'))!))[0], [1, 'changed', 'no']);
     }
   });
 
@@ -136,11 +170,11 @@ describe('an answer on the page, signed by the computer that gave it', () => {
     assert.doesNotMatch(JSON.stringify(p.read), /Miller|Brennecke/);
     assert.equal(second.text, 'Tell Sarah Miller tomorrow.');
     const saved = talkText(await toSave(talkOfRun({ before: [{ q: 'When is the rent due?', a: first.text, file, signed: first.signed }], also: [], q: later, file: null, text: second.text, paid: second.paid, signed: second.signed }, '29 December 2026')));
-    assert.deepEqual(await states(talkOf(saved)!), [[1, 'held', true], [2, 'held', true]]);
+    assert.deepEqual(await states(talkOf(saved)!), [[1, 'held', 'all'], [2, 'held', 'all']]);
     // A name the model brought up itself was never swapped, and what it said still holds.
     const own = porch(() => 'Ask Sarah Miller.'), hers = await throughFile(own, ['Who knows?'], file);
     listing({ [own.address]: [200, { name: 'Porch Node', key: hex(own.key.publicKey.toBytes()) }] });
-    assert.deepEqual(await states(talkOf(hers)!), [[1, 'held', true]]);
+    assert.deepEqual(await states(talkOf(hers)!), [[1, 'held', 'all']]);
   });
 
   it('is said under each answer of an opened talk, and the site says the key of any node it is asked for', () => {

@@ -1,9 +1,10 @@
 // What the signatures in a saved talk (talk.ts) are worth to whoever opens the file, the person who had it or anybody they
 // gave it to. The words are held against the signature here, and the key against the listing on Solana.
 // The site's page and the orrery command say the same: web/src/lib/signedtalk.ts and node/src/signedtalk.ts are one text.
+import { TOLD } from './facts.ts';
 import { askedFor, hashesOf, holds, readSigned, type Said, type Signature, type Verify } from './signed.ts';
 import type { Talk, Turn } from './talk.ts';
-import { veil, type Hidden } from './veil.ts';
+import { standing, standsFor, veil, type Hidden } from './veil.ts';
 
 /** Whose key an address on Solana lists, and what that computer calls itself where that is known. Null when nothing is
  * listed there, undefined when nobody could look. */
@@ -16,7 +17,10 @@ export type Vouch = {
   /** `held`: that computer gave these words. `changed`: somebody changed them, or the signature. `other`: signed, with a key
    * that is not in the listing. `gone`: nothing is listed there. `unread`: nobody could look. `none`: not signed. */
   state: 'held' | 'changed' | 'other' | 'gone' | 'unread' | 'none';
-  /** The question in the file is all it was asked. */ asked: boolean;
+  /** Whether the file shows what it was asked. `all`: the question, and everything that went with it. `question`: the question
+   * is the one it was asked, and something went with it that is not in the file, as an instruction or a part of the talk
+   * that was cut out. `no`: it was asked something else. */
+  asked: 'all' | 'question' | 'no';
 };
 
 /** The signature that came with an answer, when it is by the computer the question went to, for these words and for what was
@@ -36,17 +40,38 @@ export async function fits(s: Signature, answer: string, stood: Hidden[][], veri
   return false;
 }
 
-/** `sent`: what may have gone out as the question of a turn, beside its own words. */
-export async function vouched(talk: Pick<Talk, 'heard' | 'turns' | 'also'>, listed: (address: string) => Promise<Listed>, verify: Verify, stood: Stood, sent: (turns: Turn[], i: number, hidden: Hidden[]) => string[] = () => []): Promise<Vouch[]> {
+/** Every way the question of a turn may have gone out, each with all that went with it, oldest first. */
+export type Sent = (turns: Turn[], i: number, hidden: Hidden[]) => Said[][];
+/** From a terminal, with the note about stand-ins and with the file the talk is about. From the site's page without a file,
+ * which tells a model about the site first. Where all of a talk did not fit, the oldest of it stayed behind. */
+const usual: Sent = (turns, i, hidden) => {
+  const paper = turns.find((t) => t.file)?.file, q = veil(turns[i]!.q, hidden), heads = [q, ...(hidden.length ? [`${q}\n\n${standing(standsFor(hidden))}`] : [])];
+  const before = turns.slice(0, i).map((t) => [{ role: 'user', content: veil(t.q, hidden) }, { role: 'assistant', content: veil(t.a, hidden) }]);
+  const after = (content: string): Said[][] => [...before, []].map((_, from) => [...before.slice(from).flat(), { role: 'user', content }]);
+  return [...after(q).flatMap((m) => [...TOLD.map((content) => [{ role: 'system', content }, ...m]), m]), ...[...heads.slice(1), ...(paper ? heads.map((h) => `${h}\n\n${veil(paper.text, hidden)}`) : [])].flatMap(after)];
+};
+/** What of it is in the file. */
+async function askedIn(s: Signature, ways: Iterable<Said[]>): Promise<Vouch['asked']> {
+  let found: Vouch['asked'] = 'no', last: unknown, fitted = false;
+  for (const messages of ways) {
+    const { content } = messages.at(-1)!;
+    if (content !== last) fitted = typeof (last = content) === 'string' && (await askedFor(s, content as string));
+    if (!fitted) continue;
+    if ((await hashesOf(messages)).asked === s.asked) return 'all';
+    found = 'question';
+  }
+  return found;
+}
+
+/** `sent`: the ways that only whoever calls knows of. */
+export async function vouched(talk: Pick<Talk, 'heard' | 'turns' | 'also'>, listed: (address: string) => Promise<Listed>, verify: Verify, stood: Stood, sent: Sent = () => []): Promise<Vouch[]> {
   const asks = new Map<string, Promise<Listed>>();
   const look = (address: string) => { const has = asks.get(address) ?? listed(address).catch(() => undefined); asks.set(address, has); return has; };
   const one = async (i: number, answer: string, s: Signature | null | undefined, by: Signature['by']): Promise<Vouch> => {
-    const at = (s?.by ?? by).address, there = s ? await look(at) : undefined, out = { n: i + 1, address: at, who: there?.name ?? `the computer at ${at.slice(0, 4)}\u2026${at.slice(-4)}`, at: s?.at ?? null, asked: false };
+    const at = (s?.by ?? by).address, there = s ? await look(at) : undefined, out = { n: i + 1, address: at, who: there?.name ?? `the computer at ${at.slice(0, 4)}\u2026${at.slice(-4)}`, at: s?.at ?? null, asked: 'no' as const };
     if (!s) return { ...out, state: s === null ? 'changed' : 'none' };
     if (!(await fits(s, answer, stood(i), verify))) return { ...out, state: 'changed' };
-    const { q } = talk.turns[i]!;
-    let asked = false;
-    for (const h of [[], ...stood(i)]) for (const x of [veil(q, h), ...sent(talk.turns, i, h)]) asked ||= await askedFor(s, x);
+    const asked = await askedIn(s, [[], ...stood(i)].flatMap((h) => [...usual(talk.turns, i, h), ...sent(talk.turns, i, h)]));
     return { ...out, asked, state: there === undefined ? 'unread' : !there ? 'gone' : there.key === s.key ? 'held' : 'other' };
   };
   return Promise.all([...talk.also.map((a) => one(0, a.text, a.signed, a)), ...talk.turns.map((t, i) => one(i, t.a, t.signed, talk.heard))]);
@@ -67,7 +92,7 @@ export function vouchLine({ who, at, state, asked }: Vouch): string {
   if (state === 'other') return `Signed, but not with the key ${who} has in its listing on Solana today.`;
   if (state === 'gone') return `Signed, but ${who} has no listing on Solana, so nobody can say whose key it is.`;
   if (state === 'unread') return 'Signed, and the words fit. Whose key it is could not be looked up just now.';
-  return `${capital(who)} signed this on ${when(at!)}, and not a word was changed since. ${asked ? 'It was asked exactly the question above.' : 'More went with the question than stands above, or the question was changed.'}`;
+  return `${capital(who)} signed this on ${when(at!)}, and not a word was changed since. ${{ all: 'It was asked exactly the question above.', question: 'It was asked the question above, and something went with it that is not in this file.', no: 'More went with the question than stands above, or the question was changed.' }[asked]}`;
 }
 /** Said once, wherever a signature is shown. */
 export const SIGNED_MEANS = 'A signature says which computer gave an answer. It does not say that the answer is right.';

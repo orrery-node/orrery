@@ -11,9 +11,9 @@ const NOT_ONE = 'This isn\u2019t a talk saved from Orrery, so no computer signed
 
 /** Told in a few words before the lines that say it answer by answer. */
 function inShort(all: Shown[]): { is: string; off: boolean } {
-  const n = all.length, changed = all.filter((a) => a.vouch.state === 'changed').length, held = all.filter((a) => a.vouch.state === 'held').length;
+  const n = all.length, changed = all.filter((a) => a.vouch.state === 'changed').length, held = all.filter((a) => a.vouch.state === 'held').length, here = all.every((a) => a.vouch.asked === 'all');
   if (changed) return { is: n === 1 ? 'This was changed' : `${changed} of ${n} answers ${changed === 1 ? 'was' : 'were'} changed`, off: true };
-  if (held === n) return { is: 'Not a word was changed', off: false };
+  if (held === n) return here ? { is: 'Not a word was changed', off: false } : { is: 'Not a word was changed, but this isn\u2019t all of it', off: true };
   if (all.every((a) => a.vouch.state === 'none')) return { is: 'Nobody signed this', off: true };
   return { is: held ? `${held} of ${n} answers can be vouched for` : 'Nobody can vouch for this', off: true };
 }

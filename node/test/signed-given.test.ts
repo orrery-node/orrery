@@ -36,7 +36,7 @@ describe('a talk somebody gave you', () => {
 
   it('opens with an answer that really was signed, and says what it cannot tell', async () => {
     const said = JSON.parse(/^\{"at":.*\}$/m.exec(SIGNED_TALK)![0]) as { key: string }, shown = (await shownIn(SIGNED_TALK, async () => ({ key: said.key })))!;
-    assert.ok(shown.length >= 1 && shown.every((x) => x.vouch.state === 'held' && x.vouch.asked), 'the sample fits its own signature');
+    assert.ok(shown.length >= 1 && shown.every((x) => x.vouch.state === 'held' && x.vouch.asked === 'all'), 'the sample fits its own signature, and is all that was asked');
     assert.doesNotMatch(src('data/signed.ts'), /PLACEHOLDER/, 'the sample is a talk that was had, and not one made here');
     const page = src('app/signed/page.tsx'), part = src('components/Proof.tsx');
     assert.match(page, /A wrong answer carries as good a signature as a right one\./);

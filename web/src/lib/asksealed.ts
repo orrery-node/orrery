@@ -71,7 +71,8 @@ export function requestFitting(bytes: number, model: string, question: string, b
   // Everything below, from here on, is only ever handed the words as they leave.
   const back = keptBack(before, added);
   question = veil(question, back);
-  before = before.map((t) => ({ q: veil(t.q, back), a: veil(t.a, back), file: t.file && leaving(t.file) }));
+  // Without the loose ends around it, so that a saved talk has the very words that went (lib/signedtalk).
+  before = before.map((t) => ({ q: veil(t.q, back).trim(), a: veil(t.a, back).trim(), file: t.file && leaving(t.file) }));
   added &&= leaving(added);
   const long = before.find((t) => t.file && (t.file.list || t.file.bill || isLong(t.file)))?.file, file = added ?? long ?? null;
   // Looking through a long file takes a moment, so it is done once, whatever has to go below.

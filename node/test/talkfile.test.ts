@@ -179,7 +179,7 @@ describe('orrery ask --talk', { skip }, () => {
     assert.deepEqual(talkOf(readFileSync(at('own.txt'), 'utf8'))?.heard, { name: 'Porch Node', address: MAC, model: 'muse', outside: false });
     await run(`$O ask ${at2} --talk own.txt "Again?"`);
     assert.deepEqual(seen.at(-1), { pin: MAC, model: 'muse', said: ['Hi?', 'Yes.', 'Again?'] }, 'the model that heard it, and not the one it would pick anew');
-    assert.deepEqual((await vouched(talkOf(readFileSync(at('own.txt'), 'utf8'))!, async () => ({ key: Buffer.from(key.publicKey.toBytes()).toString('hex') }), ed25519Verify, () => [])).map((v) => [v.n, v.state, v.asked]), [[1, 'held', true], [2, 'held', true]], 'and each answer is signed');
+    assert.deepEqual((await vouched(talkOf(readFileSync(at('own.txt'), 'utf8'))!, async () => ({ key: Buffer.from(key.publicKey.toBytes()).toString('hex') }), ed25519Verify, () => [])).map((v) => [v.n, v.state, v.asked]), [[1, 'held', 'all'], [2, 'held', 'all']], 'and each answer is signed');
     gone = true;
     const off = await run(`$O ask ${at2} --talk own.txt "And now?"`);
     assert.match(off.err, /the computer that heard the rest is not answering right now, so nothing was asked\. With --another/);

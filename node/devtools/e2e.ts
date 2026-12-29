@@ -14808,6 +14808,12 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
       && sgWord.code === 1 && sgKept(sgWord.out) === 1 && /Changed\. These are not the words the computer at \S+ signed\./.test(sgWord.out)
       && sgAsked.code === 0 && sgKept(sgAsked.out) === 2 && (sgAsked.out.match(/or the question was changed/g)?.length === 1) && anHeld.length === sgBoxed,
     `as given: ${sgHeld.out.slice(0, 260)} \u00b7 one word: ${sgWord.out.slice(0, 160)}${sgHeld.code === 0 ? '' : ` \u00b7 ${sgHeld.err.slice(-400)}`}`);
+  // The first question decides what the second one gets, and somebody cuts it out before they hand the file on.
+  sgPut(sgText.replace(/=== You ===[\s\S]+?(?==== You ===)/, ''));
+  const sgCut = await sgRun();
+  check('orrery verify says of an answer whose earlier question was cut out of the file that something went with it which is not there',
+    sgCut.code === 0 && sgKept(sgCut.out) === 1 && /1\. And in the winter\?/.test(sgCut.out) && /It was asked the question above, and something went with it that is not in this file\./.test(sgCut.out),
+    sgCut.out.slice(0, 300));
   // An app at your own router gets the signature with the answer, whole or streamed.
   const sgLib = await import(`../src/${'signed'}.ts`).catch(() => null) as { hashesOf(m: unknown): Promise<{ asked: string; last: string }>; holds(s: unknown, model: string, answer: string, verify: unknown): Promise<boolean> } | null;
   const sgKeys = await import('../src/keys.ts') as { ed25519Verify?: unknown }, sgModel = /^Model: (\S+)$/m.exec(sgText)?.[1] ?? '', sgSay = [{ role: 'user', content: 'Who keeps the lamp at Tarrow Point?' }];

@@ -57,7 +57,7 @@ export default function Signed() {
             </div>
             <div>
               <dt>The question</dt>
-              <dd>Whether the question above the answer is the one that was asked, and all of it.</dd>
+              <dd>Whether it is all that was asked. An instruction that went first, or an earlier question cut out of the file, doesn&apos;t stay hidden.</dd>
             </div>
             <div>
               <dt>The time</dt>

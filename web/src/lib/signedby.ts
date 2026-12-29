@@ -1,25 +1,23 @@
 // Signatures under answers, as a browser checks them.
 import { ed25519 } from '@noble/curves/ed25519.js';
 import { stoodIn } from './findprivate.ts';
-import { isLong, leaving, withFile, type Attached } from './attach.ts';
+import { requestFitting, type Turn as Asking } from './asksealed.ts';
+import type { Attached } from './attach.ts';
+import { LONG_BYTES, QUESTION_BYTES } from './sealbox.ts';
 import type { Verify } from './signed.ts';
-import { vouched, withFitting, type Listed, type Vouch } from './signedtalk.ts';
+import { vouched, withFitting, type Listed, type Sent, type Vouch } from './signedtalk.ts';
 import { talkOf, type Talk, type Turn } from './talk.ts';
-import { veil, type Hidden } from './veil.ts';
 
 export const verify: Verify = (key, message, sig) => ed25519.verify(sig, message, key);
 
 /** A talk on its way into a file, with the signatures that will still fit there. */
 export const toSave = (talk: Talk): Promise<Talk> => withFitting(talk, verify, stoodIn(talk));
 
-/** How a question went out when a file went with it (lib/asksealed). */
-function sentAs(turns: Turn[], i: number, hidden: Hidden[]): string[] {
-  const at = turns.find((t) => t.file)?.file as Attached | undefined;
-  if (!at) return [];
-  const q = veil(turns[i]!.q, hidden), file = leaving({ ...at, hidden });
-  if (!i) return [withFile(q, file)];
-  return file.list || file.bill || isLong(file) ? [withFile(q, file, `${veil(turns[i - 1]!.q, hidden)} ${q}`)] : [];
-}
+/** How a question about a file went out from this page, put together again by the code that sent it. */
+const fromPage: Sent = (turns, i, hidden) => {
+  const as = (t: Turn): Asking => ({ ...t, file: t.file && { ...(t.file as Attached), hidden } }), { q, file } = as(turns[i]!);
+  return turns.some((t) => t.file) ? [QUESTION_BYTES, LONG_BYTES].map((bytes) => requestFitting(bytes, '', q, turns.slice(0, i).map(as), file).messages) : [];
+};
 
 /** This site has the list of nodes on Solana, and is asked for one address and told nothing of the talk. */
 async function listed(address: string): Promise<Listed> {
@@ -29,7 +27,7 @@ async function listed(address: string): Promise<Listed> {
 
 type Look = (address: string) => Promise<Listed>;
 /** What the signatures in an opened talk are worth. */
-export const vouchedFor = (talk: Talk, look: Look = listed): Promise<Vouch[]> => vouched(talk, look, verify, stoodIn(talk), sentAs);
+export const vouchedFor = (talk: Talk, look: Look = listed): Promise<Vouch[]> => vouched(talk, look, verify, stoodIn(talk), fromPage);
 
 /** Asks for an address once, however often the talk is read again. One that could not be looked up is asked for the next time. */
 export function remembering(look: Look = listed): Look {

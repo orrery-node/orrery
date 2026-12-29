@@ -158,6 +158,7 @@ orrery/answer/1
 The hashes are lowercase hex. The newest message (when it is text) and the answer are hashed with line ends as `\n` and without the spaces around them, so an editor or a mail program that changes those breaks nothing. `key` is the node key in hex: whoever checks compares it with `node_key` in the provider account, because a signature by itself only proves that somebody has some key.
 
 - It proves which computer returned these words, to that question, and when by that computer's clock. It does not prove that the words are right, nor which weights or which server produced them.
+- `asked` covers every message, the instructions before a question too. Whoever checks a saved talk puts the messages together again from what the file has; when only `last` fits, something went with the question that the file does not show, and `orrery verify` says so.
 - It names nobody who asked: neither the wallet nor the channel is in it. A question somebody can guess can be tried against `last`, so a signature is as private as the question it goes with.
 - Whoever asks checks it at once, against the key the question was sealed to and the messages that were sent, and drops one that does not fit. The answer stands without it.
 - There is none under an answer that calls a tool, under one that came from an enclave behind the node, and where the owner set `signAnswers: false`.

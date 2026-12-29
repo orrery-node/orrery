@@ -1,13 +1,9 @@
 // `orrery ask --keep-names`: the names and numbers in a question, in the file that came with it and in what was said
 // before stay on this computer. The node reads stand-ins, and the terminal shows the answer with the real ones back.
 import { alsoFound, whoIn, type Who } from './findprivate.ts';
-import { listOf, pieces, staying, unveil, unveiling, veil, type Hidden } from './veil.ts';
+import { listOf, pieces, standing, standsFor, staying, unveil, unveiling, veil, type Hidden } from './veil.ts';
 
-/** Told to the model once something was swapped, with one that is really there. */
-export const standing = (as: string): string => `(Names and numbers were taken out of this before it reached you, and stand-ins such as ${as} put in their place. Write the stand-ins exactly as they are.)`;
-
-/** The one it names: somebody, where anybody was found. */
-export const standsFor = (here: readonly Hidden[]): string => (here.find((h) => h.kind === 'name') ?? here[0]).as;
+export { standing, standsFor } from './veil.ts';
 
 /** One conversation. What stands for whom is the same in every question of it, and is in this program's memory only. */
 export function keeper(/** What stayed here the last time, when a talk goes on, and what was sent by hand. */ before: readonly Hidden[] = []) {

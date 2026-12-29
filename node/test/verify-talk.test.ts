@@ -24,8 +24,8 @@ describe('orrery verify', { skip }, () => {
     assert.equal(all.out.replace(/\s+/g, ' ').match(new RegExp(`The computer at ${short} signed this on \\d+ \\w+ \\d{4} at \\d\\d:\\d\\d UTC, and not a word was changed since\\. It was asked exactly the question above\\.`, 'g'))?.length, 2, all.out);
     assert.match(all.err.replace(/\s+/g, ' '), /It does not say that the answer is right\. The words were checked on this computer, and the keys against the listings on Solana\./);
     assert.equal(net.held.length, boxes, 'the site that paid is not asked');
-    const { answers } = JSON.parse((await run(`$O verify ours.txt --json ${solana}`)).out) as { answers: { to: number; computer: string; state: string; wholeQuestion: boolean; signedAt: string }[] };
-    assert.deepEqual(answers.map((a) => [a.to, a.computer, a.state, a.wholeQuestion]), [[1, porch.address, 'held', true], [2, porch.address, 'held', true]]);
+    const { answers } = JSON.parse((await run(`$O verify ours.txt --json ${solana}`)).out) as { answers: { to: number; computer: string; state: string; asked: string; signedAt: string }[] };
+    assert.deepEqual(answers.map((a) => [a.to, a.computer, a.state, a.asked]), [[1, porch.address, 'held', 'all'], [2, porch.address, 'held', 'all']]);
     assert.ok(answers.every((a) => Math.abs(Date.parse(a.signedAt) - Date.now()) < 60_000));
 
     // One word of an answer, and then of a question.
@@ -33,7 +33,7 @@ describe('orrery verify', { skip }, () => {
     const changed = await run(`$O verify ours.txt ${solana}`);
     assert.equal(changed.code, 1);
     assert.match(changed.out, new RegExp(`Changed\\. These are not the words the computer at ${short} signed\\.`));
-    assert.match(changed.out, /not a word was\s+changed since/, 'the other one still holds');
+    assert.match(changed.out.replace(/\s+/g, ' '), /not a word was changed since\. It was asked the question above, and something went with it that is not in this file\./, 'the other one still holds, and had another answer before it');
     edit('ours.txt', 'It is not fine.', 'It is fine.');
     edit('ours.txt', 'All of it?', 'None of it?');
     const asked = await run(`$O verify ours.txt ${solana}`);

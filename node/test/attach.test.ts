@@ -112,7 +112,7 @@ describe('what is sealed with a file in it', () => {
     assert.ok(said(r)[1].endsWith('x'.repeat(9_000)));
     assert.equal(said(r).at(-1), 'And the last one?');
     assert.ok(answer.startsWith(said(r)[2]) && said(r)[2].length > 0, 'of the answer that came with the file, as much as there is room for');
-    assert.equal(said(r).at(-2), talk.at(-1)!.a, 'the newest answer stays longest');
+    assert.equal(said(r).at(-2), talk.at(-1)!.a.trim(), 'the newest answer stays longest');
     const full = fit(q, [{ q, a: answer, file }]);
     assert.ok(size(full) <= LONG_BYTES, 'a file as long as they come, after an answer as long as they come');
     assert.equal(said(full)[1], withFile(q, file));

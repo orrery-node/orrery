@@ -41,6 +41,12 @@ export function standIns(found: Found[], text: string, have: Hidden[] = []): Hid
 /** What of the list stays here. */
 export const staying = (hidden: Hidden[] | undefined): Hidden[] => (hidden ?? []).filter((h) => !h.go);
 
+/** What a terminal tells the model once something was swapped, with one that is really there. */
+export const standing = (as: string): string => `(Names and numbers were taken out of this before it reached you, and stand-ins such as ${as} put in their place. Write the stand-ins exactly as they are.)`;
+
+/** The one it names: somebody, where anybody was found. */
+export const standsFor = (here: readonly Hidden[]): string => (here.find((h) => h.kind === 'name') ?? here[0]).as;
+
 const norm = (s: string): string => s.toLowerCase().replace(/\u2019/g, "'").replace(/\s+/g, ' ');
 const WORD = /[\p{L}\p{N}][\p{L}\p{N}\p{M}]*/gu;
 const UNSPACED = '\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}', JOINED = new RegExp(`^[${UNSPACED}\\p{Script=Hangul}]{2,}$`, 'u');
