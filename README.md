@@ -155,6 +155,14 @@ git diff | npx -y orrery-node ask --paid-by orrerynode.com "What could break her
 
 Without a question it is a conversation, and an empty line ends it. `/another` asks your question of a second computer, so you can hold one answer against the other. With `--keep-names` the names, emails, phone numbers, addresses and account numbers in your question and in what you pipe in stay on your computer: the node reads `Person A`, and you see the answer with the real ones back. It can miss a name, so `--look` prints the words as they would go and sends nothing. A site pays for short answers, a few in ten minutes; with your own router running, `orrery ask "<question>"` goes through it and has no limit but yours.
 
+Put a page's address beside the question (from 1.23.0) and the question is about that page:
+
+```bash
+npx -y orrery-node ask --paid-by orrerynode.com "What do they do with my photos?" https://example.com/terms
+```
+
+Your computer opens the page as a browser would, leaves out the menus around it and what it hides, and seals its words in with the question; of a long page, the parts closest to the question. The model never gets the address, which can have your name or a key in it, and the site gets a visit from your computer and nothing of what you asked. With `--tor` or `--proxy` that visit goes the same way. A page that needs you to sign in, or that stays empty until a browser has run it, can't be read like this: copy its words and pipe them in. `orrery check https://example.com/terms` holds an answer you copied against the page.
+
 `--talk` keeps the talk in a file on your computer (from 1.23.0), and the same command goes on with it tomorrow:
 
 ```bash

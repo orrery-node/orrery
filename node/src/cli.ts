@@ -57,6 +57,7 @@ import { lookUpQuotes, quotedLine, VERSIONS } from './quotes.ts';
 import { batchRows, MOST_AT_ONCE, runBatch } from './batch.ts';
 import { asksFor, cellsIn, columnsIn, eachLine, filesIn, jobOf, lookedUp, orderIn, pathIn, saidOf, Sheet, throughAll, type Order, type TwoWays, type Whose } from './each.ts';
 import { kindOf, papersIn, Shelf, statementsIn, wordsIn, type Papers } from './shelf.ts';
+import { isAddress, pageAt } from './webpage.ts';
 import { FOLDER_NOTE, sourcedText } from './folder.ts';
 import { about as aboutFolder, moreIn, notIn, readIn, ROUTER_PARTS, sendsIn, SITE_PARTS } from './folders.ts';
 import { textIn } from './plain.ts';
@@ -172,6 +173,7 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
       --verbose: whole sentences in the window too, the way a log has them
   ${CLI} ask "<question>"         asks a model on the network and prints the answer: through your own router, or with no router, wallet or account when a site pays. Without a question it is a conversation, where /another asks another computer the same question
       --keep-names: the names, emails, phone numbers, addresses and account numbers in your question and in the file you pipe in stay on this computer. The node reads stand-ins such as Person A, and the answer is shown with the real ones back. It can miss a name: --look prints the words as they would go, and sends nothing
+      an address beside the question is a page on the web that the question is about: this computer opens it, leaves out its menus and what it hides, and sends the words that are close to the question. The model never gets the address, and the site sees a visit and no question: ${CLI} ask "What do they do with my photos?" https://example.com/terms
       --was <file>  the version that came before: what was changed between the two is found on this computer, word by word and with no AI, and printed first. ${CLI} ask --look --was offer.pdf < offer-back.pdf prints it and sends nothing
       a contract in a pipe or a file (a lease, a job offer, a subscription's terms) first gets up to ten lines of it printed that people tend to read too late: what renews by itself, money to give back, what the other side decides alone. Found on this computer, with no AI: ${CLI} ask --look < lease.pdf prints them and sends nothing
       a bank or card statement (a CSV file) first gets the charges in it that come back printed, what went up, and what they come to in a year. With no question it asks what you could cancel and sends what it found on that and none of the lines: ${CLI} ask < statement.csv
@@ -1352,9 +1354,16 @@ function forJson(s: Statement) {
   return { lines: s.rows, from: isoDay(s.from), to: isoDay(s.to), currency: s.sign, aYear: inAYear(s) / 100, comesBack: s.comes.map(one), rentLoansTransfers: s.fixed.map(one), stopped: s.ended.map(one), fees: s.fees.map((f) => ({ who: f.who, amount: f.cents / 100, times: f.times })) };
 }
 const isoDay = (on: number): string => new Date(on * 86_400_000).toISOString().slice(0, 10);
-const askedIn = (): string => {
+const ALONE = (a: string, i: number, all: string[]): boolean => {
   const valued = new Set(['--paid-by', '--invite', '--holder', '--pay', '--most', '--model', '--router', '--proxy', '--rpc', '--mint', '--was', '--statements', '--each', '--folder', '--columns', '--out', '--budget', '--talk']);
-  return argv.slice(1).filter((a, i, all) => !a.startsWith('--') && !valued.has(all[i - 1] ?? '')).join(' ').trim();
+  return !a.startsWith('--') && !valued.has(all[i - 1] ?? '');
+};
+const askedIn = (): string => argv.slice(1).filter((a, i, all) => ALONE(a, i, all) && !isAddress(a)).join(' ').trim();
+/** The page a question is about, when an address stands beside it. */
+const askedAbout = (): string | null => {
+  const all = argv.slice(1).filter((a, i, all) => ALONE(a, i, all) && isAddress(a));
+  if (all.length > 1) throw new Error('one page goes with a question. Ask about each of them on its own');
+  return all[0] ?? null;
 };
 /** The papers in the folder named with --folder, with how far it is on a terminal: a few hundred PDFs take a minute. */
 async function foldersPapers(piped: boolean): Promise<Papers> {
@@ -1499,6 +1508,7 @@ async function checkAnswer() {
   const files = argv.slice(1).filter((a, i, all) => !a.startsWith('--') && all[i - 1] !== '--answer'), how = `pbpaste | ${CLI} check lease.pdf, or ${CLI} check lease.pdf --answer answer.txt`;
   if (!files.length) throw new Error(`name the file the answer is about, and pipe the answer in: ${how}`);
   const words = async (file: string): Promise<string> => {
+    if (isAddress(file)) return (await pageAt(file)).text;
     let had: Buffer;
     try { had = readFileSync(expand(file)); } catch { throw new Error(`${file} could not be opened`); }
     const text = (await wordsIn(had).catch((e: Error) => { throw new Error(`${basename(file)} ${e.message}. Save its words as text first`); })).trim();
@@ -1600,6 +1610,8 @@ function askDocs() {
   if (!json) say(found.length ? `From the help and the README of ${version}, found on this computer. Nothing was sent.${more.length ? ` All of a command: ${more[0]}.` : ''} Not it? orrerynode.com/docs answers in a sentence.` : `Nothing in the help or the README of ${version} has these words. Try others, or ask at orrerynode.com/docs`);
 }
 async function askNetwork() {
+  const address = askedAbout();
+  if (address) for (const f of ['each', 'folder', 'statements']) if (has(f)) throw new Error(`--${f} reads files on this computer, and ${address} is a page on the web. Ask about the page on its own`);
   if (has('each')) return askEach();
   for (const f of ['columns', 'out']) if (has(f)) throw new Error(`--${f} goes with --each and a folder: ${CLI} ask --each ~/invoices --columns "vendor, date, total" --out invoices.csv`);
   let question = askedIn();
@@ -1611,7 +1623,11 @@ async function askNetwork() {
   // Only a pipe or a file is waited for: a program that starts this one may leave its standard input open and empty.
   let from: ReturnType<typeof fstatSync> | null = null;
   try { from = fstatSync(0); } catch { /* it was closed */ }
-  const given = from?.isFIFO() || from?.isFile() ? await buffer(process.stdin) : Buffer.alloc(0);
+  const inPipe = from?.isFIFO() || from?.isFile() ? await buffer(process.stdin) : Buffer.alloc(0);
+  if (address && inPipe.length) throw new Error('a question goes with a page or with what is in the pipe, and here are both');
+  if (address && going) throw new Error(`${book!.name} goes on with what is in it. For another page, start another talk`);
+  const web = address ? await pageAt(address) : null, given = web ? Buffer.from(web.title && !web.text.slice(0, 400).includes(web.title) ? `${web.title}\n\n${web.text}` : web.text) : inPipe;
+  if (web && !question && !has('look')) question = 'What does this page say that matters to whoever reads it, in plain words?';
   if (going && given.length) throw new Error(`${book!.name} goes on with what is in it, so nothing goes in the pipe beside it. For another file, start another talk`);
   if (has('statements') && given.length) throw new Error('--statements reads the files in a folder, so nothing goes in the pipe beside it');
   const papers = has('folder') ? await foldersPapers(!!given.length) : null;
@@ -1622,13 +1638,13 @@ async function askNetwork() {
   const twice = has('was') ? await against(flag('was'), piped) : null;
   if (twice && !question) question = 'What did they change, and what does it mean for me?';
   // A lab report: the results are read here, and nothing else of it goes with any question.
-  const lab = twice || months || !piped ? null : labsOn(piped);
+  const lab = twice || months || web || !piped ? null : labsOn(piped);
   if (lab && !question && !going) question = 'What do these results mean, in plain words?';
   // A bank statement: what goes out by itself is found here. With no question of your own only that list goes, and no line of it.
   // Nor does anything but the charges of a medical bill.
-  const charged = twice || months || lab || !piped ? null : chargesOn(piped), billOnly = !!charged && !question && !going;
+  const charged = twice || months || lab || web || !piped ? null : chargesOn(piped), billOnly = !!charged && !question && !going;
   if (billOnly) question = 'What should I ask the billing office about?';
-  const books = twice || lab || charged || !piped ? null : statementOn(piped), listOnly = !!books && !question && !going;
+  const books = twice || lab || charged || web || !piped ? null : statementOn(piped), listOnly = !!books && !question && !going;
   const quiet = !question && !going && !twice && piped && !(books && (has('look') || books.found.comes.length || books.found.fixed.length)) ? rowsIn(piped).length : 0;
   if (quiet) throw new Error(`${quiet} lines of a statement, and nothing in them comes back yet. Ask a question about it, or read more months of it together: ${CLI} ask --statements <folder>`);
   if (listOnly) question = 'What could I cancel?';
@@ -1671,6 +1687,11 @@ async function askNetwork() {
         process.stderr.write(`\n${goesOutIn(books.found).replace(/^./, (c) => c.toUpperCase())}. Found in ${books.found.rows} lines on this computer, by dates and amounts${joined ? ` (${joined})` : ''}. Nothing was sent. It can miss a charge that changes a lot.\n`);
         return;
       }
+      if (web && !early.length) {
+        console.log(piped);
+        process.stderr.write(`\nThe words of the page at ${web.host}, as this computer read them. No question was sent.\n`);
+        return;
+      }
       if (!early.length) throw new Error('--look goes with --keep-names: it prints your words as they would leave this computer, and sends nothing. With a contract, a bank statement, a lab report or a hospital bill piped in it needs no other flag, and prints what this computer finds in it');
       console.log(linesText(early, process.stdout.columns || 80));
       process.stderr.write('\nPicked out on this computer, by the words such lines are written with. Nothing was sent. It can miss one, so read the rest too.\n');
@@ -1705,6 +1726,7 @@ async function askNetwork() {
   const turns: Turn[] = (going?.turns ?? []).map(({ q, a, signed }) => ({ q, a, signed }));
   if (site && /:private$/.test(going?.heard.model ?? '')) throw new Error(`the model in ${book!.name} ran inside an enclave, and only your own router checks one. Go on without --paid-by`);
   if (going) said('talk', `${book!.name} from ${going.on}, ${turns.length === 1 ? '1 question' : `${turns.length} questions`} so far`);
+  if (web) said('page', `${web.host}, ${web.text.split(/\s+/).length.toLocaleString('en-US')} words. This computer opened it, and its address stays here`);
   if (twice && !json) {
     said('contract', `${twice.found.changes.length === 1 ? '1 clause is' : `${twice.found.changes.length || 'no'} clauses are`} different from ${basename(flag('was')!)}, found on this computer`);
     if (twice.found.changes.length) process.stderr.write(`\n${changesText(twice.found, wide - 2, ink).replace(/^(?=.)/gm, '  ')}\n\n`);
@@ -1814,7 +1836,7 @@ async function askNetwork() {
     turns.splice(again ? 0 : turns.length, turns.length, { q, a: r.answer.trim(), signed: r.signed });
     if (book && !heard) said('talk', 'not kept: the router does not say which computer answered');
     else if (book && heard) {
-      const had = paper ?? (under ? { name: 'Pasted text', text: twice?.text ?? piped, ...(twice ? { twice: true as const } : {}) } : null), file = had && { ...had, ...(kept ? { hidden: kept.all() } : {}) };
+      const had = paper ?? (under ? { name: web ? `The page at ${web.host}` : 'Pasted text', text: twice?.text ?? piped, ...(twice ? { twice: true as const } : {}) } : null), file = had && { ...had, ...(kept ? { hidden: kept.all() } : {}) };
       const signed = await keepTalk(book.path, { on: dayOf(new Date()), heard, turns: turns.map((t, i) => (i || !file ? t : { ...t, file })), also, ...(kept ? { names: true as const } : {}) });
       said('talk', `kept in ${book.name} on this computer${signed ? ', signed by the computer that answered' : ''}`);
     }

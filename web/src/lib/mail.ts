@@ -51,7 +51,7 @@ const given = (value: string, name: string): string => new RegExp(`;\\s*${name}\
 
 const LETTERS: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: '\'', nbsp: ' ', copy: '\u00a9', reg: '\u00ae', trade: '\u2122', hellip: '\u2026', mdash: '\u2014', ndash: '\u2013', lsquo: '\u2018', rsquo: '\u2019', ldquo: '\u201c', rdquo: '\u201d', bull: '\u2022', middot: '\u00b7', euro: '\u20ac', pound: '\u00a3', yen: '\u00a5', cent: '\u00a2', deg: '\u00b0', times: '\u00d7', laquo: '\u00ab', raquo: '\u00bb', szlig: '\u00df', aelig: '\u00e6', oslash: '\u00f8', zwnj: '\u200c', zwj: '\u200d', shy: '\u00ad' };
 const MARKS: Record<string, string> = { acute: '\u0301', grave: '\u0300', circ: '\u0302', uml: '\u0308', tilde: '\u0303', cedil: '\u0327', ring: '\u030a', caron: '\u030c' };
-const letters = (s: string): string => s.replace(/&(?:#(\d{1,7})|#x([0-9a-f]{1,6})|([a-z]{2,8}));?/gi, (whole, d?: string, h?: string, n?: string) => {
+export const letters = (s: string): string => s.replace(/&(?:#(\d{1,7})|#x([0-9a-f]{1,6})|([a-z]{2,8}));?/gi, (whole, d?: string, h?: string, n?: string) => {
   if (!n) return String.fromCodePoint(Math.min(d ? Number(d) : parseInt(h!, 16), 0x10ffff));
   const mark = MARKS[n.slice(1)];
   return LETTERS[n] ?? (mark ? (n[0] + mark).normalize('NFC') : whole);
