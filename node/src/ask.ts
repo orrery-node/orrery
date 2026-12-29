@@ -371,7 +371,7 @@ export type SiteAsk = Through & {
   note?: string;
   model?: string | null;
   /** The computer that heard the rest of a conversation, and what was said. It goes to that one and to no other. */
-  past?: { node: string; turns: Turn[] };
+  past?: { /** Null when another computer takes the talk over: one of those that are not in `answered`. */ node: string | null; turns: Turn[] };
   /** The computers that have answered this question already. It goes to one that has not. */
   answered?: readonly string[];
   on?: (e: AskEvent) => void;
@@ -390,14 +390,14 @@ export async function askSite(o: SiteAsk): Promise<Answer> {
   const host = o.site.host, on = o.on ?? (() => {});
   const asks = o.note ? `${o.question}\n\n${o.note}` : o.question;
   const beside = typeof o.attached === 'function' ? o.attached(PICKED) : o.attached;
-  const most = BOXES.at(-1)!, whole = beside ? `${asks}\n\n${beside}` : asks, only = o.past ? { only: o.past.node } : o.answered?.length ? { not: o.answered } : {};
+  const most = BOXES.at(-1)!, whole = beside ? `${asks}\n\n${beside}` : asks, only = o.past?.node ? { only: o.past.node } : o.answered?.length ? { not: o.answered } : {};
   const name = o.model ?? 'x'.repeat(24), tooLong = !!o.attached && request(name, whole, [], USUAL.answer).length > most;
   let size = tooLong ? most : boxed(name, whole, [], { ...USUAL, question: most }).text.length;
   let { longest, targets } = await namedBy(o, { model: o.model ?? null, size, ...only });
   // Parts of it fit the largest box the site carries, so that is the size its nodes need room for.
   if (o.attached && size > longest.question) ({ longest, targets } = await namedBy(o, { model: o.model ?? null, size: (size = longest.question), ...only }));
   if (size > longest.question) throw new Error(`${host} carries questions of up to ${count(longest.question)} bytes, and this one is longer. Your own router takes a question of any length`);
-  let failed = o.past ? 'the computer that heard the rest is not answering right now' : o.answered?.length ? 'no other computer that takes a sealed question is up right now' : 'no node that takes a sealed question is up right now. Try again in a minute';
+  let failed = o.past?.node ? 'the computer that heard the rest is not answering right now' : o.answered?.length ? 'no other computer that takes a sealed question is up right now' : 'no node that takes a sealed question is up right now. Try again in a minute';
   for (const [i, n] of targets.entries()) {
     const to = await keyFor(o, n);
     if (typeof to === 'string') { failed = to; continue; }
@@ -411,7 +411,7 @@ export async function askSite(o: SiteAsk): Promise<Answer> {
       finish = said.finish ?? finish;
       answer += d;
       if (d) on({ t: 'text', d });
-    }, !o.past && i < targets.length - 1); } catch (e) {
+    }, !o.past?.node && i < targets.length - 1); } catch (e) {
       // A site that charges says before the first word whether its node answers. Nothing is charged when it does not.
       if (!(e instanceof SiteSaid) || e.status !== 502 || !o.pay) throw e;
       failed = e.message.replace(/\.$/, '');
@@ -424,5 +424,5 @@ export async function askSite(o: SiteAsk): Promise<Answer> {
     }
     failed = broke || (paid ? 'the model spent its whole answer thinking and said nothing. Ask again, or name another with --model' : 'the answer broke off');
   }
-  throw new Error(o.past ? `${failed}. A follow-up goes to no other computer, so nothing else was asked` : failed);
+  throw new Error(o.past?.node ? `${failed}. A follow-up goes to no other computer, so nothing else was asked` : failed);
 }

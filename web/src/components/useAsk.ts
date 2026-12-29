@@ -102,6 +102,7 @@ export function useAsk(start: /** An answer that is there already, to go on from
     setOpening(true);
     try {
       const talk = (await talks).talkOf(await f.text())!, at = talk.turns.find((t) => t.file);
+      if (talk.names && !at) throw new Error('The names in this talk stayed on your computer, and this page can only do that with a file. Go on with it where it began: npx orrery-node ask --talk <this file> --paid-by orrerynode.com "<your next question>"');
       if (at) {
         // What stayed here the day it was saved stays here, by the same stand-ins.
         const { alsoIn, keepBack } = await finder();

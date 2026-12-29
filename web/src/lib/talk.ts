@@ -9,10 +9,12 @@ export type Paper = { name: string; text: string; page?: true; chat?: true; twic
 export type Turn = { q: string; a: string; file?: Paper | null };
 /** The computer that answered. */
 export type Heard = { name: string; address: string; model: string; /** Not one of ours. */ outside: boolean };
-export type Talk = { /** "29 December 2026". */ on: string; heard: Heard; turns: Turn[]; /** What other computers said to the first question. */ also: (Heard & { text: string })[] };
+export type Talk = { /** "29 December 2026". */ on: string; heard: Heard; turns: Turn[]; /** What other computers said to the first question. */ also: (Heard & { text: string })[]; /** Whoever had it kept names on their own computer, with no paper to say which. */ names?: true };
 
-const HEAD = 'A talk with private AI, saved from orrerynode.com on ', NOT_OURS = ', which orrerynode.com does not run';
+/** Saved by the page, or kept by `orrery ask --talk` in a terminal. */
+const HEAD = /^A talk with private AI, (?:saved from orrerynode\.com|kept by orrery ask) on /, NOT_OURS = ', which orrerynode.com does not run';
 const SAYS = 'orrerynode.com has no copy of this talk. To go on with it, open this file on orrerynode.com/try.';
+const NAMES = 'Names: stay on my computer';
 const YOU = '=== You ===', ANSWER = '=== Answer ===';
 const file = (name: string) => `=== The file ${name.replace(/\s+/g, ' ')}, for the browser to read ===`;
 const FILE = /^=== The file .*, for the browser to read ===$/, OTHER = /^=== Answer from (.+?)(, which orrerynode\.com does not run)?, with (\S+) at ([1-9A-HJ-NP-Za-km-z]{32,44}) ===$/;
@@ -24,10 +26,10 @@ export const dayOf = (now: Date): string => now.toLocaleDateString('en-GB', { da
 /** What it is called: the day and the time, and nothing of what was said. */
 export const talkName = (now: Date): string => `talk-${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}-${String(now.getHours()).padStart(2, '0')}${String(now.getMinutes()).padStart(2, '0')}.txt`;
 
-export function talkText({ on, heard, turns, also }: Talk): string {
+export function talkText({ on, heard, turns, also, names }: Talk, from = 'saved from orrerynode.com'): string {
   const ran = (h: Heard) => `${h.name.replace(/\s+/g, ' ')}${h.outside ? NOT_OURS : ''}`, part = (heading: string, words: string) => `${heading}\n${words}\n`;
   return [
-    `${HEAD}${on}`, '', SAYS, '', `Computer: ${ran(heard)}`, `Address: ${heard.address}`, `Model: ${heard.model}`, '',
+    `A talk with private AI, ${from} on ${on}`, '', SAYS, '', `Computer: ${ran(heard)}`, `Address: ${heard.address}`, `Model: ${heard.model}`, ...(names ? [NAMES] : []), '',
     ...turns.flatMap((t, i) => [
       part(YOU, plain(t.q)),
       ...(t.file ? [part(file(t.file.name), JSON.stringify(t.file))] : []),
@@ -38,7 +40,7 @@ export function talkText({ on, heard, turns, also }: Talk): string {
 }
 
 /** Whether a file is one of these, by how it begins. */
-export const isTalk = (text: string): boolean => text.replace(/^\ufeff/, '').startsWith(HEAD);
+export const isTalk = (text: string): boolean => HEAD.test(text.replace(/^\ufeff/, ''));
 
 const BROKEN = 'That talk can\u2019t be opened: something in the file was changed that the page needs.';
 const isText = (x: unknown, most: number): x is string => typeof x === 'string' && x.length <= most;
@@ -86,5 +88,6 @@ export function talkOf(text: string): Talk | null {
   }
   // A question whose answer was taken out is nothing to go on from.
   if (open || !turns.length || turns.some((t) => !t.q || !t.a)) throw new Error(BROKEN);
-  return { on: lines[0]!.slice(HEAD.length).trim().slice(0, 40), heard, turns, also };
+  const names = lines.slice(0, first).some((l) => l.trimEnd() === NAMES);
+  return { on: lines[0]!.replace(HEAD, '').trim().slice(0, 40), heard, turns, also, ...(names ? { names: true as const } : {}) };
 }

@@ -14766,12 +14766,32 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
   anTerm.stdin!.end();
   await Promise.race([new Promise((done) => anTerm.once('exit', done)), sleep(8_000)]);
   if (anTerm.exitCode === null) anTerm.kill();
-  await new Promise((done) => anSite.close(done));
   const anLists = anHeld.filter((h) => h.startsWith('{"to"')).map((h) => JSON.parse(h) as { node?: string; not?: string[] }), anBoxes = anHeld.flatMap((h) => { const x = JSON.parse(h) as { sealed?: { to: string } }; return x.sealed ? [x.sealed.to] : []; });
   check('/another in a terminal conversation: the question goes, sealed again, to a computer that has not answered it, both are paid, with nobody left to ask it goes nowhere, and once more has been said the conversation is handed to no other computer',
     anSaid.every(Boolean) && anBoxes.length === 3 && anBoxes[0] !== anBoxes[1] && anBoxes[2] === anBoxes[1] && JSON.stringify(anLists[1]?.not) === JSON.stringify([anBoxes[0]]) && JSON.stringify(anLists[2]?.not) === JSON.stringify(anBoxes.slice(0, 2))
       && anLists.length === 4 && anLists[3].node === anBoxes[1] && anSent === anHeld.length && hpSum() > anFrom && !/lighthouse|winter/i.test(anHeld.join('\n')),
     `steps ${anSaid.map((x) => (x ? 'ok' : 'no')).join(' ')} \u00b7 ${anBoxes.map((x) => registry.entries.get(x)?.manifest?.name ?? '?').join(', ')} \u00b7 ${hpSum() - anFrom} units signed \u00b7 ${anSaid.every(Boolean) ? `${anLists.length} lists, ${anBoxes.length} boxes` : anSeen().replace(/\s+/g, ' ').slice(-600)}`);
+  // A talk kept in a file: a command that ended long ago, and the next one goes on with it at the same computer.
+  const tfFile = join(WORK, 'ask-home', 'keeper.txt'), tfFrom = anHeld.length, tfPaid = hpSum();
+  const tfAsk = (...args: string[]) => new Promise<{ out: string; err: string; code: number | null }>((done) => {
+    const q = spawn(anArgs[0], [...anArgs.slice(1), '--talk', tfFile, ...args], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ORRERY_HOME: join(WORK, 'ask-home'), NO_COLOR: '1' } });
+    let out = '', err = '';
+    q.stdout!.on('data', (d) => (out += d)); q.stderr!.on('data', (d) => (err += d));
+    q.on('close', (code) => done({ out, err, code }));
+  });
+  const tfText = () => { try { return readFileSync(tfFile, 'utf8'); } catch { return ''; } }, tfBy = () => /^Address: (\S+)$/m.exec(tfText())?.[1] ?? '', tfAsked = () => [...tfText().matchAll(/^=== You ===\n(.+)$/gm)].map((m) => m[1]);
+  const tfBoxes = (from: number) => anHeld.slice(from).flatMap((h) => { const x = JSON.parse(h) as { sealed?: { to: string } }; return x.sealed ? [x.sealed.to] : []; });
+  const tfOne = await tfAsk('--keep-names', 'Does Odalys Brennecke hum at night?'), tfHeard = tfBy(), tfTwo = await tfAsk('And in the winter?'), tfSame = tfBoxes(tfFrom), tfTwice = tfAsked();
+  // The computer that heard it is gone for good: nobody else is asked until the owner says so.
+  const tfGone = Keypair.generate().publicKey.toBase58(), tfThen = anHeld.length;
+  if (tfHeard) writeFileSync(tfFile, tfText().replace(`Address: ${tfHeard}`, `Address: ${tfGone}`));
+  const tfStops = await tfAsk('And in the spring?'), tfNone = tfBoxes(tfThen).length, tfOver = await tfAsk('--another', 'And in the spring?'), tfLast = tfBoxes(tfThen);
+  await new Promise((done) => anSite.close(done));
+  check('orrery ask --talk keeps a talk in a file: the next command goes back to the computer that heard it with what was said, names stay here without being asked again, and when that computer is gone nobody hears it until --another says so',
+    tfOne.code === 0 && tfTwo.code === 0 && !!tfOne.out.trim() && !!tfTwo.out.trim() && tfSame.length === 2 && tfSame[0] === tfHeard && tfSame[1] === tfHeard && tfTwice.join('|') === 'Does Odalys Brennecke hum at night?|And in the winter?'
+      && /1 question so far/.test(tfTwo.err) && /kept here +/.test(tfTwo.err) && /^Names: stay on my computer$/m.test(tfText()) && tfStops.code === 1 && !tfStops.out && /With --another/.test(tfStops.err) && tfNone === 0
+      && tfOver.code === 0 && tfLast.length === 1 && tfBy() === tfLast[0] && tfAsked().length === 3 && hpSum() > tfPaid && !/Brennecke|winter|spring/i.test(anHeld.slice(tfFrom).join('\n')),
+    `${tfSame.map((x) => registry.entries.get(x)?.manifest?.name ?? '?').join(', ')} \u00b7 gone: ${tfStops.err.trim().split('\n').at(-1)?.slice(0, 160)} \u00b7 then ${tfLast.map((x) => registry.entries.get(x)?.manifest?.name ?? '?').join(', ')} \u00b7 ${tfAsked().length} questions in the file, ${hpSum() - tfPaid} units signed${tfOver.code === 0 ? '' : ` \u00b7 ${[tfOne.err, tfTwo.err, tfOver.err].join(' / ').replace(/\s+/g, ' ').slice(-600)}`}`);
   // One question to several models at once: a box for each, sealed to the computer that serves that model, all of them
   // paid what they list, and counted by the site as two of the visitor's five questions.
   const svLib = await import(`../../web/src/lib/${'several'}.ts`).catch(() => null) as { askSeveral(q: string, models: string[], on: (m: string, e: HpEvent) => void, get: HpGet): Promise<{ model: string; error: string | null }[]> } | null;

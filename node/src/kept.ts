@@ -1,14 +1,14 @@
 // `orrery ask --keep-names`: the names and numbers in a question, in the file that came with it and in what was said
 // before stay on this computer. The node reads stand-ins, and the terminal shows the answer with the real ones back.
 import { alsoFound, whoIn, type Who } from './findprivate.ts';
-import { listOf, pieces, unveil, unveiling, veil, type Hidden } from './veil.ts';
+import { listOf, pieces, staying, unveil, unveiling, veil, type Hidden } from './veil.ts';
 
 /** Told to the model once something was swapped, with one that is really there. */
 export const standing = (as: string): string => `(Names and numbers were taken out of this before it reached you, and stand-ins such as ${as} put in their place. Write the stand-ins exactly as they are.)`;
 
 /** One conversation. What stands for whom is the same in every question of it, and is in this program's memory only. */
-export function keeper() {
-  let hidden: Hidden[] = [], seen = '', who: Who | undefined;
+export function keeper(/** What stayed here the last time, when a talk goes on, and what was sent by hand. */ before: readonly Hidden[] = []) {
+  let hidden: Hidden[] = [...before], seen = '', who: Who | undefined;
   return {
     /** The papers of the folder that is asked about. One of them may say who somebody is whom another only mentions. */
     among(all: readonly string[] | Who): void { who = typeof all === 'function' ? all : whoIn(all); },
@@ -16,17 +16,19 @@ export function keeper() {
     out(text: string): string {
       seen += `\n${text}`;
       hidden = alsoFound(text, seen, hidden, who);
-      return veil(text, hidden);
+      return veil(text, staying(hidden));
     },
     /** Something that has been through `out`, or an answer with the names already back in it, on its way out again. */
-    again: (text: string): string => veil(text, hidden),
-    note: (): string | undefined => (hidden.length ? standing((hidden.find((h) => h.kind === 'name') ?? hidden[0]).as) : undefined),
+    again: (text: string): string => veil(text, staying(hidden)),
+    note: (): string | undefined => { const here = staying(hidden); return here.length ? standing((here.find((h) => h.kind === 'name') ?? here[0]).as) : undefined; },
     /** An answer as it comes, with the names put back. */
-    back: () => unveiling(hidden),
-    whole: (text: string): string => unveil(text, hidden),
+    back: () => unveiling(staying(hidden)),
+    whole: (text: string): string => unveil(text, staying(hidden)),
     /** "2 names and an email address", and nothing when there were none. */
-    said: (): string => listOf(hidden),
-    list: (): readonly Hidden[] => hidden,
+    said: (): string => listOf(staying(hidden)),
+    list: (): readonly Hidden[] => staying(hidden),
+    /** All of it, for the file a talk is kept in. */
+    all: (): Hidden[] => hidden,
   };
 }
 export type Keeper = ReturnType<typeof keeper>;

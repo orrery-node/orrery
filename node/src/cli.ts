@@ -73,6 +73,8 @@ import { paidRouter } from './router/paidby.ts';
 import { askRouter, Refused, pickSizes, privateNodes, renderReceipts, runAgent, type Listed } from './agent.ts';
 import { whoIn, type Who } from './findprivate.ts';
 import { agentKeeper, keeper, type Keeper } from './kept.ts';
+import { keepTalk, openBook } from './talkfile.ts';
+import { dayOf, type Heard } from './talk.ts';
 import { ANSWER_TOKENS, askSite, deskAt, forTerminal, inWords, noOther, plain, SiteSaid, type Turn } from './ask.ts';
 import { listedOn, offersOf } from './site.ts';
 import { lanReport, byTrust, doctor, newer, peerCheck, peersReport, peersSummary, relayChoices, relayChoicesJson, render, lanJson, watchEvery, watchHead } from './doctor.ts';
@@ -170,6 +172,7 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
       a bank or card statement (a CSV file) first gets the charges in it that come back printed, what went up, and what they come to in a year. With no question it asks what you could cancel and sends what it found on that and none of the lines: ${CLI} ask < statement.csv
       --statements <folder>  the same for all the files in a folder at once: the CSV files or the monthly PDFs a bank gives, of one account or of several. They are put together on this computer, and what a card was paid from the account is left out
       --folder <folder>  one question about everything in a folder: contracts, bills, letters, notes. The PDF, Word, email, text and CSV files in it and in the folders inside it are read and searched on this computer, and only the parts that are close to the question go, each file under a number. The answer names the files. --look prints what would go, and sends nothing: ${CLI} ask --folder ~/Documents/contracts "Which of these renew on their own?"
+      --talk <file>    keeps the talk in a file on this computer and goes on with it the next time: the question goes back to the computer that heard the rest, with what was said. It is plain text, with the file you asked about in it and the real names. orrerynode.com/try saves and opens the same file. When that computer is off, --another lets another one read the talk and go on: ${CLI} ask --talk boss.txt "And what do I say on Monday?"
       --each <folder>  the same question about every file in a folder, each file sealed and asked about on its own, and the answers in one table. --columns "vendor, date, total" names what to look for, --out invoices.csv is the table, and the same command goes on where it stopped. A number or a date that is not in its file is named in the last column: ${CLI} ask --each ~/invoices --columns "vendor, date, total" --out invoices.csv
       --budget <usd>  with --each and your own router: the most all of it may cost
       a lab report (the PDF of a blood test) first gets the results in it that are outside their range printed, with what each test measures. The tests, their numbers and ranges go with a question, and no other line of the report ever does: ${CLI} ask < results.pdf
@@ -1327,7 +1330,7 @@ function forJson(s: Statement) {
 }
 const isoDay = (on: number): string => new Date(on * 86_400_000).toISOString().slice(0, 10);
 const askedIn = (): string => {
-  const valued = new Set(['--paid-by', '--invite', '--holder', '--pay', '--most', '--model', '--router', '--proxy', '--rpc', '--mint', '--was', '--statements', '--each', '--folder', '--columns', '--out', '--budget']);
+  const valued = new Set(['--paid-by', '--invite', '--holder', '--pay', '--most', '--model', '--router', '--proxy', '--rpc', '--mint', '--was', '--statements', '--each', '--folder', '--columns', '--out', '--budget', '--talk']);
   return argv.slice(1).filter((a, i, all) => !a.startsWith('--') && !valued.has(all[i - 1] ?? '')).join(' ').trim();
 };
 /** The papers in the folder named with --folder, with how far it is on a terminal: a few hundred PDFs take a minute. */
@@ -1356,7 +1359,7 @@ async function readFolder(at: string): Promise<Papers> {
 class Beside extends Error {}
 /** `orrery ask --each`: one question about every file in a folder, each file on its own, and the answers in a table. */
 async function askEach() {
-  const beside = ['look', 'was', 'statements', 'folder', 'private'].find(has);
+  const beside = ['look', 'was', 'statements', 'folder', 'private', 'talk'].find(has);
   if (beside) throw new Error(`--${beside} does not go with --each`);
   const folder = expand(flag('each') ?? ''), out = has('out') ? expand(flag('out') ?? '') : null, columns = has('columns') ? columnsIn(flag('columns')) : null, question = askedIn(), json = has('json');
   if (!folder || folder.startsWith('--')) throw new Error(`--each takes the folder with the files in it: ${CLI} ask --each ~/invoices --columns "vendor, date, total" --out invoices.csv`);
@@ -1542,34 +1545,41 @@ async function askNetwork() {
   if (has('each')) return askEach();
   for (const f of ['columns', 'out']) if (has(f)) throw new Error(`--${f} goes with --each and a folder: ${CLI} ask --each ~/invoices --columns "vendor, date, total" --out invoices.csv`);
   let question = askedIn();
+  // A talk in a file goes on where it stopped, with the paper it was about and what stayed here of it.
+  const book = has('talk') ? openBook(flag('talk') && expand(flag('talk')!)) : null, going = book?.talk ?? null, paper = going?.turns.find((t) => t.file)?.file ?? null;
+  for (const f of ['folder', 'statements', 'look']) if (book && has(f)) throw new Error(`--${f} does not go with --talk, which keeps one talk and the file it is about`);
+  if (going && has('was')) throw new Error(`${book!.name} goes on with what is in it. For another contract, start another talk`);
+  if (has('another') && !going) throw new Error('--another goes with --talk and a talk that has begun: another computer reads it and goes on');
   // Only a pipe or a file is waited for: a program that starts this one may leave its standard input open and empty.
   let from: ReturnType<typeof fstatSync> | null = null;
   try { from = fstatSync(0); } catch { /* it was closed */ }
   const given = from?.isFIFO() || from?.isFile() ? await buffer(process.stdin) : Buffer.alloc(0);
+  if (going && given.length) throw new Error(`${book!.name} goes on with what is in it, so nothing goes in the pipe beside it. For another file, start another talk`);
   if (has('statements') && given.length) throw new Error('--statements reads the files in a folder, so nothing goes in the pipe beside it');
   const papers = has('folder') ? await foldersPapers(!!given.length) : null;
   if (papers && !question && !process.stdin.isTTY) throw new Error(`what do you want to know? ${CLI} ask --folder ${flag('folder')} "Which of these renew on their own?"`);
   const months = has('statements') ? await statementsIn(expand(flag('statements') ?? '')) : null;
-  const piped = months ? months.text : (kindOf(given) ? await wordsIn(given).catch((e: Error) => { throw new Error(`that file ${e.message}. Save its words as text first`); }) : textIn(given) ?? given.toString('utf8')).trim();
+  const piped = paper ? paper.text : months ? months.text : (kindOf(given) ? await wordsIn(given).catch((e: Error) => { throw new Error(`that file ${e.message}. Save its words as text first`); }) : textIn(given) ?? given.toString('utf8')).trim();
   // The version before this one. What was changed is found here, and stands on top of the newer one.
   const twice = has('was') ? await against(flag('was'), piped) : null;
   if (twice && !question) question = 'What did they change, and what does it mean for me?';
   // A lab report: the results are read here, and nothing else of it goes with any question.
   const lab = twice || months || !piped ? null : labsOn(piped);
-  if (lab && !question) question = 'What do these results mean, in plain words?';
+  if (lab && !question && !going) question = 'What do these results mean, in plain words?';
   // A bank statement: what goes out by itself is found here. With no question of your own only that list goes, and no line of it.
   // Nor does anything but the charges of a medical bill.
-  const charged = twice || months || lab || !piped ? null : chargesOn(piped), billOnly = !!charged && !question;
+  const charged = twice || months || lab || !piped ? null : chargesOn(piped), billOnly = !!charged && !question && !going;
   if (billOnly) question = 'What should I ask the billing office about?';
-  const books = twice || lab || charged || !piped ? null : statementOn(piped), listOnly = !!books && !question;
-  const quiet = !question && !twice && piped && !(books && (has('look') || books.found.comes.length || books.found.fixed.length)) ? rowsIn(piped).length : 0;
+  const books = twice || lab || charged || !piped ? null : statementOn(piped), listOnly = !!books && !question && !going;
+  const quiet = !question && !going && !twice && piped && !(books && (has('look') || books.found.comes.length || books.found.fixed.length)) ? rowsIn(piped).length : 0;
   if (quiet) throw new Error(`${quiet} lines of a statement, and nothing in them comes back yet. Ask a question about it, or read more months of it together: ${CLI} ask --statements <folder>`);
   if (listOnly) question = 'What could I cancel?';
   const joined = months && [months.files > 1 && `${months.files} statements put together`, months.between && `${months.between === 1 ? 'a payment' : `${months.between} payments`} from one account to another left out`, months.without.length && `no line of a statement in ${months.without.join(', ')}`].filter(Boolean).join(', ');
-  const under = question && piped ? twice?.text ?? lab?.text ?? (billOnly ? charged.ask : charged?.text) ?? (listOnly ? books.list : books?.text) ?? piped : undefined;
-  if (piped && !question) question = piped;
+  const under = (question || going) && piped ? twice?.text ?? lab?.text ?? (billOnly ? charged.ask : charged?.text) ?? (listOnly ? books.list : books?.text) ?? piped : undefined;
+  if (piped && !question && !going) question = piped;
   // What is in the file is known before the question is read: a firm the file names in full may be one word in the question.
-  const kept = has('keep-names') ? keeper() : null, about = under && kept && !charged ? kept.out(under) : under;
+  const kept = has('keep-names') || going?.names || paper?.hidden ? keeper(paper?.hidden) : null, about = under && kept && !charged ? kept.out(under) : under;
+  if (kept) for (const t of going?.turns ?? []) { kept.out(t.q); kept.out(t.a); }
   // A whole folder: what goes along is picked for each question, from the papers read above.
   const shelf = papers ? aboutFolder(papers, kept) : null;
   if (shelf && has('look')) {
@@ -1580,7 +1590,7 @@ async function askNetwork() {
     return;
   }
   // Found here, before anything is sent, and shown whatever is asked.
-  const early = twice || lab || charged || books ? [] : contractLines(under ?? (has('look') ? piped : ''));
+  const early = going || twice || lab || charged || books ? [] : contractLines(under ?? (has('look') ? piped : ''));
   if (has('look')) {
     if (!kept) {
       if (twice) {
@@ -1634,22 +1644,24 @@ async function askNetwork() {
   const stays = () => { if (kept) said('kept here', kept.said() ? `${kept.said()}. The node reads stand-ins such as ${(kept.list().find((h) => h.kind === 'name') ?? kept.list()[0]).as}` : 'nothing: no names or numbers were found'); };
   const conn = rpcConnection(rpc());
   const listedKey = listedOn(conn), purse = purseOf(conn), holding = site ? await holdingTo(site) : null;
-  const turns: Turn[] = [];
+  const turns: Turn[] = (going?.turns ?? []).map(({ q, a }) => ({ q, a }));
+  if (site && /:private$/.test(going?.heard.model ?? '')) throw new Error(`the model in ${book!.name} ran inside an enclave, and only your own router checks one. Go on without --paid-by`);
+  if (going) said('talk', `${book!.name} from ${going.on}, ${turns.length === 1 ? '1 question' : `${turns.length} questions`} so far`);
   if (twice && !json) {
     said('contract', `${twice.found.changes.length === 1 ? '1 clause is' : `${twice.found.changes.length || 'no'} clauses are`} different from ${basename(flag('was')!)}, found on this computer`);
     if (twice.found.changes.length) process.stderr.write(`\n${changesText(twice.found, wide - 2, ink).replace(/^(?=.)/gm, '  ')}\n\n`);
   }
-  if (lab && !json) {
+  if (lab && !json && !going) {
     said('found', `${resultsIn(lab.found)}, found on this computer`);
     if (lab.found.out.length) process.stderr.write(`\n${resultsText(lab.found, wide - 2, ink).replace(/^(?=.)/gm, '  ')}\n\n`);
     said('sends', 'the tests, numbers and ranges. No other line of it goes');
   }
-  if (charged && !json) {
+  if (charged && !json && !going) {
     said('found', `${worthIn(charged.found)}, found on this computer`);
     if (charged.found.ask.length) process.stderr.write(`\n${worthText(charged.found, wide - 2, ink).replace(/^(?=.)/gm, '  ')}\n\n`);
     said('sends', billOnly ? 'what is worth asking about, and no other line of the bill' : 'the charges, codes and sums. No other line of the bill goes');
   }
-  if (books && !json) {
+  if (books && !json && !going) {
     if (joined) said('read', joined);
     said('found', `${goesOutIn(books.found)}, found on this computer`);
     process.stderr.write(`\n${goesOutText(books.found, wide - 2, ink).replace(/^(?=.)/gm, '  ')}\n\n`);
@@ -1664,14 +1676,23 @@ async function askNetwork() {
     said('contract', `${early.length} lines people tend to read too late, found on this computer`);
     process.stderr.write(`\n${linesText(early, wide - 2).replace(/^(?=.)/gm, '  ')}\n\n`);
   }
-  let heard: { node: string; model: string } | null = null;
+  /** The computer that heard the conversation, and which goes on with it. */
+  let heard: Heard | null = going?.heard ?? null, over = has('another');
   // The computers that have answered the first question of the conversation. `/another` asks it of one that has not.
-  let answered: string[] = [];
+  let answered: string[] = heard ? [heard.address] : [];
+  let also = going?.also ?? [];
+  /** Why a kept talk did not go on, and what to do about it. */
+  const orAnother = (e: Error): never => {
+    const by = /asks for one node by name, and (\S+), which pays/.exec(e.message)?.[1], gone = site ? /A follow-up goes to no other computer/.test(e.message) : e instanceof Refused && [404, 502, 503].includes(e.status);
+    if (!book || !heard || over) throw e;
+    if (by) throw new Error(`your router asks through ${by}, which picks the computer itself. Go on through the site: ${CLI} ask --talk ${book.name} --paid-by ${by} "<your next question>"`);
+    throw gone ? new Error('the computer that heard the rest is not answering right now, so nothing was asked. With --another another computer reads the talk and goes on') : e;
+  };
   const bySite = async (q: string, again: boolean) => {
     const past = again ? null : heard, picks = shelf?.picks(q, again ? undefined : turns.at(-1)?.q);
     if (kept) picks?.(SITE_PARTS);
     const r = await askSite({
-      site: site!, ...mine!.with, ...(holding ? { pass: holding.pass } : {}), question: kept ? kept.out(q) : q, ...(picks ? { attached: picks } : about ? { attached: about } : {}), ...(shelf || kept?.note() ? { note: [shelf && FOLDER_NOTE, kept?.note()].filter(Boolean).join(' ') } : {}), model: past?.model ?? flag('model') ?? null, listedKey, get: fetchPeer, ...(purse ? { pay: purse.forOne() } : {}), ...(past ? { past: { node: past.node, turns: before() } } : again ? { answered } : {}),
+      site: site!, ...mine!.with, ...(holding ? { pass: holding.pass } : {}), question: kept ? kept.out(q) : q, ...(picks ? { attached: picks } : about ? { attached: about } : {}), ...(shelf || kept?.note() ? { note: [shelf && FOLDER_NOTE, kept?.note()].filter(Boolean).join(' ') } : {}), model: (over ? null : past?.model) ?? flag('model') ?? null, listedKey, get: fetchPeer, ...(purse ? { pay: purse.forOne() } : {}), ...(past ? { past: { node: over ? null : past.address, turns: before() } } : {}), ...(again || over ? { answered } : {}),
       on: (e) => {
         if (e.t === 'text') return show(e.d);
         said('asking', `${e.name}, ${e.outside ? `a computer ${site!.host} does not run` : `a node ${site!.host} runs itself`}`);
@@ -1682,7 +1703,7 @@ async function askNetwork() {
         back = kept?.back() ?? null;
         if (!json) process.stderr.write('\n');
       },
-    });
+    }).catch(orAnother);
     mine!.took();
     shown();
     put('\n');
@@ -1694,7 +1715,9 @@ async function askNetwork() {
     if (holding) said('holder', `${holding.book.held()?.passes.length ?? 0} of ${holding.held.asks} questions left today. The pass that went with this one does not say whose it is`);
     if (r.cut) said('cut', `${site!.host} pays for ${r.answerTokens.toLocaleString('en-US')} tokens an answer. Your own router has no such limit: ${CLI} router`);
     if (r.dropped) said('note', 'the start of this conversation no longer fits the box, so the node did not get it again');
-    heard = { node: r.node.address, model: r.model };
+    // The file speaks of orrerynode.com, and another site only knows which computers are its own.
+    heard = { name: plain(r.node.name), address: r.node.address, model: r.model, outside: r.outside && site!.host === 'orrerynode.com' };
+    over = false;
     if (!past) answered = [...answered, r.node.address];
     return { ...r, ...(kept ? { answer: kept.whole(r.answer), keptHere: kept.list().length } : {}), paidBy: site!.host };
   };
@@ -1702,7 +1725,7 @@ async function askNetwork() {
     const at = (flag('router') ?? process.env.ORRERY_ROUTER_URL ?? `http://127.0.0.1:${ROUTER_PORT}`).replace(/\/$/, '');
     const models = await routerModels(at);
     if (!models) throw new Error(`no router answers at ${at}. Start yours with ${startRouter(!!walletFlag())}, or let a site pay for the answer: ${CLI} ask --paid-by orrerynode.com "<question>"`);
-    const priv = has('private'), named = flag('model') ?? pickModel(models, { private: priv }), refused = priv ? privateRefusal(models, named) : null;
+    const last = book && !over ? heard : null, priv = has('private') || (!!book && /:private$/.test(heard?.model ?? '')), named = flag('model') ?? last?.model ?? pickModel(models, { private: priv }), refused = priv ? privateRefusal(models, named) : null;
     if (refused) throw new Error(refused);
     if (!named) throw new Error(`the router lists no model yet; see ${CLI} models`);
     const model = priv && !/:/.test(named) ? `${named}:private` : named;
@@ -1710,8 +1733,10 @@ async function askNetwork() {
     sends();
     stays();
     back = kept?.back() ?? null;
-    const { text, receipt } = await askRouter(at, model, [...(note ? [{ role: 'system', content: note }] : []), ...before().flatMap((t) => [{ role: 'user', content: t.q }, { role: 'assistant', content: t.a }]), { role: 'user', content: beside ? `${asked}\n\n${beside}` : asked }], (d) => show(plain(d)));
+    const { text, receipt } = await askRouter(at, model, [...(note ? [{ role: 'system', content: note }] : []), ...before().flatMap((t) => [{ role: 'user', content: t.q }, { role: 'assistant', content: t.a }]), { role: 'user', content: beside ? `${asked}\n\n${beside}` : asked }], (d) => show(plain(d)), last ? { 'x-orrery-provider': last.address } : {}).catch(orAnother);
     const answer = kept ? kept.whole(text) : text;
+    heard = receipt && { name: plain(receipt.node ?? '') || `${receipt.provider.slice(0, 6)}\u2026`, address: receipt.provider, model: /:private$/.test(model) ? model : receipt.model, outside: false };
+    over = false;
     if (!answer.trim()) throw new Error('the answer was empty. Ask again, or name another model with --model');
     shown();
     put('\n');
@@ -1721,9 +1746,16 @@ async function askNetwork() {
   };
   const once = async (q: string, again = false) => {
     page = !json && process.stdout.isTTY ? forTerminal(process.stdout.columns || 80, (s) => process.stdout.write(s), inkOf(process.env) !== PLAIN) : null;
-    const r = await (site ? bySite(q, again) : byRouter(q)).finally(() => page?.end());
+    const first = heard, r = await (site ? bySite(q, again) : byRouter(q)).finally(() => page?.end());
+    if (again && first) also = [...also, { ...first, text: turns[0].a }];
     // Another computer's answer takes the place of the last one: from here the conversation is with that computer.
     turns.splice(again ? 0 : turns.length, turns.length, { q, a: r.answer.trim() });
+    if (book && !heard) said('talk', 'not kept: the router does not say which computer answered');
+    else if (book && heard) {
+      const had = paper ?? (under ? { name: 'Pasted text', text: twice?.text ?? piped, ...(twice ? { twice: true as const } : {}) } : null), file = had && { ...had, ...(kept ? { hidden: kept.all() } : {}) };
+      keepTalk(book.path, { on: dayOf(new Date()), heard, turns: turns.map((t, i) => (i || !file ? t : { ...t, file })), also, ...(kept ? { names: true as const } : {}) });
+      said('talk', `kept in ${book.name} on this computer`);
+    }
     return r;
   };
   if (!talk) {
@@ -1742,7 +1774,8 @@ async function askNetwork() {
     if (json) console.log(JSON.stringify({ ...r, ...(shelf ? { answer: sourcedText(r.answer, shelf.went()), read: papers!.docs.length, sent: shelf.last().went.map((w) => ({ file: w.name, parts: w.parts.length, whole: w.whole })) } : {}), ...(looked ? { amounts: looked.amounts.map(({ written, is }) => ({ amount: written, inFile: is === null, ...(is === null ? {} : { is: typeof is === 'string' ? is : is.sum }) })) } : {}), ...(quoted ? { quotes: quoted.quotes.map(({ said: quote, is }) => ({ quote, inFile: is === 'there', ...(typeof is === 'object' ? { file: is.file } : {}) })), ...(quoted.clauses.length ? { noSuchClause: quoted.clauses } : {}) } : {}), ...(dated ? { dates: dated.days.map(({ written, is, weekday }) => ({ date: written, inFile: is === null, ...(is === null ? {} : { is: typeof is === 'string' ? is : 'way' in is ? is.way : is.off }), ...(weekday ? { weekday: weekday.is, weekdayInAnswer: weekday.said } : {}) })) } : {}), ...(early.length ? { contract: early.map((c) => ({ kind: c.k, clause: c.at || null, line: c.say })) } : {}), ...(books ? { statement: forJson(books.found) } : {}), ...(lab ? { labs: lab.found.tests.map((t) => ({ test: t.name, value: t.value, unit: t.unit || null, range: t.range || null, against: t.side ?? 'inside' })) } : {}), ...(charged ? { bill: { sum: charged.found.sum / 100, worth: charged.found.worth / 100, ask: charged.found.ask.map((a) => ({ charge: a.name, code: a.code ?? null, about: a.cents / 100, why: a.say })), lines: charged.found.items.length } } : {}), ...(twice ? { changes: twice.found.changes.map((c) => ({ how: c.how, clause: c.at || null, was: without(c.words, '+') || null, now: without(c.words, '-') || null })) } : {}) }, null, 1));
     return;
   }
-  console.log(`Ask anything${papers ? ` about ${papers.docs.length === 1 ? 'the file' : `the ${papers.docs.length.toLocaleString('en-US')} files`} in ${flag('folder')}` : ''}. ${site ? 'Each question is sealed on this computer. ' : ''}An empty line ends it, and nothing is kept${site ? '.\nAfter an answer, /another asks the same question of another computer' : ''}\n`);
+  console.log(`Ask anything${papers ? ` about ${papers.docs.length === 1 ? 'the file' : `the ${papers.docs.length.toLocaleString('en-US')} files`} in ${flag('folder')}` : ''}. ${site ? 'Each question is sealed on this computer. ' : ''}An empty line ends it, and ${book ? `the talk is kept in ${book.name}` : 'nothing is kept'}${site ? '.\nAfter an answer, /another asks the same question of another computer' : ''}\n`);
+  if (turns.length) console.log(`> ${turns.at(-1)!.q}\n\n${turns.at(-1)!.a}\n`);
   const rl = createInterface({ input: process.stdin, output: process.stdout });
   rl.on('SIGINT', () => { rl.close(); process.exit(0); });
   try {
