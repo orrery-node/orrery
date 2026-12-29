@@ -73,7 +73,7 @@ describe('one press on /try', () => {
     assert.match(src('lib/asksealed.ts'), /post\(\{ to: model \}\)/);
     const route = src('app/api/try/route.ts');
     assert.match(route, /if \(body\?\.live === true\) return live\(d, prompt, typeof body\.model === 'string' \? wanted : null\);/);
-    assert.match(route, /pickOutside\(offered\(d\), d\.router\.trips, Date\.now\(\), TEAM_NODES, cooling\(d\)\)/);
+    assert.match(route, /pickOutside\(offered\(d\), d\.router\.trips, Date\.now\(\), TEAM_NODES, notThereYet\(d, null\)\)/);
     assert.ok(route.indexOf('const refused = allow(ip);') < route.indexOf('if (body?.live === true)'), 'the limit per address holds for a press too');
   });
 });

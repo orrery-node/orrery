@@ -14,7 +14,7 @@ import { payOut, type Signed } from './payday';
 import { payListings } from './paylisting';
 import { seenFromOutside } from './outside';
 import { ORRERY_FACTS } from './facts';
-import { Wake, WAKE } from './wake';
+import { Coming, isComing, notThere, Wake, WAKE } from './wake';
 
 export const DEMO_PORT = 17171;
 export const DEMO_MODELS = ['gpt-oss-120b', 'llama-3.3-70b', 'deepseek-v3', 'qwen3-235b'] as const;
@@ -36,6 +36,8 @@ export type Demo = {
   listings: ReturnType<typeof payListings>;
   /** Has the model that answers next ready before the question comes (lib/wake). */
   wake: Wake;
+  /** The nodes with a model that was asked for and is still being started (lib/wake). */
+  coming: Coming;
 };
 
 const OWN = { say: 'In one sentence: why ask a model on someone else\u2019s machine?', words: OWN_OUT };
@@ -58,9 +60,9 @@ export const DEMO_STANDING_MS = 60 * 60_000;
 export const DEMO_SWEEP_MS = 6 * 60 * 60_000;
 
 /** The demo's own question to one node, held to the cost cap of a visitor's question and paid like one. */
-export async function ownQuestion(d: Pick<Demo, 'router'>, n: { address: string; model: string }, port = DEMO_PORT, q: { say: string; words: number; wake?: boolean; long?: boolean } = OWN): Promise<Asked> {
+export async function ownQuestion(d: Pick<Demo, 'router'>, n: { address: string; model: string }, port = DEMO_PORT, q: { say: string; words: number; wake?: boolean; long?: boolean; /** The same question once more: what it saw is written down the first time. */ again?: boolean } = OWN): Promise<Asked> {
   const t0 = Date.now(), rested = d.router.stats.all().get(n.address)?.cooldownUntil ?? 0;
-  const missed = (said: string) => console.log(`[demo] node ${n.address.slice(0, 6)} ${q.wake ? 'is not ready yet' : 'did not answer'} (${said})`);
+  const missed = (said: string) => q.again || console.log(`[demo] node ${n.address.slice(0, 6)} ${q.wake ? 'is not ready yet' : 'did not answer'} (${said})`);
   try {
     const r = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
       method: 'POST',
@@ -95,30 +97,41 @@ export async function ownQuestion(d: Pick<Demo, 'router'>, n: { address: string;
  * Genesis week every node outside the team, so a node nobody has picked yet is asked and paid too. */
 const due = (d: Demo, sinceMs = Date.now() - HEARD_FOR_MS) => newcomersToAsk(d.notNow.offered(d.registry.usable()), d.router.trips, Date.now(), sinceMs, (a) => inGenesisWeek(a, Date.now()));
 
-/** That question, and what its answer says about the model it went to (lib/notnow). */
-async function askOwn(d: Demo, n: Look): Promise<Asked> {
-  const r = await ownQuestion(d, n, DEMO_PORT, n.long ? LONG : OWN);
-  d.notNow.heard(n, r);
-  return r;
+const asking = new Map<string, Promise<Asked>>();
+/** That question, asked until the model is there (lib/wake), and what comes of it says whether the page offers the model
+ * (lib/notnow). `first`: what came of it just now. The same model is not asked for twice at a time. */
+export function askOwn(d: Pick<Demo, 'router' | 'notNow' | 'coming'>, n: Look, first?: Asked, port = DEMO_PORT): Promise<Asked> {
+  const key = `${n.long ? 'long' : 'any'} ${n.address} ${n.model}`, on = asking.get(key), q = n.long ? LONG : OWN;
+  if (on) return on;
+  const ask = d.coming.until(n.address, (go) => (go === 1 && first ? Promise.resolve(first) : ownQuestion(d, n, port, { ...q, again: go > 1 }))).then(({ r, tries, ms, gaveUp }) => {
+    if (gaveUp) console.log(`[demo] ${notThere(n.address.slice(0, 6), n.model, ms, tries)}`);
+    d.notNow.heard(n, r!);
+    return r!;
+  }).finally(() => asking.delete(key));
+  asking.set(key, ask);
+  return ask;
 }
 
 /** Asks a node with the cheapest model it can be asked for and, when its model server turns that one away, with the next
  * one it lists, so a node with one model that does not run is still asked and paid for the others. */
-async function meet(d: Demo, n: { address: string; model: string }): Promise<boolean> {
+async function meet(d: Demo, n: { address: string; model: string }, first: Asked, port: number): Promise<boolean> {
   for (let next: typeof n | undefined = n, tries = 0; next && tries < 3; tries++) {
-    const r = await askOwn(d, next);
+    const r = await askOwn(d, next, tries ? undefined : first, port);
     if (r.ok || !r.byModel) return r.ok;
     [next] = newcomersToAsk(d.notNow.offered(d.registry.usable()).filter((e) => e.address === n.address), [], Date.now(), Date.now(), () => true);
   }
   return false;
 }
 
-/** Asks everyone who is due, one at a time. `met` keeps who has been asked at all since this server started. */
-export async function greet(d: Demo, met: Set<string>): Promise<number> {
-  let answered = 0;
-  const asked = due(d);
+/** Asks everyone who is due, one at a time; a model that is still being started keeps nobody else waiting. `met` keeps who has been asked at all since this server started. */
+export async function greet(d: Demo, met: Set<string>, port = DEMO_PORT): Promise<number> {
+  const asked = due(d), came: (boolean | Promise<boolean>)[] = [];
   for (const n of asked) met.add(n.address);
-  for (const n of asked) if (await meet(d, n)) answered += 1;
+  for (const n of asked) {
+    const r = await ownQuestion(d, n, port), of = meet(d, n, r, port);
+    came.push(isComing(r) ? of : await of);
+  }
+  const answered = (await Promise.all(came)).filter(Boolean).length;
   if (asked.length) console.log(`[demo] round: ${answered} of ${asked.length} nodes answered`);
   return answered;
 }
@@ -242,8 +255,12 @@ async function start(): Promise<Demo | null> {
   });
   await router.start();
   const d = { router, channels, registry, wallet: wallet.publicKey.toBase58() } as unknown as Demo;
+  d.coming = new Coming();
   d.notNow = new NotNow((n) => askOwn(d, n), (l) => console.log(`[demo] ${l}`));
-  d.wake = new Wake({ trips: () => d.router.trips, ask: (n) => ownQuestion(d, n, DEMO_PORT, WAKE), spent: () => d.channels.todaySpent(), cap: DAY_CAP, log: (l) => console.log(`[demo] ${l}`) });
+  d.wake = new Wake({
+    trips: () => d.router.trips, ask: (n, go) => ownQuestion(d, n, DEMO_PORT, { ...WAKE, again: go > 1 }), spent: () => d.channels.todaySpent(), cap: DAY_CAP, log: (l) => console.log(`[demo] ${l}`),
+    coming: d.coming, never: (n, r) => d.notNow.heard(n, r),
+  });
   d.first = firstAsk({
     listings: () => d.registry.entries.values(),
     // The listing itself, or the one its wallet's address leads to: two accounts in one read.
@@ -256,7 +273,13 @@ async function start(): Promise<Demo | null> {
       });
     },
     reread: () => d.registry.refresh(),
-    ask: (n) => askOwn(d, n),
+    // Whoever pressed is told at once what came of it, and a model that is still being started is asked for again meanwhile.
+    ask: async (n) => {
+      const r = await ownQuestion(d, n);
+      if (r.ok || !isComing(r)) return d.notNow.heard(n, r), r;
+      void askOwn(d, n, r);
+      return { ...r, again: true };
+    },
     inPool: (a, now) => POOL_OPEN && inGenesisWeek(a, now),
     team: TEAM_NODES,
   });

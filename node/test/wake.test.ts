@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { newcomersToAsk, turnsOf } from '../../web/src/lib/newcomers.ts';
-import { ASLEEP_MS, asleep, AT_MOST_MS, BETWEEN_MS, READING_MS, SLOW_MS, statusAt, Wake, WAKE } from '../../web/src/lib/wake.ts';
+import { LEFT_AT_MOST_MS, LOOK_AGAIN_MS, NotNow } from '../../web/src/lib/notnow.ts';
+import { ASLEEP_MS, asleep, AT_MOST_MS, BETWEEN_MS, Coming, isComing, READING_MS, SLOW_MS, statusAt, Wake, WAKE } from '../../web/src/lib/wake.ts';
 
 const MIN = 60_000, home = { address: 'home', model: 'llama3.2-3b', name: 'Home' };
 const trip = (atMin: number, ttftMs: number | null, provider = 'home', model = 'llama3.2-3b', inputTokens = 170) => ({ provider, model, at: atMin * MIN, ttftMs, inputTokens });
@@ -93,6 +94,49 @@ test('a model that has a machine started for it is asked again until it is there
   assert.ok(AT_MOST_MS + 26_500 + BETWEEN_MS < ASLEEP_MS, 'it is over before the next visitor may start it again');
 });
 
+const loading = { ok: false, why: 'refused', byModel: true, said: 'your node took the question, but its model server turned it away, as one does while a model is still loading' };
+
+test('while a model is being started its node is not the one a question goes to, and from the first word on it is', async () => {
+  const ways: string[] = [], seen: boolean[] = [];
+  let clock = 0, asks = 0;
+  const coming: Coming = new Coming({ now: () => clock, pause: async (ms) => { clock += ms; seen.push(coming.of('home')); } });
+  const { r, tries, ms, gaveUp } = await coming.until('home', async (go) => { ways.push(`${go} ${coming.of('home')}`); return ++asks < 4 ? loading : { ok: true, ms: 900 }; });
+  assert.deepEqual([r?.ok, tries, ms, gaveUp, coming.of('home'), coming.of('other')], [true, 4, 45_000, false, false, false]);
+  assert.deepEqual(ways, ['1 false', '2 true', '3 true', '4 true'], 'nobody is kept from it before it has said that it is not there');
+  assert.deepEqual(seen, [true, true, true]);
+  // Two of its models at once: it is there again when neither is on its way any more, also when a question breaks.
+  const two = new Coming({ pause: () => new Promise((go) => setImmediate(go)) });
+  let left = 3;
+  const slow = two.until('home', async () => (left-- ? loading : { ok: true })), breaks = two.until('home', async (go) => { if (go === 2) throw new Error('gone'); return loading; });
+  await assert.rejects(breaks, /gone/);
+  assert.equal(two.of('home'), true);
+  assert.equal((await slow).r?.ok, true);
+  assert.equal(two.of('home'), false);
+  assert.deepEqual([null, { ok: true }, { ok: false, why: 'budget' }, { ok: false, why: 'silent' }, { ok: false, said: 'timeout after 20960ms' }, loading].map(isComing), [false, false, false, true, true, true]);
+});
+
+test('a model that takes two minutes to start is not taken off the page for it, and one that never starts is, so the next one is woken', async () => {
+  let clock = 0, starts = 120_000;
+  const asked: string[] = [], coming = new Coming({ now: () => clock, pause: async (ms) => { clock += ms; } });
+  // As lib/demo puts them together: the site's own question goes on until the model is there, and that decides.
+  const own = async (n: { address: string; model: string }) => { const from = clock, { r } = await coming.until(n.address, async () => { asked.push(n.model); return clock - from >= starts ? { ok: true } : loading; }); desk.heard(n, r!); };
+  const desk: NotNow = new NotNow(own, undefined, () => clock);
+  desk.turnedAway('home', 'glm');
+  await new Promise((go) => setImmediate(go));
+  assert.deepEqual([desk.off('home', 'glm'), asked.length], [false, 9]);
+  starts = Infinity;
+  clock += LOOK_AGAIN_MS;
+  const wake = new Wake({ trips: () => [trip(-60, 7_000)], ask: async () => loading, spent: () => 0n, cap: 500_000n, now: () => clock, coming, never: (n, r) => desk.heard(n, r) });
+  assert.equal(await wake.look({ address: 'home', model: 'broken' }, clock), false);
+  assert.deepEqual([desk.off('home', 'broken'), desk.off('home', 'glm')], [true, false], 'the wake says so too');
+  assert.deepEqual(desk.offered([{ address: 'home', manifest: { models: [{ id: 'broken' }, { id: 'glm' }] } }])[0]!.manifest.models.map((m) => m.id), ['glm']);
+  assert.ok(LOOK_AGAIN_MS > AT_MOST_MS && LEFT_AT_MOST_MS > AT_MOST_MS, 'one look is over before the next');
+  // A node whose first word was only late is not said to refuse anything.
+  const late = new Wake({ trips: () => [trip(-60, 7_000)], ask: async () => ({ ok: false, why: 'silent' }), spent: () => 0n, cap: 500_000n, now: () => clock, coming, never: (n, r) => desk.heard(n, r) });
+  await late.look({ address: 'home', model: 'slow' }, clock);
+  assert.equal(desk.off('home', 'slow'), false);
+});
+
 test('one that never comes is started less and less often, and one that comes again is as good as new', async () => {
   let clock = 0, comes = false, asks = 0;
   const wake = new Wake({ trips: () => [trip(-60, 7_000)], ask: async () => { asks++; return comes ? { ok: true, ms: 900 } : { ok: false, said: 'while a model is still loading' }; }, spent: () => 0n, cap: 500_000n, now: () => clock, pause: async (ms) => { clock += ms; } });
@@ -124,7 +168,7 @@ test('the site wakes it when a page opens, with the lines every question begins 
   assert.match(route, /const ready = [^\n]*if \(n && !turns\.ahead\(n\.address\)\) void d\.wake\.look\(n\);/, 'one that is answering somebody is awake');
   assert.match(get, /\.filter\(\(t\) => !t\.woke\)/, 'it is not shown among the answers people asked for');
   const demo = readFileSync(new URL('../../web/src/lib/demo.ts', import.meta.url), 'utf8');
-  assert.match(demo, /ask: \(n\) => ownQuestion\(d, n, DEMO_PORT, WAKE\)/);
+  assert.match(demo, /ask: \(n, go\) => ownQuestion\(d, n, DEMO_PORT, \{ \.\.\.WAKE, again: go > 1 \}\)/);
   // What wakes it begins with the very message a visitor's question begins with, marked the same way.
   assert.match(demo, /\.\.\.\(q\.wake \? \{ apart: 'the site', alike: 1 \} : \{\}\), messages: \[\.\.\.\(q\.wake \? \[\{ role: 'system', content: ORRERY_FACTS \}\] : \[\]\), \{ role: 'user', content: q\.say \}\]/);
   const { requestFitting } = await import('../../web/src/lib/asksealed.ts'), { ORRERY_FACTS } = await import('../../web/src/lib/facts.ts');

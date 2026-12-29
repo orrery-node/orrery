@@ -30,6 +30,45 @@ export const statusAt = (openMs: number): string => (openMs < READING_MS ? '/api
 /** What a node says, or does not say, while its model is still coming. */
 const COMING = /timeout after \d+|while a model is still loading|being read into memory/;
 
+/** What one question came to. `byModel`: the node took it, and its model server turned it away. */
+export type Reply = { ok: boolean; ms?: number; why?: string; said?: string; byModel?: boolean };
+/** Whether that is what a node says, or does not say, while its model is still being started. */
+export const isComing = (r: Reply | null): boolean => !!r && !r.ok && (r.why === 'silent' || COMING.test(r.said ?? ''));
+
+/** Asks for a model until it is there. One refusal says nothing of a model that takes a minute or two to start: a node was
+ * taken off this page for it, and asked only once now and then to see whether it was back, which found it starting again
+ * every time. Meanwhile a question that names no model goes to a computer that is there. */
+export class Coming {
+  private readonly on = new Map<string, number>();
+  constructor(private readonly o: { pause?(ms: number): Promise<void>; now?(): number } = {}) {}
+
+  /** Whether a model of this node was asked for and is not there yet. */
+  of(address: string): boolean { return this.on.has(address); }
+
+  /** What the last try came to: an answer, a refusal that waiting does not change, or, when `gaveUp`, still nothing after all
+   * that time. `enough` ends it early, and then there is nothing to say of the model. */
+  async until<R extends Reply>(address: string, ask: (go: number) => Promise<R | null>, enough: () => boolean = () => false): Promise<{ r: R | null; tries: number; ms: number; gaveUp: boolean }> {
+    const clock = this.o.now ?? Date.now, from = clock(), pause = this.o.pause ?? ((ms: number) => new Promise<void>((go) => setTimeout(go, ms)));
+    let known = false;
+    try {
+      for (let go = 1; ; go++) {
+        const r = await ask(go), ms = clock() - from, coming = isComing(r);
+        if (!coming || ms + BETWEEN_MS >= AT_MOST_MS) return { r, tries: go, ms, gaveUp: coming };
+        if (!known) this.on.set(address, (this.on.get(address) ?? 0) + 1);
+        known = true;
+        await pause(BETWEEN_MS);
+        if (enough()) return { r: null, tries: go, ms: clock() - from, gaveUp: false };
+      }
+    } finally {
+      const left = (this.on.get(address) ?? 0) - 1;
+      if (known) if (left > 0) this.on.set(address, left); else this.on.delete(address);
+    }
+  }
+}
+
+/** What is written down when it did not come. */
+export const notThere = (name: string, model: string, ms: number, tries: number): string => `${name} did not have ${model} ready after ${Math.round(ms / 1000)} s and ${tries} tries`;
+
 type Trip = { provider: string; model: string; at: number; ttftMs?: number | null; inputTokens?: number };
 type To = Pick<Outside, 'address' | 'model'>;
 
@@ -47,8 +86,12 @@ export class Wake {
   private readonly tried = new Map<string, number>();
   /** How many times in a row it did not come. */
   private readonly missed = new Map<string, number>();
+  private readonly coming: Coming;
 
-  constructor(private readonly o: { trips(): readonly Trip[]; ask(n: To): Promise<{ ok: boolean; ms?: number; why?: string; said?: string }>; spent(): bigint; cap: bigint; log?(line: string): void; pause?(ms: number): Promise<void>; now?(): number }) {}
+  /** `never`: told what the last try came to when the model did not come in all that time. */
+  constructor(private readonly o: { trips(): readonly Trip[]; ask(n: To, go: number): Promise<Reply>; spent(): bigint; cap: bigint; log?(line: string): void; coming?: Coming; never?(n: To, r: Reply): void; pause?(ms: number): Promise<void>; now?(): number }) {
+    this.coming = o.coming ?? new Coming(o);
+  }
 
   /** Wakes the model of the node whose turn is next, when it needs that. Once in a while for each, however many visitors
    * come, and not at all once half of the day's money is spent: the rest is for their questions. */
@@ -57,23 +100,17 @@ export class Wake {
     const key = `${n.address} ${n.model}`;
     if (nowMs - (this.tried.get(key) ?? -Infinity) < ASLEEP_MS * 2 ** Math.min(RESTS, Math.max(0, (this.missed.get(key) ?? 0) - 1)) || !asleep(this.o.trips(), n, nowMs) || this.o.spent() * 2n >= this.o.cap) return false;
     this.tried.set(key, nowMs);
-    const clock = this.o.now ?? Date.now, from = clock(), pause = this.o.pause ?? ((ms: number) => new Promise<void>((go) => setTimeout(go, ms)));
-    for (let go = 1; ; go++) {
-      const r = await this.o.ask(n).catch(() => null);
-      if (r?.ok) {
-        this.o.log?.(`${n.name ?? n.address.slice(0, 6)} has ${n.model} ready again, before anybody asked${r.ms ? ` (${r.ms} ms${go > 1 ? `, ${Math.round((clock() - from) / 1000)} s after it was first asked` : ''})` : ''}`);
-        this.missed.delete(key);
-        return true;
-      }
-      if (!r || !(r.why === 'silent' || COMING.test(r.said ?? ''))) return false;
-      if (clock() - from + BETWEEN_MS >= AT_MOST_MS) {
-        this.missed.set(key, (this.missed.get(key) ?? 0) + 1);
-        this.o.log?.(`${n.name ?? n.address.slice(0, 6)} did not have ${n.model} ready after ${Math.round((clock() - from) / 1000)} s and ${go} tries`);
-        return false;
-      }
-      await pause(BETWEEN_MS);
-      // Somebody's question found it ready in the meantime, or the money is for their questions now.
-      if (!asleep(this.o.trips(), n, nowMs + clock() - from) || this.o.spent() * 2n >= this.o.cap) return false;
+    const clock = this.o.now ?? Date.now, from = clock(), name = n.name ?? n.address.slice(0, 6);
+    // It ends early when somebody's question found it ready in the meantime, or the money is for their questions now.
+    const { r, tries, ms, gaveUp } = await this.coming.until(n.address, (go) => this.o.ask(n, go).catch(() => null), () => !asleep(this.o.trips(), n, nowMs + clock() - from) || this.o.spent() * 2n >= this.o.cap);
+    if (r?.ok) {
+      this.o.log?.(`${name} has ${n.model} ready again, before anybody asked${r.ms ? ` (${r.ms} ms${tries > 1 ? `, ${Math.round(ms / 1000)} s after it was first asked` : ''})` : ''}`);
+      this.missed.delete(key);
+    } else if (gaveUp) {
+      this.missed.set(key, (this.missed.get(key) ?? 0) + 1);
+      this.o.log?.(notThere(name, n.model, ms, tries));
+      this.o.never?.(n, r!);
     }
+    return !!r?.ok;
   }
 }

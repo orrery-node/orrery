@@ -109,7 +109,7 @@ async function sealTargets(model: string | null, only: string | null, bytes: num
   const key = [only, model, file ? 'file' : '', ...not].join(' ');
   for (const [k, v] of listed) if (now - v.at > 10_000) listed.delete(k);
   let l = listed.get(key);
-  if (!l) listed.set(key, (l = { at: now, nodes: sealable({ ...d, registry: { usable: () => offered(d, file) } } as unknown as Passer, await toolsFor(), model, { team: TEAM_NODES, models: DEMO_MODELS, nowMs: now, coolingUntil: cooling(d), ...(only ? { only } : {}), not, ...(file ? { bytes: LONGEST.question } : {}) }) }));
+  if (!l) listed.set(key, (l = { at: now, nodes: sealable({ ...d, registry: { usable: () => offered(d, file) } } as unknown as Passer, await toolsFor(), model, { team: TEAM_NODES, models: DEMO_MODELS, nowMs: now, coolingUntil: only ? cooling(d) : notThereYet(d, model), ...(only ? { only } : {}), not, ...(file ? { bytes: LONGEST.question } : {}) }) }));
   return json(200, { nodes: shortestLine(await l.nodes, (a) => turns.ahead(a)), longest: LONGEST });
 }
 
@@ -192,9 +192,12 @@ const ASKED_AT = new URL('/api/try', SITE_URL).href;
 /** The nodes that answer now, with the models they answer with: one whose server turned the site's own question away is
  * left out until it has answered one (lib/notnow). */
 const cooling = (d: Demo) => (a: string) => d.router.stats.all().get(a)?.cooldownUntil ?? 0;
+/** The same for a question that names no model: while a node's model is still being started (lib/wake), it goes to a computer
+ * that has one ready. */
+const notThereYet = (d: Demo, model: string | null) => (a: string) => (model === null && d.coming.of(a) ? Infinity : cooling(d)(a));
 
 /** The computer that a question for this model would go to now, or for any model when none is named. */
-const due = (d: Demo, model: string | null, not: readonly string[] = []) => dueFor({ ...d, registry: { usable: () => offered(d) } } as unknown as Passer, model, { team: TEAM_NODES, models: DEMO_MODELS, nowMs: Date.now(), coolingUntil: cooling(d), not });
+const due = (d: Demo, model: string | null, not: readonly string[] = []) => dueFor({ ...d, registry: { usable: () => offered(d) } } as unknown as Passer, model, { team: TEAM_NODES, models: DEMO_MODELS, nowMs: Date.now(), coolingUntil: notThereYet(d, model), not });
 /** Has it ready (lib/wake), unless it is answering somebody and so awake. */
 const ready = (d: Demo, n: ReturnType<typeof due>) => { if (n && !turns.ahead(n.address)) void d.wake.look(n); };
 
@@ -219,7 +222,7 @@ function live(d: Demo, prompt: string, wanted: string | null): Response {
       if (typeof done === 'string') return;
       const t0 = Date.now();
       try {
-        const outside = wanted === null ? pickOutside(offered(d), d.router.trips, Date.now(), TEAM_NODES, cooling(d)) : null;
+        const outside = wanted === null ? pickOutside(offered(d), d.router.trips, Date.now(), TEAM_NODES, notThereYet(d, null)) : null;
         const model = wanted ?? DEMO_MODELS[0];
         const fresh = wanted === null ? null : pickNewcomer(d.registry.offers(model), d.router.trips, Date.now(), cooling(d));
         const last = { model, first: own || wanted === null ? {} : cappedHeaders(), waitMs: 60_000, words: 600 };
@@ -317,7 +320,7 @@ export async function GET(req: Request) {
   // An answer whose bill is still to be read, or that cost nothing, has no numbers to show yet.
   const trips = d.router.trips.filter((t) => !t.woke), recent = trips.filter((t) => t.outputTokens > 0).slice(-12).reverse().map((t) => ({ at: t.at, model: t.model, provider: t.providerName, inputTokens: t.inputTokens, outputTokens: t.outputTokens, cost: t.cost, ttftMs: t.ttftMs, sealed: t.sealed || !!t.wire }));
   const newModels = theirModels(d);
-  const next = pickOutside(offered(d).filter((e) => e.wire), d.router.trips, Date.now(), TEAM_NODES, cooling(d));
+  const next = pickOutside(offered(d).filter((e) => e.wire), d.router.trips, Date.now(), TEAM_NODES, notThereYet(d, null));
   // Whoever opened the page is about to ask, and a model that was put away takes seconds to come back. A page about one
   // model, or about several at once, says which. One that was only left open wakes nobody's computer.
   const asked = new URL(req.url).searchParams;

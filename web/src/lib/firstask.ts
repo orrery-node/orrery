@@ -20,7 +20,7 @@ export type Listing = {
   unansweredAt?: number;
   upstream?: 'up' | 'down';
 };
-export type Asked = { ok: true; answer: string; ms: number; paid: string | null } | { ok: false; why: 'budget' | 'silent' | 'refused'; said?: string; /** The node took it, and its model server turned it away. */ byModel?: boolean };
+export type Asked = { ok: true; answer: string; ms: number; paid: string | null } | { ok: false; why: 'budget' | 'silent' | 'refused'; said?: string; /** The node took it, and its model server turned it away. */ byModel?: boolean; /** The model may still be starting, and is asked for again without another press. */ again?: boolean };
 export type Said = { ok: boolean; text: string; answer?: string; node?: string; paid?: string };
 export type World = {
   /** The nodes this server knows. */
@@ -125,7 +125,7 @@ export function firstAsk(w: World): (typed: string, nowMs: number) => Promise<Sa
         return no('The demo has spent what it may today. It starts again at 00:00 UTC.', address);
       }
       asked.set(address, { at: nowMs, wait: MISSED_MS });
-      return no(`The demo asked ${q.model} on your node and ${r.why === 'silent' ? 'heard nothing for a minute' : 'got no answer'}. ${r.said ? `What our router saw: ${r.said}. The node\u2019s log has more` : 'Look at the node\u2019s log'}. Nothing was charged, and you can press again in a minute.`, address);
+      return no(`The demo asked ${q.model} on your node and ${r.why === 'silent' ? 'heard nothing for a minute' : 'got no answer'}. ${r.said ? `What our router saw: ${r.said}. The node\u2019s log has more` : 'Look at the node\u2019s log'}. Nothing was charged${r.again ? '. A model that is still starting has two more minutes: the demo goes on asking for it, and pays for the answer when it comes' : ', and you can press again in a minute'}.`, address);
     }
     return {
       ok: true, node: address, ...(r.answer ? { answer: r.answer } : {}), ...(r.paid ? { paid: r.paid } : {}),

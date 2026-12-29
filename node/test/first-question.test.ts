@@ -149,6 +149,13 @@ describe('a just-listed node is asked its first question on the spot', () => {
     assert.match((await press(key('A'), now + 2 * MISSED_MS)).text, /can be asked again in 9 minutes\.$/, 'after an answer it waits the ten minutes');
   });
 
+  it('says that it goes on asking for a model that may still be starting, and nothing of pressing again', async () => {
+    const said = 'your node took the question, but its model server turned it away, as one does while a model is still loading';
+    const { press } = site([listing('A')], [], { ask: async () => ({ ok: false, why: 'refused', said, byModel: true, again: true }) });
+    assert.equal((await press(key('A'), now)).text, `The demo asked small on your node and got no answer. What our router saw: ${said}. The node\u2019s log has more. Nothing was charged. A model that is still starting has two more minutes: the demo goes on asking for it, and pays for the answer when it comes.`);
+    assert.match(src('lib/demo.ts'), /if \(r\.ok \|\| !isComing\(r\)\) return d\.notNow\.heard\(n, r\), r;\n      void askOwn\(d, n, r\);\n      return \{ \.\.\.r, again: true \};/, 'whoever pressed does not wait for it');
+  });
+
   it('keeps the reason a node gave and drops its name, its address and what a router says to itself', () => {
     const saw = (message: string, code = 'all_failed') => whatItSaw({ code, message });
     assert.equal(saw('all providers failed: Porch: Mac: HTTP 500: model runner has stopped'), 'Mac: HTTP 500: model runner has stopped');
@@ -224,6 +231,50 @@ describe('the demo\u2019s own question', () => {
       assert.deepEqual([got.at(-1)!.headers['x-orrery-max-cost'], got.at(-1)!.headers['x-orrery-provider'], got.at(-1)!.body.max_tokens], ['0.01', key('A'), 1_000]);
       answer = [502, { error: { code: 'all_failed', message: 'all providers failed: Node A: provider answered 503 (busy): its model server had no room for one more' } }];
       assert.equal('byModel' in (await q()), false, 'a busy one is no reason to leave a model out');
+    } finally {
+      console.log = log;
+      await new Promise((r) => router.close(r));
+    }
+  });
+
+  it('goes round while one node is still starting its model: the others are asked and paid meanwhile, and that one as soon as it is there', async () => {
+    const { greet, askOwn } = (await import(`../../web/src/lib/${'demo'}.ts`)) as { greet: (d: unknown, met: Set<string>, port: number) => Promise<number>; askOwn: (d: unknown, n: { address: string; model: string }, first: undefined, port: number) => Promise<Asked> };
+    const { Coming } = await import('../../web/src/lib/wake.ts'), { NotNow } = await import('../../web/src/lib/notnow.ts');
+    const order: string[] = [], trips: { provider: string; at: number; cost: string }[] = [], letters = new Map(['A', 'B', 'C'].map((l) => [key(l), l]));
+    const loading = 'all providers failed: X: provider answered 502 (upstream_error)';
+    let starts = 3;
+    const router = createServer((req, res) => {
+      let b = '';
+      req.on('data', (c) => (b += c)).on('end', () => {
+        const at = String(req.headers['x-orrery-provider']), { model } = JSON.parse(b) as { model: string }, l = letters.get(at);
+        order.push(`${l} ${model}`);
+        const no = (l === 'A' && starts-- > 0) || (l === 'C' && model === 'small');
+        if (!no) trips.push({ provider: at, at: Date.now(), cost: '0.00001' });
+        res.writeHead(no ? 502 : 200, { 'content-type': 'application/json' }).end(JSON.stringify(no ? { error: { code: 'all_failed', message: l === 'C' ? loading.replace('502 (upstream_error)', '400 (context_length_exceeded)') : loading } } : { choices: [{ message: { content: 'Yes.' } }] }));
+      });
+    });
+    await new Promise<void>((r) => router.listen(0, '127.0.0.1', r));
+    const port = (router.address() as { port: number }).port, said: string[] = [], log = console.log, price = { input: 1, output: 1 };
+    console.log = (l: string) => said.push(l);
+    try {
+      let clock = 0, go: (() => void)[] = [];
+      const coming = new Coming({ now: () => clock, pause: (ms) => new Promise<void>((r) => { clock += ms; go.push(r); }) });
+      const nodes = [...letters].map(([address, l]) => ({ address, account: { registeredAt: BigInt(Math.floor(Date.now() / 1000) - 3_600) }, manifest: { name: l, models: [{ id: 'small', price }, ...(l === 'C' ? [{ id: 'other', price: { input: 1, output: 2 } }] : [])] } }));
+      const d = { router: { trips, stats: { all: () => new Map() } }, registry: { usable: () => nodes }, coming, notNow: null as unknown };
+      const desk = new NotNow((n) => askOwn(d, n, undefined, port));
+      d.notNow = desk;
+      const met = new Set<string>(), round = greet(d, met, port);
+      while (order.length < 4) await new Promise((r) => setTimeout(r, 5));
+      assert.deepEqual([order, met.size], [['A small', 'B small', 'C small', 'C other'], 3]);
+      assert.deepEqual([coming.of(key('A')), desk.off(key('A'), 'small'), desk.off(key('C'), 'small')], [true, false, true], 'one is on its way, and one has a model that does not run');
+      const twice = askOwn(d, { address: key('A'), model: 'small' }, undefined, port);
+      for (let i = 0; i < 400 && coming.of(key('A')); i++) { for (const r of go.splice(0)) r(); await new Promise((r) => setTimeout(r, 5)); }
+      assert.equal(await round, 3);
+      assert.equal((await twice).ok, true);
+      assert.deepEqual(order.slice(4), ['A small', 'A small', 'A small'], 'asked for by two at once, it is one question');
+      assert.deepEqual([desk.off(key('A'), 'small'), trips.filter((t) => t.provider === key('A')).length], [false, 1], 'and paid for once');
+      assert.equal(said.filter((l) => /did not answer/.test(l)).length, 2, 'what was seen is written down once for each model');
+      assert.match(said.at(-1)!, /round: 3 of 3 nodes answered$/);
     } finally {
       console.log = log;
       await new Promise((r) => router.close(r));

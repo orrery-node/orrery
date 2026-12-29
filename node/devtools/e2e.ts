@@ -9936,6 +9936,27 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       check('a node whose model has to be started first is asked again until it is there, paid for the one time it answers, and in line again from then on',
         wlCame === true && wlWaits === 2 && wlNew.length === 1 && wlNew[0]!.woke === true && wlRest === 0 && /ready again, before anybody asked \(\d+ ms, 30 s after it was first asked\)$/.test(wlSaid[0] ?? ''),
         `turned away ${wlWaits} times, ${wlNew.length} answered, ${wlRest} ms of rest left; ${wlSaid[0] ?? 'nothing said'}`);
+      // A visitor's question is turned away while its model is being started. The site asks one of its own, and goes on asking
+      // until the model is there before it judges: the node stays on the page, and meanwhile the next question goes elsewhere.
+      type CmComing = { of(address: string): boolean };
+      const cmNew = (wk as unknown as { Coming?: new (o: Record<string, unknown>) => CmComing } | null)?.Coming, { NotNow: CmDesk } = await import('../../web/src/lib/notnow.ts');
+      const cmAsk = (fqDemo as unknown as { askOwn?(d: unknown, n: { address: string; model: string }, first: undefined, port: number): Promise<FqAsked> } | null)?.askOwn;
+      const cmOld = new Set(wkTrips()), cmBefore = fqChannel(), cmPort = Number(new URL(ROUTER).port), cmSeen = { waits: 0, away: false, off: true, there: false };
+      let cmCame: FqAsked | false = false;
+      if (cmNew && cmAsk && fqAt) {
+        const coming: CmComing = new cmNew({ pause: async () => { cmSeen.away ||= coming.of(fqAt); if (++cmSeen.waits === 2) porchLoading = false; }, now: () => Date.now() + cmSeen.waits * 15_000 });
+        const desk: InstanceType<typeof CmDesk> = new CmDesk((n) => cmAsk({ router, coming, notNow: desk }, n, undefined, cmPort));
+        porchLoading = true;
+        desk.turnedAway(fqAt, 'porch-8b');
+        cmCame = await Promise.race([sleep(60_000).then(() => false as const), cmAsk({ router, coming, notNow: desk }, { address: fqAt, model: 'porch-8b' }, undefined, cmPort)]);
+        cmSeen.off = desk.off(fqAt, 'porch-8b');
+        cmSeen.there = !coming.of(fqAt);
+      }
+      porchLoading = false;
+      const cmTrips = wkTrips().filter((t) => t.provider === fqAt && !cmOld.has(t)), cmUnits = fqChannel() - cmBefore;
+      check('a node that turns a visitor\u2019s question away while its model is being started stays on the page: the site asks until the model is there, pays for that one answer, and sends nobody there meanwhile',
+        !!cmCame && cmCame.ok && cmSeen.waits === 2 && cmSeen.away && cmSeen.there && !cmSeen.off && cmTrips.length === 1 && !cmTrips[0]!.woke && cmUnits > 0n,
+        cmNew ? `turned away ${cmSeen.waits} times, ${cmTrips.length} answered, ${cmUnits} units signed; ${cmSeen.off ? 'left out' : 'still offered'}` : 'the site has no such thing');
     }
     // The page its operator posts: the site read Solana's list before this node was on it, and reads the node's own
     // account. It is a node there, in the place /run gives it, and the post names what it was just paid.
