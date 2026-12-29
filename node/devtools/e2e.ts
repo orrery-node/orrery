@@ -11682,6 +11682,44 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
     whole.status === 200 && whole.name === 'Porch Node' && whole.text.split(' ').length > 5 && leftCode === 0 && leftSaid.includes('stopping: 1 answer to finish first') && /\nstopped\. ?/.test(leftSaid)
       && owedIn(booksLeft) > owedBefore && unsignedIn(booksLeft) === 0 && leftMs > 1_000 && leftMs < 8_000 && cameBack.status === 200 && cameBack.name === 'Porch Node',
     `the answer came with ${whole.status}, ${whole.text.split(' ').length} words${whole.status === 200 ? '' : ` (${whole.text.slice(0, 120)})`} \u00b7 the node ended with ${leftCode} after ${leftMs} ms, ${unsignedIn(booksLeft)} unsigned \u00b7 the one that came meanwhile: ${cameBack.status} from ${cameBack.name}`);
+  // Its owner gets another computer, where the home folder has another name, and copies ~/.orrery over: once while the old
+  // one still runs, and once after it was stopped.
+  await saysBy(porch, /ready to earn/);
+  const nxHome = join(WORK, 'join-next'), nxFolder = join(nxHome, '.orrery'), nxWrote = (JSON.parse(readFileSync(join(porchHome, '.orrery', 'provider.json'), 'utf8')) as { wallet: string }).wallet;
+  const nxBring = () => {
+    cpSync(join(porchHome, '.orrery'), nxFolder, { recursive: true });
+    const at = join(nxFolder, 'provider.json');
+    writeFileSync(at, JSON.stringify({ ...(JSON.parse(readFileSync(at, 'utf8')) as object), listen: 17366, wallet: '/Users/a-name-not-here/.orrery/wallet.json' }, null, 2));
+  };
+  const nxStart = () => {
+    const p = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'join', '--rpc', RPC, '--port', '17366', '--no-keep-awake'], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...porchEnv, HOME: nxHome, ORRERY_HOME: nxFolder } });
+    const n = { said: '', code: null as number | null, stop: () => new Promise<void>((done) => { if (p.exitCode !== null || p.signalCode !== null) return done(); p.on('exit', (code) => { n.code = code; done(); }); p.kill(); }) };
+    p.stdout!.on('data', (c) => (n.said += c));
+    p.stderr!.on('data', (c) => (n.said += c));
+    p.on('exit', (code) => (n.code = code));
+    procs.push(p);
+    return n;
+  };
+  nxBring();
+  const nxEarly = nxStart();
+  for (let i = 0; i < 150 && nxEarly.code === null && !/ready to earn/.test(nxEarly.said); i++) await sleep(100);
+  const nxNo = nxEarly.said.trim().split('\n').pop() ?? '', nxCode = nxEarly.code;
+  await nxEarly.stop();
+  const nxStill = await porchAsk('Are you still here?');
+  await porch.stop();
+  nxBring();
+  const nxSent = porchWallet ? (await conn.getSignaturesForAddress(porchWallet)).length : 0;
+  const nx = nxStart(), nxReady = await saysBy(nx, /ready to earn/), nxSince = porchWallet ? (await conn.getSignaturesForAddress(porchWallet)).length - nxSent : -1;
+  const nxAsked = await porchAsk('And on the new computer?');
+  await nx.stop();
+  const nxBooks = Object.values(JSON.parse(readFileSync(join(nxFolder, 'provider', 'ledger.json'), 'utf8')) as Record<string, { owed: string; best?: string }>).filter((e) => BigInt(e.best?.split('.')[0] ?? 0) < BigInt(e.owed)).length;
+  check('a node whose folder is copied to another computer says when the old one still runs it and starts nothing; stopped there and copied again, it is the same node: its listing, its wallet and its books, nothing asked for, asked and paid as before',
+    nxWrote === '~/.orrery/wallet.json' && nxCode === 1 && nxNo.includes('this node is running on another computer') && nxNo.includes('join --always-on off') && nxStill.status === 200 && nxStill.name === 'Porch Node'
+      && nxReady && !nx.said.includes('Send ') && nxSince === 0 && nxAsked.status === 200 && nxAsked.name === 'Porch Node' && nxAsked.sealed === 'wire' && Number(nxAsked.cost) > 0 && nxBooks === 0,
+    `its settings name ${nxWrote} \u00b7 while the old one ran: ended with ${nxCode}, "${nxNo.slice(0, 60)}\u2026", and the old one answered ${nxStill.status} \u00b7 then ${nxReady ? 'ready' : `not ready: ${nx.said.split('\n').slice(-3).join(' | ').slice(0, 300)}`}, ${nxSince} transactions, ${nxAsked.status} from ${nxAsked.name}, $${nxAsked.cost}, ${nxBooks} answers unsigned`);
+  // And back again, the same way.
+  cpSync(join(nxFolder, 'provider'), join(porchHome, '.orrery', 'provider'), { recursive: true });
+  porch = joinRun([]);
   // The node that carries it is told to stop while one of its answers is on the way through.
   await saysBy(porch, /ready to earn/);
   const carriedBefore = owedIn(porchBooks()), through = slowly('Once more. [slow:2000]');

@@ -443,6 +443,10 @@ Routers help each other without a company in the middle, and every claim they pa
 
 Yes. While the computer sleeps, questions go to other nodes, and your listing and what you earned stay as they are. Once it wakes, the node connects again by itself, is asked as soon as it passes the next check, and says how long it was away. A Mac stays awake for as long as its node runs, and only closing the lid puts it to sleep. On Windows and Linux, turn off sleep in the power settings.
 
+### How do I move my node to a new computer?
+
+Stop it on the old one, with Ctrl-C or `npx orrery-node join --always-on off`. Copy the folder `~/.orrery` into the home folder of the new one, and type `npx orrery-node join` there. It is the same node: the same listing on Solana, the same wallet, the same prices, and no listing to pay for a second time. The new computer needs a model server that has the models your node lists; take one it does not have out of `"models"` in `~/.orrery/provider.json`. From 1.23.0, a node whose old computer still runs it says so and does not start, because two at once would share its questions out between them. Up to 1.22.0, when your home folder has another name there, put the new place of `wallet.json` in `"wallet"` in `provider.json`.
+
 ### Can a node run on a server, or in Docker?
 
 Yes. `orrery join --always-on` keeps it on after you close the window and after a restart, and `orrery provider compose` writes a docker-compose file that runs it in a container.

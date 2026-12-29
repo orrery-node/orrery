@@ -34,6 +34,7 @@ import { holderFirstLine, holderHoursNodeText, holderSlotsNote, holdersFirstNode
 import { estimateInputTokens, perMillion, usd } from './pricing.ts';
 import { frameMsFrom } from './provider/pace.ts';
 import { readProviderConfig } from './provider/config-file.ts';
+import { elsewhereLine, elsewhereLog, runsElsewhere } from './provider/elsewhere.ts';
 import { announceLine, LAN_PORT, lanAnsweredLine, lanFlag, lanLastAskedLine, lanLeaningLine, listensOnlyStatusLine } from './lan.ts';
 import { knowsSentence } from './known.ts';
 import { PACKAGE_VERSION } from './version.ts';
@@ -1064,6 +1065,13 @@ async function provider(sub: string) {
       const to = joinListing(on ? { nodeKey: on.nodeKey.toBase58() } : null, listingState(on, { manifestHash: node.manifestHash, publicUrl: cfg.publicUrl }), { nodeKey: node.node.publicKey.toBase58(), wallet: node.authority.toBase58() });
       if ('problem' in to) throw new Error(to.problem);
       act = to.act;
+      // The folder it was copied from may still be running: asked at the listed address, when nothing here answers for it.
+      const health = (url: string) => fetchNode(url, { timeoutMs: 5_000, headers: { 'x-orrery-own-check': '1' } }).then((r) => (r.ok ? r.json() as Promise<{ provider?: unknown }> : null));
+      if (on?.active && !(await answersHere(cfg.listen)) && (await runsElsewhere({ endpoint: on.endpoint, listing: node.pda.toBase58(), health, everyMs: privateAddress(node.conn.rpcEndpoint) ? 200 : undefined }))) {
+        if (!process.env[BY_COMPUTER]) throw new Error(elsewhereLine(typed()));
+        console.log(elsewhereLog(typed()));
+        await new Promise(() => setInterval(() => undefined, 3_600_000));
+      }
     } else {
       // New prices the listing does not name yet: this node sells by the listed ones until its wallet signs them.
       const on = await node.conn.getAccountInfo(node.pda).then((a) => (a ? decodeProvider(a.data) : null)).catch(() => null);
@@ -1958,7 +1966,8 @@ async function joinNetwork() {
     if (has('name')) argv.splice(argv.indexOf('--name'), 2);
     if (!has('offline')) argv.push('--offline');
     setFlag('name', joinName(name, wallet));
-    setFlag('wallet', walletPath);
+    // Written with ~, so the folder can move to a computer where the home folder has another name.
+    setFlag('wallet', tilde(walletPath));
     if (way.publicUrl) setFlag('public-url', way.publicUrl);
     if (way.through) setFlag('through', way.through);
     mkdirSync(dirname(at), { recursive: true });

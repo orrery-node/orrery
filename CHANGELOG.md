@@ -4,6 +4,10 @@ Every orrery-node release in plain words, newest first. Times are when the relea
 
 Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells you when a newer release is out.
 
+## Unreleased (in main)
+
+- **Node** · A new computer for your node? Copy the folder `~/.orrery` over and type `npx orrery-node join`: the same node, with the same listing, wallet and prices, and no listing to pay for a second time. Your settings no longer care what your home folder is called there. If the old computer still runs the node, the new one says so and waits for you to stop it, because two at once would share its questions out between them. orrerynode.com/run and the README say it step by step.
+
 ## 1.22.0 · 2026-12-29 16:17 UTC
 
 **Ask one question about a whole folder: `orrery ask --folder ~/Documents/contracts` reads every file in it, searches them on your computer in under a second, and seals only the parts close to the question. An agent does the same with `orrery mcp --files`, and gets the answer without ever opening a paper. `orrery dates ~/Documents` needs no question: it counts the last day to say no to every contract that renews on its own. And `orrery batch requests.jsonl` takes the file OpenAI’s Batch API takes, asks thousands of requests through your own router, each sealed to the node that answers it, and goes on where it stopped. Stuck on any of it? `orrery docs "how do I set a daily cap"` finds the command, on your computer.**

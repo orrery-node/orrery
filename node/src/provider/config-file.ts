@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { walletHere } from './elsewhere.ts';
 import type { ProviderConfig } from './node.ts';
 
 /** provider.json, read for any provider command. A missing file or broken JSON is said with what to do, instead of
@@ -21,6 +22,7 @@ export function readProviderConfig(path: string, given: string, cli: string): Pr
       cfg.models ??= [];
       cfg.upstream ??= { baseUrl: '' };
     }
+    if (cfg?.wallet) cfg.wallet = walletHere(cfg.wallet, path);
     return cfg;
   } catch (e) {
     throw new Error(`${given} is not valid JSON: ${(e as Error).message.replace(/^Unexpected/, 'unexpected')}. Fix it there, or write a fresh one with: ${cli} provider init --force`);

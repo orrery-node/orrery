@@ -6,7 +6,9 @@
 export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
-export const UNRELEASED: Change[] = [];
+export const UNRELEASED: Change[] = [
+  { who: 'provider', text: 'A new computer for your node? Copy the folder `~/.orrery` over and type `npx orrery-node join`: the same node, with the same listing, wallet and prices, and no listing to pay for a second time. Your settings no longer care what your home folder is called there. If the old computer still runs the node, the new one says so and waits for you to stop it, because two at once would share its questions out between them. orrerynode.com/run and the README say it step by step.' },
+];
 
 export const RELEASES: Release[] = [
   {
