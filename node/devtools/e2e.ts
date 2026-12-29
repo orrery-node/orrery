@@ -14778,7 +14778,8 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
       && anLists.length === 4 && anLists[3].node === anBoxes[1] && anSent === anHeld.length && hpSum() > anFrom && !/lighthouse|winter/i.test(anHeld.join('\n')),
     `steps ${anSaid.map((x) => (x ? 'ok' : 'no')).join(' ')} \u00b7 ${anBoxes.map((x) => registry.entries.get(x)?.manifest?.name ?? '?').join(', ')} \u00b7 ${hpSum() - anFrom} units signed \u00b7 ${anSaid.every(Boolean) ? `${anLists.length} lists, ${anBoxes.length} boxes` : anSeen().replace(/\s+/g, ' ').slice(-600)}`);
   // A talk kept in a file: a command that ended long ago, and the next one goes on with it at the same computer.
-  const tfFile = join(WORK, 'ask-home', 'keeper.txt'), tfFrom = anHeld.length, tfPaid = hpSum();
+  const tfFile = join(WORK, 'talks', 'keeper.txt'), tfFrom = anHeld.length, tfPaid = hpSum();
+  mkdirSync(join(WORK, 'talks'), { recursive: true });
   const tfAsk = (...args: string[]) => new Promise<{ out: string; err: string; code: number | null }>((done) => {
     const q = spawn(anArgs[0], [...anArgs.slice(1), '--talk', tfFile, ...args], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ORRERY_HOME: join(WORK, 'ask-home'), NO_COLOR: '1' } });
     let out = '', err = '';
