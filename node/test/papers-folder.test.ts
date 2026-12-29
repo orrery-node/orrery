@@ -188,7 +188,8 @@ describe('a name in one paper', () => {
     about({ docs, without: [], same: 0, other: 0 }, first);
     assert.equal(first.out('What may Odalys Brennecke use?'), 'What may Person A use?');
     const page = readFileSync(new URL('../../web/src/components/FolderBox.tsx', import.meta.url), 'utf8');
-    assert.match(page, /alsoFound\(words, kept\.current\.seen, kept\.current\.hidden, papers\.docs\.map\(\(d\) => d\.text\)\)/, 'the page knows it too');
+    assert.match(page, /alsoFound\(words, kept\.current\.seen, kept\.current\.hidden, who\)/, 'the page knows it too');
+    assert.match(page, /if \(whose\.current\?\.docs !== papers\.docs\) whose\.current = \{ docs: papers\.docs, who: whoIn\(papers\.docs\.map\(\(d\) => d\.text\)\) \};/, 'and other papers are looked in again');
   });
 });
 

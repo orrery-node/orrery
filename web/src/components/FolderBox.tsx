@@ -5,6 +5,7 @@ import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { askSealed, type Turn } from '@/lib/asksealed';
 import type { Attached } from '@/lib/attach';
 import { lengthOf } from '@/lib/closest';
+import type { Who } from '@/lib/findprivate';
 import { Folder, sourced, type Found, type Went } from '@/lib/folder';
 import type { Paid } from '@/lib/live';
 import { dropped, NONE, papersFrom, picked, type Named, type Papers } from '@/lib/papersin';
@@ -42,7 +43,7 @@ export default function FolderBox() {
   const folder = useMemo(() => new Folder(papers.docs), [papers.docs]), sizes = useMemo(() => folder.sizes(), [folder]), due = useMemo(() => folder.due(), [folder]);
   const whole = useRef<HTMLInputElement>(null), some = useRef<HTMLInputElement>(null), end = useRef<HTMLDivElement>(null);
   /** One conversation: the numbers its files go under, and the names that stay here with what stands for them. */
-  const numbers = useRef(new Map<number, number>()), kept = useRef<{ hidden: Hidden[]; seen: string }>({ hidden: [], seen: '' }), known = useRef(new Map<number, Went>());
+  const numbers = useRef(new Map<number, number>()), kept = useRef<{ hidden: Hidden[]; seen: string }>({ hidden: [], seen: '' }), known = useRef(new Map<number, Went>()), whose = useRef<{ docs: Papers['docs']; who: Who } | null>(null);
 
   const add = async (coming: Promise<Named[]> | Named[]) => {
     setError(null);
@@ -96,9 +97,11 @@ export default function FolderBox() {
     setTalk((t) => [...t, one]);
     setOpen(null);
     try {
-      const { alsoFound } = await finder();
+      const { alsoFound, whoIn } = await finder();
+      if (whose.current?.docs !== papers.docs) whose.current = { docs: papers.docs, who: whoIn(papers.docs.map((d) => d.text)) };
+      const { who } = whose.current;
       // What is in the files is known before the question is read: a firm they name in full may be one word in it.
-      for (const words of [found.text, q]) { kept.current.seen += `\n${words}`; kept.current.hidden = alsoFound(words, kept.current.seen, kept.current.hidden, papers.docs.map((d) => d.text)); }
+      for (const words of [found.text, q]) { kept.current.seen += `\n${words}`; kept.current.hidden = alsoFound(words, kept.current.seen, kept.current.hidden, who); }
       const file: Attached = { name: 'folder', text: found.text, hidden: kept.current.hidden, folder: true };
       const turns: Turn[] = talk.map((t) => ({ q: t.q, a: t.text }));
       let text = '', paid = null as Paid | null;

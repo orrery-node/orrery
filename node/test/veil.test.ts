@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { attach, FILE_BYTES, isLong, leaving, wentWith } from '../../web/src/lib/attach.ts';
 import { requestFitting } from '../../web/src/lib/asksealed.ts';
-import { alsoFound, alsoIn, findPrivate, keepBack, knownFrom } from '../../web/src/lib/findprivate.ts';
+import { alsoFound, alsoIn, findPrivate, keepBack, knownFrom, whoIn } from '../../web/src/lib/findprivate.ts';
 import { FIRST, LAST } from '../../web/src/lib/names.ts';
 import { LONG_BYTES } from '../../web/src/lib/sealbox.ts';
 import { inOtherLetters, listOf, pieces, standIns, staying, unveil, unveiling, veil, type Hidden } from '../../web/src/lib/veil.ts';
@@ -98,6 +98,20 @@ describe('what is found in a text', () => {
     const many = Array.from({ length: 2_000 }, (_, i) => `${`Clause ${i} of the Copper Heron rules says what stands in it. `.repeat(60)}`), t0 = worked();
     assert.equal(knownFrom(gym, [...many, lease]).length, 1);
     assert.ok(worked() - t0 < 2_000, `${Math.round(worked() - t0)} ms`);
+  });
+
+  it('and is looked up once for a whole folder, however many of its papers mention them', () => {
+    const lease = 'LEASE\nTenant: Odalys Brennecke\nRent is $1,850.', gym = 'Marrow Street Gym\nOdalys Brennecke, number 3391', note = 'Odalys Brennecke\u2019s Bicycle Room is open.';
+    const who = whoIn([lease, gym, note]);
+    assert.equal(who('Odalys Brennecke'), who('ODALYS BRENNECKE'), 'the same finding, not a second one');
+    assert.equal(who('Bicycle Room'), undefined);
+    for (const text of [gym, note]) assert.deepEqual(alsoFound(text, text, [], who), alsoFound(text, text, [], [lease, gym, note]));
+    assert.doesNotMatch(veil(note, alsoFound(note, note, [], who)), /Odalys|Brennecke/);
+    assert.deepEqual(keepBack({ name: 'gym.txt', text: gym }, [], who).hidden.map((h) => h.show), ['Odalys Brennecke']);
+    assert.deepEqual(keepBack({ name: 'gym.txt', text: gym }).hidden, [], 'by itself it does not say that this is a person');
+    const terms = 'Any Late Payment Carries Interest At The Rate Set Out In Our General Terms And Conditions Of Sale. '.repeat(20), many = Array.from({ length: 500 }, (_, i) => `Larkspur Tents\nInvoice Number ${4000 + i}\nOdalys Brennecke, member ${i}\n${terms}`), all = whoIn([...many, lease]), t0 = worked();
+    assert.ok(many.every((p) => alsoFound(p, p, [], all).some((h) => h.show === 'Odalys Brennecke')));
+    assert.ok(worked() - t0 < 6_000, `${Math.round(worked() - t0)} ms`);
   });
 
   it('is nothing in the papers and pages that name nobody', () => {

@@ -253,46 +253,83 @@ export function findPrivate(text: string): Found[] {
   return [...got.values()].sort((a, b) => a.at - b.at).map((g) => ({ ...g.found, words: g.found.words.sort((a, b) => b.length - a.length) }));
 }
 
-/** Two or three words with capitals in a row, which is how somebody is written whom no list knows. */
-const PAIR = /\p{Lu}[\p{L}\p{M}'\u2019-]+(?: \p{Lu}[\p{L}\p{M}'\u2019-]+){1,2}/gu;
-/** So many of them are looked for in the other papers, at so many places each, with so many letters around it. */
-const MOST = 80, PLACES = 12, AROUND = 200;
+/** Words with capitals in a row. Two or three of them are how somebody is written whom no list knows. */
+const RUN = /\p{Lu}[\p{L}\p{M}'\u2019-]+(?: \p{Lu}[\p{L}\p{M}'\u2019-]+)+/gu;
+/** So many of them are looked for in the other papers, at so many places each, read closely where the words beside it are
+ * new, with so many letters around it. */
+const MOST = 240, PLACES = 2_000, CLOSELY = 40, AROUND = 200;
+/** Two words with capitals, one after the other, wherever they stand. */
+const NEXT = /(\p{Lu}[\p{L}\p{M}'\u2019-]+)(?= (\p{Lu}[\p{L}\p{M}'\u2019-]+))/gu, OWNED = /['\u2019]s$/i;
+/** Who somebody is, going by the papers of a folder. */
+export type Who = (name: string) => Found | undefined;
 /** Whom only another paper gives away. "Odalys Brennecke, number 3391" says nothing by itself, and the lease in the same
- * folder says "Tenant: Odalys Brennecke". Only names that stand in `text` are looked for, so a big folder takes no longer. */
-export function knownFrom(text: string, papers: readonly string[]): Found[] {
-  const tried = new Set<string>(), out: Found[] = [];
-  for (const [s] of text.matchAll(PAIR)) {
-    const ws = s.split(' ');
-    while (ws.length && NOBODY.has(ws[0]!.toLowerCase())) ws.shift();
-    while (ws.length && NOBODY.has(ws.at(-1)!.toLowerCase())) ws.pop();
-    const who = ws.join(' '), low = who.toLowerCase();
-    if (ws.length < 2 || tried.has(low) || ws.some((w) => NOBODY.has(w.toLowerCase()) || FIRM.has(w.toLowerCase()))) continue;
-    if (tried.size >= MOST) break;
-    tried.add(low);
-    let left = PLACES, is: Found | undefined;
-    for (const p of papers) {
-      const plain = p.toLowerCase();
-      for (let at = plain.indexOf(low); at >= 0 && left > 0 && !is; at = plain.indexOf(low, at + low.length), left--) is = findPrivate(p.slice(Math.max(0, at - AROUND), at + low.length + AROUND)).find((f) => f.kind === 'name' && f.words.some((w) => w.toLowerCase() === low));
-      if (is || left <= 0) break;
+ * folder says "Tenant: Odalys Brennecke". A name is looked for once, in the papers that write it, however many of the
+ * others mention it. */
+export function whoIn(papers: readonly string[]): Who {
+  let at: Map<string, number[]> | undefined;
+  const lows: string[] = [], known = new Map<string, Found | undefined>(), key = (a: string, b: string) => `${a} ${b}`.toLowerCase().replace(OWNED, '');
+  return (name) => {
+    const low = name.toLowerCase();
+    if (known.has(low)) return known.get(low);
+    if (!at) {
+      at = new Map();
+      for (let i = 0; i < papers.length; i++) for (const [, a, b] of papers[i]!.matchAll(NEXT)) {
+        const k = key(a!, b!), on = at.get(k);
+        if (!on) at.set(k, [i]); else if (on.at(-1) !== i) on.push(i);
+      }
     }
-    if (is) out.push({ ...is, words: [...new Set([who, ...is.words])].sort((a, b) => b.length - a.length) });
+    const [a, b] = low.split(' ');
+    const beside = new Set<string>();
+    let left = PLACES, is: Found | undefined;
+    for (const i of at.get(key(a!, b!)) ?? []) {
+      const p = papers[i]!, plain = (lows[i] ??= p.toLowerCase());
+      for (let n = plain.indexOf(low); n >= 0 && left > 0 && !is && beside.size < CLOSELY; n = plain.indexOf(low, n + low.length), left--) {
+        // Five hundred invoices to one member say the same thing about her. The lease says another.
+        const words = plain.slice(Math.max(0, n - 24), n + low.length + 12).replace(/\d/g, '0');
+        if (beside.has(words)) continue;
+        beside.add(words);
+        is = findPrivate(p.slice(Math.max(0, n - AROUND), n + low.length + AROUND)).find((f) => f.kind === 'name' && f.words.some((w) => w.toLowerCase() === low));
+      }
+      if (is || left <= 0 || beside.size >= CLOSELY) break;
+    }
+    known.set(low, is);
+    return is;
+  };
+}
+/** The names in `text` that only those papers explain. */
+export function knownFrom(text: string, papers: readonly string[] | Who): Found[] {
+  const tried = new Set<string>(), out: Found[] = [], who = typeof papers === 'function' ? papers : whoIn(papers);
+  const is = (ws: string[]): boolean => {
+    const name = ws.join(' '), low = name.toLowerCase();
+    if (tried.has(low) || tried.size >= MOST || ws.some((w) => NOBODY.has(w.toLowerCase()) || FIRM.has(w.toLowerCase()))) return false;
+    tried.add(low);
+    const found = who(name);
+    if (found) out.push({ ...found, words: [...new Set([name, ...found.words])].sort((a, b) => b.length - a.length) });
+    return !!found;
+  };
+  for (const [run] of text.matchAll(RUN)) {
+    // "Odalys Brennecke\u2019s Bicycle Room" is somebody, and then a room.
+    for (const part of run.split(/['\u2019]s(?: |$)/)) {
+      const ws = part.split(' ');
+      for (let i = 0; i + 2 <= ws.length; i++) if ((i + 3 <= ws.length && is(ws.slice(i, i + 3))) || is(ws.slice(i, i + 2))) i++;
+    }
   }
   return out;
 }
 
 /** The list with whatever `text` holds that is not on it yet. `all` is everything a stand-in must not be mistaken for, and
  * `papers` the others it came with, which may know somebody it only mentions. */
-export function alsoFound(text: string, all: string, have: Hidden[], papers: readonly string[] = []): Hidden[] {
+export function alsoFound(text: string, all: string, have: Hidden[], papers: readonly string[] | Who = []): Hidden[] {
   const fresh = (found: Found[], on: Hidden[]): Hidden[] => {
     const known = new Set(on.flatMap((h) => h.words.map((w) => w.toLowerCase()))), more = found.filter((f) => !f.words.some((w) => known.has(w.toLowerCase())));
     return more.length ? standIns(more, all, on) : on;
   };
   const here = fresh(findPrivate(text), have);
-  return papers.length ? fresh(knownFrom(pieces(text, here).filter((p) => typeof p === 'string').join('\n'), papers), here) : here;
+  return typeof papers === 'function' || papers.length ? fresh(knownFrom(pieces(text, here).filter((p) => typeof p === 'string').join('\n'), papers), here) : here;
 }
 /** A file with what stays here marked in it. The columns of codes on a medical bill look like telephones and an "ultrasound
  * limited" like a firm, so of a bill the lines that are no charge are gone through: what a charge is called has no name in it. */
-export const keepBack = <T extends { text: string; page?: true }>(file: T, /** Of an earlier version, where something in it was kept back or sent by hand. */ before: Hidden[] = []): T & { hidden: Hidden[]; chat?: true } => ({ ...file, hidden: alsoFound(besides(file.text) ?? file.text, file.text, before.filter((h) => h.words.some((w) => file.text.includes(w)))), ...(!file.page && sendersIn(file.text).length ? { chat: true as const } : {}) });
+export const keepBack = <T extends { text: string; page?: true }>(file: T, /** Of an earlier version, where something in it was kept back or sent by hand. */ before: Hidden[] = [], papers: readonly string[] | Who = []): T & { hidden: Hidden[]; chat?: true } => ({ ...file, hidden: alsoFound(besides(file.text) ?? file.text, file.text, before.filter((h) => h.words.some((w) => file.text.includes(w))), papers), ...(!file.page && sendersIn(file.text).length ? { chat: true as const } : {}) });
 /** The same file once a question about it names somebody it does not. */
 export function alsoIn<T extends { text: string; hidden?: Hidden[] }>(question: string, file: T): T {
   const have = file.hidden ?? [], hidden = alsoFound(question, `${file.text}\n${question}`, have);

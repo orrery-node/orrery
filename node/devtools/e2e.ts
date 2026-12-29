@@ -10258,6 +10258,15 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       writeFileSync(join(evDir, 'invoice-7.txt'), 'Marl and Daughters\nInvoice no. 4106\nDate: December 9, 2026\nAmount due: $18.00\n');
       // The second time with no budget: the day's cap at the router holds.
       const evTwo = await akTerm(evArgs.slice(0, -2)), evNow = existsSync(evOut) ? readFileSync(evOut, 'utf8').trim().split('\n') : [];
+      // Names kept here, in a folder where the lease says who the gym only mentions.
+      const ekDir = join(WORK, 'papers-of-one'), ekFrom = evAsked.length;
+      mkdirSync(ekDir, { recursive: true });
+      writeFileSync(join(ekDir, 'gym.txt'), 'Marrow Street Gym\nOdalys Brennecke, number 3391\nMonthly fee: $39.00\n');
+      writeFileSync(join(ekDir, 'lease.txt'), 'LEASE\nTenant: Odalys Brennecke\nRent: $1,980.00 a month\n');
+      const ekRun = await akTerm(['--each', ekDir, '--keep-names', '--router', ROUTER, '--model', 'porch-8b', 'What does this one cost a month?']), ekHeard = evAsked.slice(ekFrom);
+      check('orrery ask --each --keep-names holds back a name that only another file of the folder introduces: the node reads a stand-in in both',
+        ekRun.code === 0 && ekHeard.length === 2 && ekHeard.every((h) => h.includes('Person A') && !/Odalys|Brennecke/.test(h)) && /kept here/.test(ekRun.err),
+        `${ekRun.code === 0 ? `${ekHeard.length} files` : ekRun.err.trim().split('\n').at(-1)} \u00b7 ${ekHeard.map((h) => /The file:\n([^]*)/.exec(h)?.[1].trim().replace(/\n/g, ' / ')).join(' \u00b7 ')}`);
       porchReads = null;
       const evCost = /paid\s+\$([\d.]+) from your wallet, to Porch Node/.exec(evOne.err)?.[1];
       check('a folder of invoices becomes one table: each file goes to a node on its own and is paid for, a number that is not in its file is named beside it, and one more invoice costs one more question',

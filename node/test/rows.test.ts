@@ -151,6 +151,11 @@ describe('the page about invoices', () => {
     assert.match(box, /See what they read/);
     assert.match(page, /<TableBox \/>/);
   });
+  it('looks in all the files for whom one of them only mentions, also in one that was here before', () => {
+    assert.match(box, /const who = whoIn\(\[\.\.\.rows\.map\(\(r\) => r\.file\), \.\.\.got\]\.map\(\(f\) => f\.text\)\);/);
+    assert.match(box, /keepBack\(f, \[\], who\)/);
+    assert.match(box, /r\.is === 'waits' \? rowFor\(keepBack\(r\.file, r\.file\.hidden, who\)\) : r/);
+  });
   it('shows a table that came back, with the mark this code puts on it', async () => {
     const { EXAMPLE, EXAMPLE_COLUMNS } = await import('../../web/src/data/invoices.ts');
     assert.deepEqual(EXAMPLE.map((r) => r.check), [[], [], [], [], ['date: 12/10/2026 can be read two ways']]);

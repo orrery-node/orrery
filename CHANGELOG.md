@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Everyone** · Asking about every file of a folder, one by one, now keeps back the same names as asking about all of them at once. With `orrery ask --each ~/papers --keep-names` your computer reads the whole folder first: the gym only writes “Odalys Brennecke, number 3391”, the lease says who the tenant is, and the node reads “Person A” in both. orrerynode.com/invoices does the same with the files you drop there, and a name is found anywhere in a row of capitalised words.
 - **Node** · A new computer for your node? Copy the folder `~/.orrery` over and type `npx orrery-node join`: the same node, with the same listing, wallet and prices, and no listing to pay for a second time. Your settings no longer care what your home folder is called there. If the old computer still runs the node, the new one says so and waits for you to stop it, because two at once would share its questions out between them. orrerynode.com/run and the README say it step by step.
 
 ## 1.22.0 · 2026-12-29 16:17 UTC

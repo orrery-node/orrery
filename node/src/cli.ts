@@ -71,6 +71,7 @@ import { homedir, totalmem, userInfo } from 'node:os';
 import { pickModel, plan, planCommand, privateRefusal, readBill, renderBill, routerModels, RUNNABLE, taskName, type Runnable } from './run.ts';
 import { paidRouter } from './router/paidby.ts';
 import { askRouter, Refused, pickSizes, privateNodes, renderReceipts, runAgent, type Listed } from './agent.ts';
+import { whoIn, type Who } from './findprivate.ts';
 import { agentKeeper, keeper, type Keeper } from './kept.ts';
 import { ANSWER_TOKENS, askSite, deskAt, forTerminal, inWords, noOther, plain, SiteSaid, type Turn } from './ask.ts';
 import { listedOn, offersOf } from './site.ts';
@@ -1377,7 +1378,7 @@ async function askEach() {
   const task = jobOf('each', budget), asks = asksFor(question, columns);
   const read = new Map<string, number>(), look: { file: string; wrong: string[]; twoWays: TwoWays[]; check: string }[] = [], wordless: string[] = [], orders = new Set<Order>();
   const longest = Math.max(...files.map((f) => f.length));
-  let units = 0, done = 0, keptHere = 0;
+  let units = 0, done = 0, keptHere = 0, who: Who | undefined;
   said('files', `${files.length}${had ? `, and ${out} has ${had === files.length ? 'all of them' : `${had} of them`} already` : ''}. Each is sealed and asked about on its own`);
   if (!json) process.stderr.write('\n');
   const toOne = async (about: string, asked: string, note?: string): Promise<{ answer: string; by: string; model: string; cost: string | null }> => {
@@ -1389,13 +1390,22 @@ async function askEach() {
     mine!.took();
     return { answer: r.answer, by: r.node.name, model: r.model, cost: r.charged?.usd ?? r.cost };
   };
+  // The words of a file are read once. With --keep-names all of them are read first: the lease says who the gym only names.
+  const words = new Map<string, Promise<string>>(), wordsOf = (file: string): Promise<string> => words.get(file) ?? words.set(file, (async () => (await wordsIn(readFileSync(pathIn(folder, file)))).trim())()).get(file)!;
+  if (has('keep-names') && todo.length) {
+    const all: string[] = [];
+    for (const f of files) all.push(await wordsOf(f).catch(() => ''));
+    who = whoIn(all);
+  }
   const one = async (file: string) => {
     let text: string;
     try {
-      text = (await wordsIn(readFileSync(pathIn(folder, file)))).trim();
+      text = await wordsOf(file);
       if (!text) throw new Error('has no words in it');
     } catch (e) { return void wordless.push(`${file} ${(e as Error).message}`); }
-    const kept = has('keep-names') ? keeper() : null, about = kept ? kept.out(text) : text, asked = kept ? kept.out(asks) : asks;
+    const kept = has('keep-names') ? keeper() : null;
+    if (who) kept?.among(who);
+    const about = kept ? kept.out(text) : text, asked = kept ? kept.out(asks) : asks;
     let cells: string[] | null = null, got: Awaited<ReturnType<typeof toOne>> | null = null;
     // A model now and then answers beside the point. It is asked once more, and paid once more.
     for (let tries = 0; !cells && tries < 2; tries++) {

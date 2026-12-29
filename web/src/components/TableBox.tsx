@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
-import { attach, wentWith } from '@/lib/attach';
+import { attach, wentWith, type Attached } from '@/lib/attach';
 import { checksOf, csvOf, fillRows, MOST_ROWS, named, noteOn, paidFor, rowFor, tabsOf, type Row } from '@/lib/rows';
 import { asksFor, columnsIn } from '@/lib/table';
 import { listOf, staying } from '@/lib/veil';
@@ -60,18 +60,23 @@ export default function TableBox() {
     if (!coming.length) return;
     setBusy(true);
     const wrong: string[] = [], taken = rows.map((r) => r.file.name), more: Row[] = [];
+    let again = (r: Row): Row => r;
     try {
-      const { keepBack } = await finder();
+      const { keepBack, whoIn } = await finder(), got: Attached[] = [];
       for (const f of coming) {
         try {
           const a = await attach(f.name, new Uint8Array(await f.arrayBuffer().catch(() => { throw new Error(`${f.name} could not be opened.`); })));
           const name = named(a.name, taken);
           taken.push(name);
-          more.push(rowFor(keepBack({ ...a, name })));
+          got.push({ ...a, name });
         } catch (e) { wrong.push((e as Error).message); }
       }
+      // One of them may say who somebody is whom another only mentions, also one that was here before.
+      const who = whoIn([...rows.map((r) => r.file), ...got].map((f) => f.text));
+      for (const f of got) more.push(rowFor(keepBack(f, [], who)));
+      again = (r) => (r.is === 'waits' ? rowFor(keepBack(r.file, r.file.hidden, who)) : r);
     } catch (e) { wrong.push((e as Error).message); }
-    setRows((r) => [...r, ...more]);
+    setRows((r) => [...r.map(again), ...more]);
     if (wrong.length) setError(wrong.join(' '));
     setBusy(false);
   };
