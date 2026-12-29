@@ -323,6 +323,8 @@ A fourth tool, `dates`, lists what is coming up in the papers of that folder: th
 
 Add `--keep-names` and the agent does not learn who is in the file either. The names, companies, emails, phone numbers, addresses and account numbers in it stay on your computer: the node reads `Person A`, and the answer the agent gets says `Person A` too. A name the agent wrote itself comes back to it as it wrote it. When you need a text with the real names in it, the agent writes it with the stand-ins and hands it to one more tool, `save`: your computer puts the names back and writes a new file into the folder, which the agent is not shown. It never writes over a file. It can miss a name, and an agent that has another tool for reading files can still open the originals, so keep the folder out of its reach.
 
+Web pages work the same way from 1.23.0. Start the server with `--web`, and the agent can put the address of a page into `page`: your computer opens it, leaves out the menus and what the page hides, and seals its words in with the question. The model gets no address, and the agent gets the answer without taking in the page. A page can hold orders meant for an agent that reads it. This way they reach a model that can answer and do nothing else. The answer can still repeat them, so the agent is told under it that this is the page speaking and not you. Pages on your computer and in its network are refused. `--web docs.example.com` allows that site and no other. An agent with another tool for reading the web can still use that one, so turn it off if you want it to go this way.
+
 With `--near` (or `ORRERY_NEAR=1` in the server's environment) every call the agent makes goes to a node on your own network first, without the agent naming a route; a route on the model name (`:cheap`, `:fast`, `:lan`) still decides.
 
 ## One word picks the route
@@ -530,7 +532,7 @@ If you can set the address of its OpenAI API, yes: `http://127.0.0.1:7171/v1`, w
 | `orrery desk` | private AI for the visitors of your website: their browser seals each question, your wallet pays (`--origin`, `--per-answer`, `--per-day`, `--per-visitor`, `--model`); with `--members ana,bo`, for the people you name and nobody else; with `--holders <token>`, for whoever holds that token, so many questions a day; with `--charge 0.01`, whoever asks pays you with x402 |
 | `orrery desk invite <name…>` | prints the line to send each of those people (`--at` your desk's address); nothing is stored |
 | `orrery mcp` | an MCP server on stdio for agents, in front of your running router (`--router`) |
-| `orrery mcp --paid-by <site>` | the same for an agent on a computer with no wallet and no router: a site pays for `ask`, and `--files <folder>` lets the agent ask about files it never sees |
+| `orrery mcp --paid-by <site>` | the same for an agent on a computer with no wallet and no router: a site pays for `ask`, and `--files <folder>` lets the agent ask about files it never sees, and `--web` about web pages |
 | `orrery router` | run the router on `127.0.0.1:7171` (`--wallet`, `--rpc`, `--route`, `--deposit`, `--daily-cap`, `--alias`, `--port`) |
 | `orrery router --paid-by <site>` | the same address with no wallet: that site carries each request, sealed on this computer, and pays (`--model`, `--port`) |
 | `orrery models` | every model on the network, cheapest price, provider count; with your router running it asks the router (nothing read from the chain) and marks where your $OREY gets its holder price |

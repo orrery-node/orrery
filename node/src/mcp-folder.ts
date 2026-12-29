@@ -9,6 +9,7 @@ import { Folder, FOLDER_NOTE, heldTo, sourcedText, type Found, type Went } from 
 import { notIn, sentOf } from './folders.ts';
 import { unnamed, type AgentKeeper } from './kept.ts';
 import { lookUpQuotes, quotedLine } from './quotes.ts';
+import { asksPage } from './mcp-web.ts';
 import { NotRead, type Papers, type Shelf } from './shelf.ts';
 
 type Json = Record<string, unknown>;
@@ -62,6 +63,7 @@ function numbered(docs: Papers['docs'], went: readonly Went[], others: readonly 
 export async function aboutFolder(a: Json, shelf: Shelf, kept?: AgentKeeper) {
   const named = Array.isArray(a.files) ? a.files.length > 0 : a.files !== undefined && a.files !== null && a.files !== '';
   if (named || a.lines || a.was) throw new NotRead('folder goes without files, lines and was: this computer finds the parts that go by itself');
+  if (asksPage(a)) throw new NotRead('page goes without folder: name the files that go with it in files, or ask about the folder on its own');
   const papers = await shelf.papers(a.folder), others = kept ? [...papers.docs, ...shelf.list().files].map((f) => f.name) : [], all = new Folder(papers.docs), question = String(a.prompt), system = typeof a.system === 'string' ? a.system : '';
   let found: Found, asked = question, text = '', veil = (t: string) => t, back = (t: string) => t;
   return {

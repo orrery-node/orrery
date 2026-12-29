@@ -23,7 +23,7 @@ export type Named = { name: string; bytes: number };
 /** What a lab report is called beside a question. */
 const LAB_NAME = 'Lab results', BILL_NAME = 'Medical bill';
 
-export type Page = { name: string; text: string; /** The file it was held against, and what this computer found, for the agent. */ was?: string; found?: string };
+export type Page = { name: string; text: string; /** It is a page of the web, and not a file. */ web?: true; /** The file it was held against, and what this computer found, for the agent. */ was?: string; found?: string };
 
 const kept = (path: string) => path.split(/[\\/]/).some((part) => part.startsWith('.') && part !== '.');
 

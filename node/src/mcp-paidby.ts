@@ -6,6 +6,7 @@ import { datedLine, lookUpDays } from './days.ts';
 import { lookUpQuotes, quotedLine } from './quotes.ts';
 import type { AgentKeeper } from './kept.ts';
 import { aboutFolder, asksFolder, DATES_TOOL, datesIn } from './mcp-folder.ts';
+import { asksPage, PAGE_INPUT, PAGE_LINE, unaddressed, webFor, type Web } from './mcp-web.ts';
 import { SITE_PARTS } from './folders.ts';
 import { NotRead, pagesSize, pagesWithin, shelfText, withPages, type Page, type Shelf } from './shelf.ts';
 
@@ -52,11 +53,11 @@ export function saveCall(a: Json, shelf: Shelf, kept: AgentKeeper): Said {
   return say(`saved as ${as}${n ? `, with ${n === 1 ? 'one stand-in' : `${n} stand-ins`} turned back into what ${n === 1 ? 'it stands' : 'they stand'} for` : '. No stand-in was in it'}. The user can open it in the folder; tell them its name`);
 }
 
-export function paidByTools(host: string, shelf?: Shelf, keeps = false) {
+export function paidByTools(host: string, shelf?: Shelf, keeps = false, web = false) {
   return [
     {
       name: 'ask',
-      description: `Ask a private model. The question is sealed on this computer to the key of the computer that answers. ${host} carries it there and pays for the answer, and cannot read it; the computer that answers reads the question and is not told who asked. No account and no API key. Use it for what the user wants answered without sending it to a hosted AI service.${shelf ? FILE_LINE : ''}${keeps ? KEEP_LINE : ''}`,
+      description: `Ask a private model. The question is sealed on this computer to the key of the computer that answers. ${host} carries it there and pays for the answer, and cannot read it; the computer that answers reads the question and is not told who asked. No account and no API key. Use it for what the user wants answered without sending it to a hosted AI service.${shelf ? FILE_LINE : ''}${web ? PAGE_LINE : ''}${keeps ? KEEP_LINE : ''}`,
       inputSchema: {
         type: 'object',
         properties: {
@@ -65,6 +66,7 @@ export function paidByTools(host: string, shelf?: Shelf, keeps = false) {
           model: { type: 'string', description: `optional: a model ${host} pays for, as the models tool lists them. It picks one when none is named` },
           max_tokens: { type: 'number', description: `optional: cap on the answer's length. ${host} has a cap of its own` },
           ...(shelf ? FILE_INPUTS : {}),
+          ...(web ? PAGE_INPUT : {}),
         },
         required: ['prompt'],
       },
@@ -76,7 +78,7 @@ export function paidByTools(host: string, shelf?: Shelf, keeps = false) {
 }
 
 /** What the largest sealed box has room for beside a question. */
-const LARGEST = 60_000;
+export const LARGEST = 60_000;
 
 const nodeName = (r: Answer) => {
   const raw = r.headers.get('x-orrery-provider-name'), who = r.headers.get('x-orrery-provider');
@@ -93,7 +95,7 @@ export function carriedLines(r: Answer, model: string | undefined, host: string)
 }
 
 /** One call of a tool, when a site pays. `router` is the address on this computer that seals (`paidRouter`). */
-export async function paidByCall(name: string, a: Json, router: string, fetchFn: Fetch, host: string, shelf?: Shelf, kept?: AgentKeeper): Promise<Said> {
+export async function paidByCall(name: string, a: Json, router: string, fetchFn: Fetch, host: string, shelf?: Shelf, kept?: AgentKeeper, web?: Web): Promise<Said> {
   if (name === 'files' && shelf) return say(shelfText(shelf.list()));
   if (name === 'dates' && shelf) return say(await datesIn(a, shelf));
   if (name === 'save' && shelf && kept) return saveCall(a, shelf, kept);
@@ -105,8 +107,10 @@ export async function paidByCall(name: string, a: Json, router: string, fetchFn:
   if (name !== 'ask') return say(`${name} needs a router of your own: ${host} pays for answers to ask, and for nothing else`, true);
   if (typeof a.prompt !== 'string' || !a.prompt.trim()) return say('ask needs a prompt', true);
   const all = asksFolder(a) ? await aboutFolder(a, shelfFor(shelf), kept) : null;
-  const read = !all && asksFiles(a) ? await shelfFor(shelf).read(a.files, a.lines, a.was) : null, veiled = all ? undefined : kept?.ask([a.prompt, typeof a.system === 'string' ? a.system : ''], read);
-  const whole = veiled ? veiled.pages : read, asked = veiled ? veiled.words[0] : a.prompt, system = veiled ? veiled.words[1] : a.system, prompt = veiled?.note ? `${asked}\n\n${veiled.note}` : asked;
+  const read = all ? null : await beside(a, shelf, web);
+  if (asksPage(a)) a = unaddressed(a);
+  const veiled = all ? undefined : kept?.ask([String(a.prompt), typeof a.system === 'string' ? a.system : ''], read);
+  const whole = veiled ? veiled.pages : read, asked = veiled ? veiled.words[0] : String(a.prompt), system = veiled ? veiled.words[1] : a.system, prompt = veiled?.note ? `${asked}\n\n${veiled.note}` : asked;
   const messages = (pages: Page[] | null) => [...(typeof system === 'string' && system ? [{ role: 'system', content: system }] : []), { role: 'user', content: pages ? withPages(prompt, pages) : prompt }];
   /** The question with what goes beside it, in so many bytes: what goes, how long it is, and what the names over it take. */
   const lay = (room: number): { messages: Json[]; bytes: number; spare: number; parts: string[] } => {
@@ -128,24 +132,34 @@ export async function paidByCall(name: string, a: Json, router: string, fetchFn:
   if (!r.ok) return say(`no answer: ${j.error?.message ?? r.status}`, true);
   const back = veiled?.back ?? ((t: string) => t), one = j.choices?.[0], own = one?.message?.content?.trim() ?? '', answer = all ? all.answer(own) : back(own), out = one?.finish_reason === 'length';
   const cut = out ? `\n— the answer reached its cap${j.usage?.completion_tokens ? ` of ${j.usage.completion_tokens} tokens` : ''} and stops there` : '';
-  return say(`${answer || (out ? '(no answer: the model used its whole cap before it wrote one. A reasoning model thinks first and that counts)' : '(the model returned an empty answer)')}\n\n${carriedLines(r, j.model, host)}${all ? all.under(own) : `${foundIn(read)}${sumsIn(answer, read, a.prompt)}${back(quotesIn(own, whole, String(asked)))}`}${now.parts.map((p) => `\n— ${back(p)}`).join('')}${cut}${kept ? kept.line(!!shelf) : ''}`);
+  return say(`${answer || (out ? '(no answer: the model used its whole cap before it wrote one. A reasoning model thinks first and that counts)' : '(the model returned an empty answer)')}\n\n${carriedLines(r, j.model, host)}${all ? all.under(own) : `${foundIn(read)}${sumsIn(answer, read, String(a.prompt))}${back(quotesIn(own, whole, asked))}`}${now.parts.map((p) => `\n— ${back(p)}`).join('')}${cut}${kept ? kept.line(!!shelf) : ''}`);
 }
 
 export const asksFiles = (a: Json) => a.files !== undefined || a.lines !== undefined || a.was !== undefined;
+/** What goes beside a question: the files the agent named, and a web page. A client may fill in every input it knows, so
+ * next to a page an empty one counts for none. */
+export async function beside(a: Json, shelf?: Shelf, web?: Web): Promise<Page[] | null> {
+  if (!asksPage(a)) return asksFiles(a) ? shelfFor(shelf).read(a.files, a.lines, a.was) : null;
+  const [files, lines, was] = [a.files, a.lines, a.was].map((v) => (v === null || v === '' || (Array.isArray(v) && !v.length) ? undefined : v));
+  const site = webFor(web), own = asksFiles({ files, lines, was }) ? await shelfFor(shelf).read(files, lines, was) : [];
+  return [...own, await site.page(a.page)];
+}
+/** Where the model read what this computer looks up. */
+const placeOf = (pages: Page[]): string => (pages.every((p) => p.web) ? 'on the page' : pages.some((p) => p.web) ? 'in the files or on the page' : pages.length > 1 ? 'in the files' : 'in the file');
 /** What this computer found in the files by itself, as lines under an answer. */
 export const foundIn = (pages: Page[] | null) => (pages ?? []).map((p) => (p.found ? `\n— ${p.found}` : '')).join('');
 
 /** The amounts of money in an answer that are not in the files it is about. The agent has not seen those, so it is told. */
 export function sumsIn(answer: string, pages: Page[] | null, asked: string): string {
   const words = pages?.map((p) => p.text).join('\n') ?? '', looked = pages ? lookUp(answer, words, words, asked) : null;
-  return looked ? `\n\u2014 ${lookedLine(looked, pages!.length > 1 ? 'in the files' : 'in the file', 'this computer')}` : '';
+  return looked ? `\n\u2014 ${lookedLine(looked, placeOf(pages!), 'this computer')}` : '';
 }
 
 /** Whether what an answer quotes is in the files word for word, and where its dates come from. `own`: the answer as the model wrote it, and `pages` as the
  * model read them, so that with stand-ins no real name comes along. */
 export function quotesIn(own: string, pages: Page[] | null, asked: string): string {
   if (!pages) return '';
-  const text = pages.map((p) => p.text).join('\n'), place = pages.length > 1 ? 'in the files' : 'in the file', quoted = lookUpQuotes(own, text), dated = lookUpDays(own, text, text, asked);
+  const text = pages.map((p) => p.text).join('\n'), place = placeOf(pages), quoted = lookUpQuotes(own, text), dated = lookUpDays(own, text, text, asked);
   return `${quoted ? `\n\u2014 ${quotedLine(quoted, place)}` : ''}${dated ? `\n\u2014 ${datedLine(dated, place)}` : ''}`;
 }
 

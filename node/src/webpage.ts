@@ -3,7 +3,7 @@
 // the page sees a visit, and nothing of a question.
 import { letters } from './mail.ts';
 import { fetchPeer } from './proxy.ts';
-import { wordsIn } from './shelf.ts';
+import { NotRead, wordsIn } from './shelf.ts';
 
 /** An address that stands on its own, and not in a sentence. */
 export const isAddress = (a: string): boolean => /^https?:\/\/[^\s/]+\S*$/i.test(a) && URL.canParse(a);
@@ -11,15 +11,20 @@ export const isAddress = (a: string): boolean => /^https?:\/\/[^\s/]+\S*$/i.test
 const MOST = 8_000_000, HOPS = 5, WAIT_MS = 20_000, FEW = 200;
 export interface Webpage { /** Whose page it is, as its address says. */ host: string; title: string; text: string }
 
-/** The words of one page, or an error with a whole sentence of what to do instead. */
-export async function pageAt(address: string, get: typeof fetchPeer = fetchPeer): Promise<Webpage> {
+/** A page's words for a question: its title goes first when they do not begin with it. */
+export const wordsOf = (p: Webpage): string => (p.title && !p.text.slice(0, 400).includes(p.title) ? `${p.title}\n\n${p.text}` : p.text);
+
+/** The words of one page, or an error with a whole sentence of what to do instead: `instead` when it cannot be read, `part`
+ * when it is too long. */
+export async function pageAt(address: string, { get = fetchPeer, instead: how = 'Open it in your browser, copy its words and pipe them in instead', part = 'Save the part you mean as text and pipe it in' }: { get?: typeof fetchPeer; instead?: string; part?: string } = {}): Promise<Webpage> {
   let at = new URL(address), r: Response;
-  const cookies = new Map<string, string>(), signal = AbortSignal.timeout(WAIT_MS), how = 'Open it in your browser, copy its words and pipe them in instead';
+  const cookies = new Map<string, string>(), signal = AbortSignal.timeout(WAIT_MS);
   for (let hop = 0; ; hop++) {
     const host = at.host;
     try {
       r = await get(at.href, { redirect: 'manual', signal, timeoutMs: WAIT_MS, headers: { accept: 'text/html,application/xhtml+xml,application/pdf,text/plain;q=0.9,*/*;q=0.5', 'accept-language': 'en,*;q=0.5', 'user-agent': 'Mozilla/5.0 (compatible; orrery-node; one page, for the person who asked)', ...(cookies.size ? { cookie: [...cookies].map(([k, v]) => `${k}=${v}`).join('; ') } : {}) } });
     } catch (e) {
+      if (e instanceof NotRead) throw e;
       const why = signal.aborted ? `did not answer within ${WAIT_MS / 1_000} seconds` : `could not be reached (${((e as Error).cause as Error | undefined)?.message ?? (e as Error).message})`;
       throw new Error(`${host} ${why}`);
     }
@@ -37,7 +42,7 @@ export async function pageAt(address: string, get: typeof fetchPeer = fetchPeer)
   const host = at.host.replace(/^www\./, '');
   if (r.status !== 200) throw new Error(`${host} answered ${r.status}${r.status === 401 || r.status === 403 ? ', as it does to somebody who is not signed in or to a program' : r.status === 404 ? ': there is no such page' : ''}. ${r.status === 404 ? 'Check the address' : how}`);
   const bytes = await upTo(r, MOST).catch((e: Error) => { throw new Error(signal.aborted ? `${host} did not send all of the page within ${WAIT_MS / 1_000} seconds` : `${host}: ${e.message}`); });
-  if (!bytes) throw new Error(`the page at ${host} is longer than ${MOST / 1_000_000} MB. Save the part you mean as text and pipe it in`);
+  if (!bytes) throw new Error(`the page at ${host} is longer than ${MOST / 1_000_000} MB. ${part}`);
   const type = r.headers.get('content-type') ?? '', name = decodeURIComponent(at.pathname.split('/').at(-1) || '').slice(0, 120);
   if (/^(?:image|audio|video|font)\//i.test(type)) throw new Error(`${host} has ${type.startsWith('image') ? 'a picture' : `a file of the kind ${type.split(';')[0]}`} there, with no words to read`);
   const head = bytes.subarray(0, 2_048).toString('latin1'), html = /html/i.test(type) || (!/^(?:application\/pdf|text\/(?:plain|markdown|csv))/i.test(type) && /^\s*(?:<!--[\s\S]*?-->\s*)*<(?:!doctype html|html|head|title|meta|body|main|div|h1|p)\b/i.test(head));

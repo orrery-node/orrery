@@ -32,7 +32,7 @@ export function keeper(/** What stayed here the last time, when a talk goes on, 
 }
 export type Keeper = ReturnType<typeof keeper>;
 
-type Page = { name: string; text: string; was?: string };
+type Page = { name: string; text: string; web?: true; was?: string };
 const alone = (name: string) => new RegExp(`(?<![\\p{L}\\p{N}])${name.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'gu');
 
 /** Names of files in a sentence as something else, the longest name first: one may be the end of another. */
@@ -66,16 +66,16 @@ export function agentKeeper() {
     ask(own: string[], pages: Page[] | null) {
       const files = (pages ?? []).map((p, i) => {
         const [, file, part = ''] = /^(.*?)(, lines \d+ to \d+ of \d+)?$/s.exec(p.name)!;
-        return { file, part, as: `file ${i + 1}${/\.\w{1,5}$/.exec(file)?.[0] ?? ''}`, text: k.out(p.text) };
+        return { file, part, web: p.web, as: p.web ? p.name : `file ${i + 1}${/\.\w{1,5}$/.exec(file)?.[0] ?? ''}`, text: k.out(p.text) };
       });
       // The file a contract was held against has a name too.
-      const called = [...files.map((f) => [f.file, f.as]), ...(pages ?? []).flatMap((p) => (p.was ? [[p.was, 'the version before']] : []))].flatMap(([n, as]): [string, string][] => [[n, as], [n.split('/').at(-1)!, as]]);
+      const called = [...files.filter((f) => !f.web).map((f) => [f.file, f.as]), ...(pages ?? []).flatMap((p) => (p.was ? [[p.was, 'the version before']] : []))].flatMap(([n, as]): [string, string][] => [[n, as], [n.split('/').at(-1)!, as]]);
       return {
         words: words(own.map(unnamed(called))),
-        pages: pages && files.map((f) => ({ name: `${f.as}${f.part}`, text: k.again(f.text) })),
+        pages: pages && files.map((f) => ({ name: `${f.as}${f.part}`, text: k.again(f.text), ...(f.web ? { web: f.web } : {}) })),
         note: k.note(),
         /** The answer as the agent may have it. */
-        back: (text: string): string => files.reduce((s, f) => s.replace(alone(f.as), () => f.file), back(text)),
+        back: (text: string): string => files.reduce((s, f) => (f.web ? s : s.replace(alone(f.as), () => f.file)), back(text)),
       };
     },
     /** One question about a whole folder: the agent's own words, with no name of a file left in them, and the parts that go

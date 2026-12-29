@@ -57,7 +57,8 @@ import { lookUpQuotes, quotedLine, VERSIONS } from './quotes.ts';
 import { batchRows, MOST_AT_ONCE, runBatch } from './batch.ts';
 import { asksFor, cellsIn, columnsIn, eachLine, filesIn, jobOf, lookedUp, orderIn, pathIn, saidOf, Sheet, throughAll, type Order, type TwoWays, type Whose } from './each.ts';
 import { kindOf, papersIn, Shelf, statementsIn, wordsIn, type Papers } from './shelf.ts';
-import { isAddress, pageAt } from './webpage.ts';
+import { isAddress, pageAt, wordsOf } from './webpage.ts';
+import { Web } from './mcp-web.ts';
 import { FOLDER_NOTE, sourcedText } from './folder.ts';
 import { about as aboutFolder, moreIn, notIn, readIn, ROUTER_PARTS, sendsIn, SITE_PARTS } from './folders.ts';
 import { textIn } from './plain.ts';
@@ -296,6 +297,7 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
       --router <url>            the router to use (default http://127.0.0.1:${ROUTER_PORT})
       --agent <name>            name every call with this agent, for the router's --agent-cap limits (env ORRERY_AGENT)
       --files <folder>          the agent may put a file of this folder into a question without reading it: this computer reads it, the model that answers gets it, and the agent sees the answer. Names that start with a dot are left out
+      --web [<host>,...]        the agent may name a web page to ask about: this computer opens it, the model that answers gets its words without its address, and the agent sees the answer. Pages on this computer and in its own network are refused. With hosts, only those are opened, wherever they are
       --keep-names              the names, emails, phone, address and account numbers in those files and in the agent's words stay on this computer. The model reads stand-ins such as Person A, and so does the agent. With --files it also gets a save tool, which writes a new file there with the real ones put back. It can miss a name
       --paid-by <site>          no wallet and no router: that site carries each question, sealed on this computer to the node that answers, and pays for it. --model, --invite, --holder <keypair.json> and --pay <keypair.json> work as they do for ${CLI} router --paid-by
   ${CLI} connect <${CLIENTS.join('|')}>   the settings a client needs to use your router
@@ -410,7 +412,7 @@ function recordFrom(): Recorder | null {
 
 /** `orrery mcp --paid-by <site>`: what `orrery router --paid-by` does, inside the MCP server, on a port only it is told.
  * A site that is away or refuses is said in the answer to a tool, where the person at the agent reads it. */
-async function mcpPaidBy(version: string, own: Pick<McpOptions, 'shelf' | 'kept'>) {
+async function mcpPaidBy(version: string, own: Pick<McpOptions, 'shelf' | 'web' | 'kept'>) {
   for (const o of ['router', 'near', 'private', 'agent']) if (has(o)) throw new Error(`--${o} is for a router of your own, and with --paid-by there is none: ${flag('paid-by')} picks the node and pays`);
   const by = await siteThatPays(), server = by.router((line) => console.error(line));
   await new Promise<void>((up, no) => server.once('error', no).listen(0, '127.0.0.1', up));
@@ -1626,7 +1628,7 @@ async function askNetwork() {
   const inPipe = from?.isFIFO() || from?.isFile() ? await buffer(process.stdin) : Buffer.alloc(0);
   if (address && inPipe.length) throw new Error('a question goes with a page or with what is in the pipe, and here are both');
   if (address && going) throw new Error(`${book!.name} goes on with what is in it. For another page, start another talk`);
-  const web = address ? await pageAt(address) : null, given = web ? Buffer.from(web.title && !web.text.slice(0, 400).includes(web.title) ? `${web.title}\n\n${web.text}` : web.text) : inPipe;
+  const web = address ? await pageAt(address) : null, given = web ? Buffer.from(wordsOf(web)) : inPipe;
   if (web && !question && !has('look')) question = 'What does this page say that matters to whoever reads it, in plain words?';
   if (going && given.length) throw new Error(`${book!.name} goes on with what is in it, so nothing goes in the pipe beside it. For another file, start another talk`);
   if (has('statements') && given.length) throw new Error('--statements reads the files in a folder, so nothing goes in the pipe beside it');
@@ -2807,9 +2809,9 @@ async function main() {
     if (agent && !AgentBook.valid(agent)) throw new Error('--agent takes a name of letters, digits and ._:- up to 64 characters, e.g. --agent researcher');
     if (!has('paid-by') && has('invite')) throw new Error(NO_SITE);
     if (!has('paid-by') && has('pay')) throw new Error('--pay goes with --paid-by and a site that charges for its answers. Your own router pays from its own wallet');
-    const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string }, folder = flag('files');
+    const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string }, folder = flag('files'), hosts = flag('web');
     if (has('files') && (!folder || folder.startsWith('--'))) throw new Error('--files takes the folder an agent may ask about, e.g. --files ~/Documents/contracts');
-    const own = { ...(folder ? { shelf: new Shelf(expand(folder)) } : {}), ...(has('keep-names') ? { kept: agentKeeper() } : {}) };
+    const own = { ...(folder ? { shelf: new Shelf(expand(folder)) } : {}), ...(has('web') ? { web: new Web(hosts?.startsWith('--') ? '' : hosts) } : {}), ...(has('keep-names') ? { kept: agentKeeper() } : {}) };
     if (has('paid-by')) return mcpPaidBy(version, own);
     return serveMcp(flag('router', process.env.ORRERY_ROUTER_URL ?? `http://127.0.0.1:${ROUTER_PORT}`)!, version, undefined, agent, { near: mcpNear(process.argv, process.env), private: mcpPrivate(process.argv, process.env), ...own });
   }

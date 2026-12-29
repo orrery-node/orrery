@@ -262,6 +262,8 @@ A fourth tool, `dates`, lists what is coming up in the papers of that folder: th
 
 Add `--keep-names` and the agent does not learn who is in the file either. The names, companies, emails, phone numbers, addresses and account numbers in it stay on your computer: the node reads `Person A`, and the answer the agent gets says `Person A` too. A name the agent wrote itself comes back to it as it wrote it. When you need a text with the real names in it, the agent writes it with the stand-ins and hands it to one more tool, `save`: your computer puts the names back and writes a new file into the folder, which the agent is not shown. It never writes over a file. It can miss a name, and an agent that has another tool for reading files can still open the originals, so keep the folder out of its reach.
 
+Web pages work the same way from 1.23.0. Start the server with `--web`, and the agent can put the address of a page into `page`: your computer opens it, leaves out the menus and what the page hides, and seals its words in with the question. The model gets no address, and the agent gets the answer without taking in the page. A page can hold orders meant for an agent that reads it. This way they reach a model that can answer and do nothing else. The answer can still repeat them, so the agent is told under it that this is the page speaking and not you. Pages on your computer and in its network are refused. `--web docs.example.com` allows that site and no other. An agent with another tool for reading the web can still use that one, so turn it off if you want it to go this way.
+
 **1. Install** (Node.js 22 or newer)
 
 ```bash
@@ -754,7 +756,7 @@ The program has **not been audited yet**. Read [SECURITY.md](SECURITY.md) for wh
 | `orrery desk invite <name…> --at <address>` | prints the line to send each of those people; nothing is stored |
 | `orrery router --wallet <keypair> --rpc <url>` | run the router on `127.0.0.1:7171` |
 | `orrery router --paid-by <site>` | the same address with no wallet: that site carries each request, sealed on this computer, and pays |
-| `orrery mcp --paid-by <site>` | a private model as a tool for your agent, with no wallet and no router; `--files <folder>` lets it ask about files it never sees |
+| `orrery mcp --paid-by <site>` | a private model as a tool for your agent, with no wallet and no router; `--files <folder>` lets it ask about files it never sees, and `--web` about web pages |
 | `orrery models` | every model on the network, cheapest price, provider count |
 | `orrery provider price --config provider.json [--beat 5] [--floor in/out] [--write]` | undercut the cheapest other listing of each model by a margin, never below your floor |
 | `orrery provider check --config provider.json` | is this node ready to earn: model server, public address, the wire key routers read there, listing, fee money, enclave, pledge |
