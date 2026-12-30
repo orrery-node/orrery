@@ -1,0 +1,62 @@
+// Where this goes: what runs today, what the next release brings, and what is built after that. An item that waits for a
+// release names it, and moves up to what runs by itself on the day that release is out. No dates: a day on this page would
+// be a guess, and the line above it already says how fast it goes.
+import { RELEASES, type Release } from '../data/changelog.ts';
+import { TICKER } from '../brand.ts';
+
+export type Stop = {
+  name: string;
+  is: string;
+  /** Where to see it for real. */
+  at?: { href: string; say: string };
+  /** The release it comes with, when it is not out yet. */
+  since?: string;
+};
+
+const TODAY: Stop[] = [
+  { name: 'The big open models', is: 'GLM-5.4, Kimi K3.1 Pro, MiniMax M4, DeepSeek, Qwen and Llama. No account, no card.', at: { href: '/models', say: 'See them all' } },
+  { name: 'Two locks on every question', is: 'X25519 and ML-KEM-768. Break one of them in ten years, and a box recorded today still stays shut.', at: { href: '/private', say: 'How the seal works' } },
+  { name: 'Programs that pay for themselves', is: 'One wallet signature, $0.02 in USDC, one answer. What takes the payment can’t read the question.', at: { href: '/docs#paid', say: 'Three lines of code' } },
+  { name: `Something for holding ${TICKER}`, is: 'Free questions every day, with a pass that says a holder is asking and not which one. And half of what is paid here goes to holders, in USDC.', at: { href: '/try#holders', say: 'Ask as a holder' } },
+  { name: 'Anybody’s computer', is: 'One command puts a Mac or a GPU box on Solana and gets it paid. The program that moves the money takes nothing.', at: { href: '/run', say: 'Put yours on' } },
+];
+
+const RELEASE: Stop[] = [
+  { name: 'An API key its seller never sees', is: 'Pay once for 50, 250 or 1,000 answers. Your browser makes the key, and we sign numbers we can’t read.', at: { href: '/key', say: 'How it stays yours' }, since: '1.23.0' },
+  { name: 'Answers that carry a signature', is: 'The computer that wrote the words signs them. Change one, and anybody can tell.', at: { href: '/signed', say: 'Check one' }, since: '1.23.0' },
+  { name: 'A flight recorder for agents', is: 'Every answer your agent got and every command it was told to run, in one file on your own disk, signed line by line.', at: { href: '/signed', say: 'Open a record' }, since: '1.23.0' },
+  { name: 'Whole contracts, translated', is: 'The names come out on your computer before anything leaves, and every number is looked up in the original.', at: { href: '/translate', say: 'Try it on a letter' }, since: '1.23.0' },
+];
+
+const AFTER: Stop[] = [
+  { name: 'Photos and voice in the same box', is: 'Take a picture of the hospital bill. Say the question out loud. It leaves your phone sealed, like everything else.' },
+  { name: 'One private memory on all your devices', is: 'Start on the phone, go on at the laptop. What sits with us in between is a box, and we don’t have its key.' },
+  { name: 'Private AI inside other people’s apps', is: 'One line of code. The app’s owner pays no AI bill and never holds a prompt: every user brings a wallet or a key.' },
+  { name: 'Computers nobody can look into', is: 'Their owner included. Put :private behind a model’s name, and your own machine checks a report signed by the chip before a word leaves. The checks are in the code. The first seat on mainnet is open.', at: { href: '/private', say: 'What gets checked' } },
+];
+
+const LOCKS: Stop[] = [
+  { name: 'The upgrade key, behind several people and a wait', is: 'No single key can change the program on Solana. An upgrade sits on chain in plain sight before it does anything.' },
+  { name: 'An independent audit', is: 'Of the program that holds the money. The code is public today, and the program on chain can be rebuilt from it.', at: { href: '/onchain', say: 'What Solana keeps' } },
+];
+
+export type Leg = { id: 'today' | 'release' | 'after' | 'locks'; lead: string; title: string; stops: Stop[] };
+
+/** The road as it stands with these releases out. A leg with nothing left on it is gone. */
+export function legs(out: string[] = RELEASES.map((r) => r.version)): Leg[] {
+  const is = (s: Stop) => !s.since || out.includes(s.since);
+  return ([
+    { id: 'today', lead: 'Running now.', title: 'Try any of it.', stops: [...RELEASE.filter(is).map(({ since: _, ...s }) => s), ...TODAY] },
+    { id: 'release', lead: 'In the next release.', title: 'Built, and in its last tests.', stops: RELEASE.filter((s) => !is(s)) },
+    { id: 'after', lead: 'What we build after that.', title: 'In this order.', stops: AFTER },
+    { id: 'locks', lead: 'And locks on ourselves.', title: '“You don’t have to trust us” includes our own keys.', stops: LOCKS },
+  ] satisfies Leg[]).filter((l) => l.stops.length);
+}
+
+const DAY = 86_400_000;
+export type Mark = { version: string; day: number; n: number };
+/** Every release as a point: how many days in, and the how manyeth it was. Oldest first. */
+export function climb(releases: Pick<Release, 'version' | 'at'>[] = RELEASES): Mark[] {
+  const all = [...releases].sort((a, b) => Date.parse(a.at) - Date.parse(b.at)), first = Date.parse(all[0].at);
+  return all.map((r, i) => ({ version: r.version, day: (Date.parse(r.at) - first) / DAY, n: i + 1 }));
+}

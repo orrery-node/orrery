@@ -1,0 +1,245 @@
+/* /roadmap: one line, and what hangs on it */
+.roadp__main {
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 112px var(--gutter) 120px;
+  box-sizing: content-box;
+}
+.roadp__main h1 {
+  max-width: 15em;
+  font-size: clamp(40px, 5vw, 72px);
+  line-height: 1.04;
+  letter-spacing: -0.036em;
+  text-wrap: balance;
+}
+.roadp__main h1 .lead,
+.roadp__main h2 .lead {
+  display: block;
+}
+.roadp__main .d-lead {
+  max-width: 38em;
+  margin-top: 24px;
+}
+.roadp__main h2 {
+  font-size: clamp(28px, 2.9vw, 40px);
+  line-height: 1.1;
+  letter-spacing: -0.028em;
+  text-wrap: balance;
+}
+
+.road {
+  position: relative;
+  margin-top: 72px;
+}
+.road__svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+  opacity: 0;
+}
+.road.is-on .road__svg {
+  opacity: 1;
+}
+.road__svg path {
+  fill: none;
+  stroke-linejoin: round;
+}
+.road__ghost {
+  stroke: var(--line);
+}
+.road__done {
+  stroke: var(--green);
+  stroke-width: 2;
+}
+.road__ahead {
+  stroke: #d8d8d8;
+  stroke-width: 2;
+}
+.road__dots circle {
+  fill: var(--green);
+  opacity: 0;
+  transition: opacity 0.2s linear;
+}
+.road__dots circle.is-on {
+  opacity: 1;
+}
+.road__head {
+  position: absolute;
+  z-index: 1;
+  top: -7px;
+  left: -7px;
+  width: 14px;
+  height: 14px;
+  border: 3px solid var(--ground);
+  border-radius: 50%;
+  background: var(--green);
+  opacity: 0;
+}
+.road__head.is-ahead {
+  background: var(--fg);
+}
+.road.is-on .road__head {
+  opacity: 1;
+}
+
+/* Every release, a step each */
+.road__count {
+  font-size: 18px;
+  line-height: 24px;
+  color: var(--fg-2);
+}
+.road__count b {
+  display: block;
+  margin-bottom: 8px;
+  font-size: clamp(88px, 11vw, 160px);
+  font-weight: 500;
+  line-height: 0.86;
+  letter-spacing: -0.05em;
+  color: var(--fg);
+  font-variant-numeric: tabular-nums;
+}
+.road__climb {
+  position: relative;
+  height: 340px;
+  margin-top: -132px;
+}
+.road__climb span {
+  position: absolute;
+  top: 100%;
+  margin-top: 8px;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--fg-3);
+  white-space: nowrap;
+}
+.road__climb .road__now {
+  top: 40px;
+  right: 60px;
+  margin: 0;
+  color: var(--fg-2);
+}
+
+/* What hangs on it */
+.road__leg {
+  padding-top: 176px;
+}
+.road__leg h2 {
+  max-width: 17em;
+  margin-left: 40px;
+}
+.road__stop {
+  position: relative;
+  width: 440px;
+  margin: 72px 0 0 40px;
+}
+.road__leg h2 + .road__stop {
+  margin-top: 48px;
+}
+.road__stop:nth-of-type(even) {
+  margin-left: calc(100% - 440px);
+}
+.road__stop i {
+  position: absolute;
+  top: 9px;
+  left: -38px;
+  width: 12px;
+  height: 12px;
+  border: 2px solid #4a4a4a;
+  border-radius: 50%;
+  background: var(--ground);
+  transition: border-color 0.25s linear, background-color 0.25s linear;
+}
+.road__stop.is-reached i {
+  border-color: var(--fg);
+}
+.road__stop[data-live='1'].is-reached i {
+  border-color: var(--green);
+  background: var(--green);
+}
+.road__stop h3 {
+  font-size: 24px;
+  font-weight: 500;
+  line-height: 30px;
+  letter-spacing: -0.018em;
+  text-wrap: balance;
+}
+.road__stop p {
+  margin-top: 8px;
+  font-size: 17px;
+  line-height: 27px;
+  color: var(--fg-2);
+}
+.road__stop a,
+.roadp__go a:not(.pill),
+.roadp__end p a {
+  color: var(--fg);
+  text-decoration: underline;
+  text-decoration-color: #5a5a5a;
+  text-underline-offset: 4px;
+}
+.road__stop a {
+  display: inline-block;
+  margin-top: 8px;
+  font-size: 15px;
+  line-height: 24px;
+}
+.road__stop a:hover,
+.roadp__go a:not(.pill):hover,
+.roadp__end p a:hover {
+  text-decoration-color: var(--fg);
+}
+
+.roadp__end {
+  margin-top: 160px;
+}
+.roadp__end p {
+  max-width: 38em;
+  margin-top: 20px;
+  font-size: 17px;
+  line-height: 27px;
+  color: var(--fg-2);
+}
+.roadp__end .roadp__go {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 24px;
+  margin-top: 32px;
+}
+
+@media (max-width: 859px) {
+  .roadp__main {
+    padding-top: 72px;
+  }
+  .road {
+    margin-top: 48px;
+  }
+  .road__climb {
+    height: 200px;
+    margin-top: 24px;
+  }
+  .road__climb .road__now {
+    top: -4px;
+    right: 24px;
+  }
+  .road__leg {
+    padding-top: 112px;
+  }
+  .road__leg h2 {
+    margin-left: 32px;
+  }
+  .road__stop,
+  .road__stop:nth-of-type(even) {
+    width: auto;
+    margin: 56px 0 0 32px;
+  }
+  .road__stop i {
+    left: -32px;
+  }
+  .roadp__end {
+    margin-top: 112px;
+  }
+}

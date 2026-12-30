@@ -157,7 +157,7 @@ export default async function Home() {
           <Link href="/network">Network</Link>
           <Link href="/private">Private</Link>
           <Link href="/burn" className="nav__mid">Burn</Link>
-          <Link href="/changelog" className="nav__mid">Changelog</Link>
+          <Link href="/roadmap" className="nav__mid">Roadmap</Link>
           <Link href="/try">Try it</Link>
           <Link href="/docs">Docs</Link>
         </nav>
@@ -438,6 +438,8 @@ export default async function Home() {
           <Link href="/docs">Docs</Link>
           <Link href="/models">Models</Link>
           <Link href="/compare">Compare</Link>
+          <Link href="/roadmap">Roadmap</Link>
+          <Link href="/changelog">Changelog</Link>
           <a href={NPM_URL} rel="noopener noreferrer" target="_blank">npm</a>
           {REPO_URL ? <a href={REPO_URL}>GitHub</a> : <span className="foot__off">GitHub at launch</span>}
           {X_URL ? <a href={X_URL} rel="noopener noreferrer" target="_blank">X</a> : <span className="foot__off">X soon</span>}
