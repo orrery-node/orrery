@@ -59,7 +59,7 @@ const tillTomorrow = () => Math.ceil((nextDay(Date.now()) - Date.now()) / 1000);
 const programs = new Programs(), largest = new Largest(), onPages = new OnPages();
 /** Whether a model is one whose answers cost more than a press, at what this node asks, or the site's own when none is
  * named. What somebody else asks for a model of the same name changes nothing about ours. */
-const large = (d: Demo, model: string, address?: string) => (address ? [address] : TEAM_NODES).some((a) => d.registry.entries.get(a)?.manifest?.models.some((m) => m.id === model && isLarge(m)));
+const large = (d: Demo | null, model: string, address?: string) => !!d && (address ? [address] : TEAM_NODES).some((a) => d.registry.entries.get(a)?.manifest?.models.some((m) => m.id === model && isLarge(m)));
 
 function allow(ip: string, cost = 1): string | null {
   const now = Date.now();
@@ -74,6 +74,9 @@ function allow(ip: string, cost = 1): string | null {
   day.n += cost > 1 ? MOST : 1;
   return null;
 }
+
+/** A question that `allow` counted and nobody was asked. */
+const uncount = (ip: string) => { hits.get(ip)?.pop(); day.n = Math.max(0, day.n - 1); };
 
 /** How long whoever `allow` turned away has to wait. */
 const waitOf = (ip: string): number => (day.n >= PER_DAY ? tillTomorrow() : waitSeconds(hits.get(ip) ?? [], Date.now()));
@@ -140,7 +143,10 @@ async function sealed(req: Request, given: unknown, pass: unknown, more: unknown
   if (isPicture(s) && !page(req)) return json(400, { error: 'Photos are read on orrerynode.com/try. A program sends them through its own router: npx -y orrery-node router.' });
   const file = isFile(s);
   if (file && files >= FILES_AT_ONCE) return json(503, { error: 'Other people\u2019s files are being read right now. Try again in a minute.' });
-  const ip = who.visitor, cost = pass !== undefined ? 0 : page(req) ? sets.cost(ip, set, s.model) : 1, missed = (misses.get(ip) ?? []).filter((t) => Date.now() - t < WINDOW_MS);
+  // A question from a box on another website: it never names a model, so whoever asks for a large one made it by hand.
+  const box = req.headers.has(BOX_HEADER);
+  if (box && large(await demo().catch(() => null), s.model, s.to)) return json(400, { error: 'That model answers on orrerynode.com/try.' });
+  const ip = who.visitor, cost = pass !== undefined ? 0 : page(req) && !box ? sets.cost(ip, set, s.model) : 1, missed = (misses.get(ip) ?? []).filter((t) => Date.now() - t < WINDOW_MS);
   const barred = (past.get(ip) ?? 0) + 86_400_000 - Date.now(), refused = barred > 0 ? 'This address asked for more than the page does. Your own router has no such limit.'
     : missed.length >= 2 * PER_IP ? 'Too many questions from one address went unanswered. Try again in ten minutes.' : !cost ? null : allow(ip, cost);
   if (refused) return (desk && await handOver(desk, given, { ...who, payment: null, first: refused.split('. ')[0] + '.' })) ?? later(refused, barred > 0 ? Math.ceil(barred / 1000) : missed.length >= 2 * PER_IP ? waitSeconds(missed, Date.now()) : waitOf(ip));
@@ -159,10 +165,10 @@ async function sealed(req: Request, given: unknown, pass: unknown, more: unknown
     const took = club?.take(pass) ?? 'not today\u2019s';
     if (took !== 'taken') return back(409, took === 'used' ? 'That pass was used already.' : 'That pass is not one of today\u2019s.');
   }
-  const everybody = { spent: () => d.channels.todaySpent() - (club?.spent() ?? 0n), cap: DAY_CAP, over: 'The demo has spent its $0.50 for today. Run your own router with npx -y orrery-node router.', paid: () => undefined }, all = req.headers.has(BOX_HEADER) ? onPages.purse(programs.purse(everybody)) : page(req) ? everybody : programs.purse(everybody), purse = large(d, s.model, s.to) ? largest.purse(all) : all;
-  if (!page(req) && pass === undefined && purse.spent() + capFor(s.to, TEAM_NODES) > purse.cap) {
+  const everybody = { spent: () => d.channels.todaySpent() - (club?.spent() ?? 0n), cap: DAY_CAP, over: 'The demo has spent its $0.50 for today. Run your own router with npx -y orrery-node router.', paid: () => undefined }, all = box ? onPages.purse(programs.purse(everybody)) : page(req) ? everybody : programs.purse(everybody), purse = large(d, s.model, s.to) ? largest.purse(all) : all;
+  if ((!page(req) || box) && pass === undefined && purse.spent() + capFor(s.to, TEAM_NODES) > purse.cap) {
     const price = desk && await handOver(desk, given, { ...who, payment: null, first: 'This site has paid for its share of today.' });
-    hits.get(ip)?.pop();
+    uncount(ip);
     leave();
     return price ?? later(purse.over, tillTomorrow());
   }
@@ -347,6 +353,9 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
+  // A browser says when a page of another website sent it here. Such a page can’t read what comes back, and only uses up its
+  // visitors’ questions. A box on that page (lib/onpage) is a page of this site.
+  if (req.headers.get('sec-fetch-site') === 'cross-site') return json(403, { error: 'Ask on orrerynode.com, or put its box on your page: orrerynode.com/embed.' });
   const words = await readUpTo(req, MOST_BODY);
   if (words === null) return json(413, { error: 'That is more than one question holds.' });
   const body = parsed(words) as { prompt?: unknown; model?: unknown; live?: unknown; to?: unknown; node?: unknown; not?: unknown; bytes?: unknown; sealed?: unknown; pass?: unknown; more?: unknown; set?: unknown } | null;

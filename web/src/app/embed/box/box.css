@@ -3,9 +3,12 @@ html:has(.pbox),
 body:has(.pbox) {
   height: 100%;
   background: transparent;
+  /* The same as the frame's own (public/private.js): a browser puts a solid ground behind a frame whose scheme is another. */
+  color-scheme: light;
   overflow: hidden;
 }
 .pbox {
+  color-scheme: dark;
   --bg: #0c0c0c;
   --field: #161616;
   --edge: rgb(255 255 255 / 0.12);
@@ -18,8 +21,11 @@ body:has(.pbox) {
   border-radius: 16px;
   color: var(--fg);
 }
-.pbox[data-open] {
+.pbox[data-tall] {
   height: 100%;
+}
+.pbox[data-tall] .pbox__foot {
+  margin-top: auto;
 }
 .pbox[data-tone='light'] {
   --bg: #ffffff;
@@ -88,7 +94,7 @@ body:has(.pbox) {
   background: none;
   color: var(--fg-2);
   font: 400 15px/24px var(--sans);
-  text-align: left;
+  text-align: start;
   text-decoration: underline;
   text-decoration-color: var(--line-2);
   text-underline-offset: 4px;
@@ -115,7 +121,12 @@ body:has(.pbox) {
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding-right: 4px;
+  position: relative;
+  padding-inline-end: 4px;
+  outline: 0;
+}
+.pbox__turn + .pbox__now {
+  min-height: 100%;
 }
 .pbox__run b {
   display: block;

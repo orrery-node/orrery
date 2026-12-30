@@ -58,7 +58,8 @@ export function useAsk(start: /** An answer that is there already, to go on from
   useEffect(() => {
     look().catch(() => setStatus({ online: false }));
     let store: Storage | null = null;
-    try { store = window.localStorage; } catch { /* a browser that stores nothing */ }
+    // A box on another website spends nobody's passes.
+    try { if (!onPage) store = window.localStorage; } catch { /* a browser that stores nothing */ }
     book.current = new PassBook(store);
     setPass(book.current.held());
   }, []);
@@ -193,7 +194,8 @@ export function useAsk(start: /** An answer that is there already, to go on from
     if (text) addWords(PASTED, text);
     else addFile(f);
   };
-  const ready = !lines && !busy && !run?.paid && !run?.before.length;
+  // A box on somebody's page is about that page, and a file let go on it is not opened.
+  const ready = !onPage && !lines && !busy && !run?.paid && !run?.before.length;
   // Anywhere on the page: a file let go beside the field would otherwise open in place of the page.
   useEffect(() => {
     const hold = (e: DragEvent) => {

@@ -33,8 +33,13 @@ export function fromHost(on: (h: Host) => void, frame: Frame = window as unknown
   frame.parent.postMessage({ box: 'ready' }, '*');
   return () => frame.removeEventListener('message', take);
 }
-/** Tells that page how tall the box is: as tall as it is before anybody asked, or the one height it has after that. */
-export const tellTall = (tall: number, frame: Pick<Frame, 'parent'> = window as unknown as Frame): void => frame.parent.postMessage({ tall: Math.ceil(tall) }, '*');
+/** Tells that page how tall the box is: as tall as it is until somebody asks, and one height from then on, whatever is
+ * asked, answered or cleared away after that. So it can't count questions, nor tell a long answer from a short one. */
+export function heights(frame?: Pick<Frame, 'parent'>): { before(tall: number): void; asked(): void } {
+  let open = false;
+  const tell = (tall: number) => (frame ?? (window as unknown as Frame)).parent.postMessage({ tall: Math.ceil(tall) }, '*');
+  return { before: (tall) => { if (!open) tell(tall); }, asked: () => { if (!open) { open = true; tell(OPEN_TALL); } } };
+}
 
 /** The header a question from such a box has, so that all of them together can't use up what the site pays in a day. */
 export const BOX_HEADER = 'x-orrery-box';

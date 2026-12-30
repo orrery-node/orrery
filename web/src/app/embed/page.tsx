@@ -19,14 +19,14 @@ export const metadata: Metadata = {
 
 const SEES = [
   { k: 'Your website', v: 'That somebody went into the box, and that it opened. Not a word of the question or the answer: a browser keeps a frame from another site apart from your page.' },
-  { k: 'orrerynode.com', v: 'A locked box it can\u2019t open, the internet address it came from and the model that was asked for. A browser also names your website when it fetches the script, as it does for any script, and not the page.' },
+  { k: 'orrerynode.com', v: 'The internet address of whoever opens your page, and the name of your website: a browser gives both when it fetches a script, any script. Once somebody asks, a locked box it can\u2019t open and the model that was asked for.' },
   { k: 'The computer that answers', v: 'The question and the parts of your page closest to it. Not who asked: the box reaches it from orrerynode.com.' },
 ];
 
 const SETS = [
-  { k: 'data-about="#product"', v: 'The part of the page to ask about. Without it: main, or article, or all of it.' },
+  { k: 'data-about="#product"', v: 'The part of the page to ask about, and nothing else goes. Without it: main, or article, or all of it.' },
   { k: 'data-ask="Is it waterproof?|Can I return it?"', v: 'Up to three questions to offer, 90 letters each.' },
-  { k: 'data-in="#help"', v: 'Where the box goes, when that is somewhere else.' },
+  { k: 'data-in="#help"', v: 'Where the box goes, when that is somewhere else. A React or Next.js site needs it, because React moves scripts.' },
   { k: 'data-tone="light"', v: 'Or dark. Without it the box goes by your page.' },
 ];
 
@@ -95,7 +95,7 @@ export default function EmbedPage() {
         <section className="scam__how" aria-label="What it costs">
           <h2><span className="lead">Free for you and for them.</span> Up to a point.</h2>
           <div>
-            <p>orrerynode.com pays the computers that answer, up to {BOXES_USD} a day for all websites together, and {ASKS.questions} questions in {ASKS.minutes} minutes from one address. An answer costs a small part of a cent, so that goes a long way, and it does run out.</p>
+            <p>orrerynode.com pays the computers that answer, about {BOXES_USD} a day for all websites together, and {ASKS.questions} questions in {ASKS.minutes} minutes from one address. An answer costs a small part of a cent, so that goes a long way, and it does run out.</p>
             <p>A busy website pays for its own: <Link href="/docs#website"><code>orrery desk</code></Link> runs beside it with your wallet and gives the page a box of the same kind, with your limits. You see what you paid, and not what for.</p>
           </div>
         </section>
@@ -116,7 +116,8 @@ export default function EmbedPage() {
           <h2><span className="lead">Before you paste it,</span> choose what it may read.</h2>
           <div>
             <p>What the box is about goes to the computer that answers. Point <code>data-about</code> at words anybody may read, and leave the box off a page that shows one customer&apos;s own data.</p>
-            <p>The answers come from an open model and can be wrong. The script is <a href="/private.js">short and served as it was written</a>, so you can read all it does first. If your website names the hosts it trusts, add orrerynode.com to <code>script-src</code> and <code>frame-src</code>.</p>
+            <p>The answers come from an open model and can be wrong. The script is <a href="/private.js">short and served as it was written</a>, so you can read all it does first. Your page has to come over https. If your website names the hosts it trusts, add orrerynode.com to <code>script-src</code> and <code>frame-src</code>.</p>
+            <p>Everything around the box is yours, so your visitors have your word that it is the real one: a website that wants to fool them could draw a box that only looks like it. Whoever doesn&apos;t trust a website can ask at <Link href="/try">orrerynode.com/try</Link> instead.</p>
           </div>
         </section>
       </main>

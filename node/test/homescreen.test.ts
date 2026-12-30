@@ -77,7 +77,7 @@ describe('the page', () => {
   it('is right about that: the box puts nothing in the browser’s storage but a holder’s passes and the notes somebody wrote down', () => {
     const uses = ['components/useAsk.ts', 'components/TryBox.tsx', 'components/HomeScreen.tsx'].map(src).join('\n');
     assert.equal((uses.match(/localStorage|sessionStorage|indexedDB|document\.cookie|caches\.open/g) ?? []).length, 2);
-    assert.match(uses, /try \{ store = window\.localStorage; \} catch[^\n]*\n\s*book\.current = new PassBook\(store\);/);
+    assert.match(uses, /try \{ if \(!onPage\) store = window\.localStorage; \} catch[^\n]*\n\s*book\.current = new PassBook\(store\);/);
     assert.match(uses, /const storeHere = \(\): Storage \| null => \{ try \{ return window\.localStorage; \}/);
     for (const line of uses.split('\n').filter((l) => l.includes('storeHere()'))) for (const [, by] of line.matchAll(/(\w+)\(storeHere\(\)/g)) assert.ok(['notesHere', 'keepNotes'].includes(by!), line.trim());
     const kept = src('lib/notes.ts');

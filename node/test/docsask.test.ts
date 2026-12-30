@@ -144,6 +144,6 @@ describe('the docs, asked', () => {
     for (const s of [own, box]) assert.doesNotMatch(s, /fetch\(|localStorage|sessionStorage|navigator\.|window\./);
     assert.doesNotMatch(own, /document\./);
     // This field shows no file, so one that is let go over the page is not taken along.
-    assert.match(src('components/useAsk.ts'), /const ready = !lines && !busy/);
+    assert.match(src('components/useAsk.ts'), /const ready = !onPage && !lines && !busy/);
   });
 });
