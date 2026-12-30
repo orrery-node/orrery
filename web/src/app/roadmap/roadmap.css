@@ -29,7 +29,7 @@
 
 .road {
   position: relative;
-  margin-top: 72px;
+  margin-top: 56px;
 }
 .road__svg {
   position: absolute;
@@ -103,7 +103,7 @@
 }
 .road__climb {
   position: relative;
-  height: 340px;
+  height: 308px;
   margin-top: -132px;
 }
 .road__climb span {
@@ -116,7 +116,7 @@
   white-space: nowrap;
 }
 .road__climb .road__now {
-  top: 40px;
+  top: -16px;
   right: 60px;
   margin: 0;
   color: var(--fg-2);
@@ -173,8 +173,7 @@
   color: var(--fg-2);
 }
 .road__stop a,
-.roadp__go a:not(.pill),
-.roadp__end p a {
+.roadp__end p a:not(.pill) {
   color: var(--fg);
   text-decoration: underline;
   text-decoration-color: #5a5a5a;
@@ -187,8 +186,7 @@
   line-height: 24px;
 }
 .road__stop a:hover,
-.roadp__go a:not(.pill):hover,
-.roadp__end p a:hover {
+.roadp__end p a:not(.pill):hover {
   text-decoration-color: var(--fg);
 }
 

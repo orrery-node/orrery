@@ -40,8 +40,8 @@ export default function Roadmap() {
       </header>
 
       <main className="roadp__main">
-        <h1><span className="lead">The next AI</span> won&apos;t know who you are.</h1>
-        <p className="d-lead">The biggest AI companies build machines that remember you. We build the other one: private AI on Solana, where the computer that answers never learns who asked. This is how far it got, and where it goes.</p>
+        <h1><span className="lead">The next AI</span> won&rsquo;t know who you are.</h1>
+        <p className="d-lead">The biggest AI companies build machines that remember you. We build the other one: private AI on Solana, where the computer that answers can&rsquo;t see who asked. This is how far it got, and where it goes.</p>
 
         <Road marks={MARKS}>
           <section className="road__top" aria-label="Every release so far">

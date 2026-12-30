@@ -22,12 +22,12 @@ export default function Road({ marks, children }: { marks: Mark[]; children: Rea
       const last = marks[marks.length - 1], x = (m: Mark) => l + 4 + (m.day / last.day) * (c.width - (narrow ? 20 : 60)), y = (m: Mark) => b - 6 - ((m.n - 1) / (last.n - 1)) * (c.height - 24);
       const f = (n: number) => n.toFixed(1), up = marks.map((m, i) => (i ? `H${f(x(m))} V${f(y(m))}` : `M${f(x(m))} ${f(y(m))}`)).join(' ');
       stops = [...host.querySelectorAll<HTMLElement>('.road__stop')].map((el) => { const i = el.querySelector('i')!.getBoundingClientRect(); return { el, y: i.top + i.height / 2 - box.top }; });
-      const at = stops.map(({ el, y: cy }) => { const i = el.querySelector('i')!.getBoundingClientRect(), whole = el.getBoundingClientRect(); return { x: i.left + i.width / 2 - box.left, y: cy, foot: whole.bottom - box.top, live: el.dataset.live === '1' }; });
-      // From one stop to the next: straight down beside its words, then across in the space under them.
-      const to = (from: { x: number; y: number; foot: number }, next: { x: number; y: number }) => {
+      const at = stops.map(({ el, y: cy }) => { const i = el.querySelector('i')!.getBoundingClientRect(), whole = el.getBoundingClientRect(), above = el.previousElementSibling?.tagName === 'H2' ? el.previousElementSibling.getBoundingClientRect().top - box.top - 12 : cy; return { x: i.left + i.width / 2 - box.left, y: cy, foot: whole.bottom - box.top, above, live: el.dataset.live === '1' }; });
+      // From one stop to the next: straight down beside its words, then across in the space under them, and down past a heading.
+      const to = (from: { x: number; y: number; foot: number }, next: { x: number; y: number; above: number }) => {
         if (Math.abs(from.x - next.x) < 1) return ` V${f(next.y)}`;
-        const start = Math.min(from.foot, next.y - 40), g = (next.y - start) * 0.62;
-        return ` V${f(start)} C${f(from.x)} ${f(start + g)} ${f(next.x)} ${f(next.y - g)} ${f(next.x)} ${f(next.y)}`;
+        const start = Math.min(from.foot, next.above - 40), g = (next.above - start) * 0.62;
+        return ` V${f(start)} C${f(from.x)} ${f(start + g)} ${f(next.x)} ${f(next.above - g)} ${f(next.x)} ${f(next.above)} V${f(next.y)}`;
       };
       const top = { x: x(last), y: y(last) }, side = Math.min(W - 6, r - 2), first = at[0], bend = Math.min(28, side - top.x);
       const over = `H${f(side - bend)} Q${f(side)} ${f(top.y)} ${f(side)} ${f(top.y + bend)}`;
