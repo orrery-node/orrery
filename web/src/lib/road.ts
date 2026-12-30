@@ -19,6 +19,7 @@ const TODAY: Stop[] = [
   { name: 'A memory that is yours', is: 'Tell it once that you rent in Texas. The note stays in your browser, goes along sealed with the questions it fits, and moves to your phone by a link.', at: { href: '/try', say: 'Write the first line' } },
   { name: 'The same talk on your other device', is: 'Point your phone at the screen and go on there. For a moment a locked box sits with us, and the key to it never does.', at: { href: '/try', say: 'Ask something and take it along' } },
   { name: 'Two locks on every question', is: 'X25519 and ML-KEM-768. Break one of them in ten years, and a box recorded today still stays shut.', at: { href: '/private', say: 'How the seal works' } },
+  { name: 'Private AI on any website', is: 'One line of HTML puts a question box on it. The website can’t read what you ask there, and neither can we.', at: { href: '/embed', say: 'Copy the line' } },
   { name: 'Programs that pay for themselves', is: 'One wallet signature, $0.02 in USDC, one answer. What takes the payment can’t read the question.', at: { href: '/docs#paid', say: 'Three lines of code' } },
   { name: `Something for holding ${TICKER}`, is: 'Free questions every day, with a pass that says a holder is asking and not which one. And half of what is paid here goes to holders, in USDC.', at: { href: '/try#holders', say: 'Ask as a holder' } },
   { name: 'Anybody’s computer', is: 'One command puts a Mac or a GPU box on Solana and gets it paid. The program that moves the money takes nothing.', at: { href: '/run', say: 'Put yours on' } },

@@ -1,0 +1,175 @@
+/* /embed/box — the question box on somebody else's website, in the light or dark of the page around it */
+html:has(.pbox),
+body:has(.pbox) {
+  height: 100%;
+  background: transparent;
+  overflow: hidden;
+}
+.pbox {
+  --bg: #0c0c0c;
+  --field: #161616;
+  --edge: rgb(255 255 255 / 0.12);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  background: var(--bg);
+  border: 1px solid var(--edge);
+  border-radius: 16px;
+  color: var(--fg);
+}
+.pbox[data-open] {
+  height: 100%;
+}
+.pbox[data-tone='light'] {
+  --bg: #ffffff;
+  --field: #f4f4f2;
+  --edge: rgb(20 20 18 / 0.14);
+  --ground: #ffffff;
+  --ground-2: #f7f7f5;
+  --ground-3: #efefec;
+  --line: #e4e4e0;
+  --line-2: #cfcfca;
+  --fg: #161614;
+  --fg-2: #3d3d39;
+  --fg-3: #5f5f59;
+  --green: #0a7a49;
+  color-scheme: light;
+}
+.pbox form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  height: 52px;
+  padding: 0 6px 0 16px;
+  background: var(--field);
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+}
+.pbox form:focus-within {
+  border-color: var(--fg-3);
+}
+.pbox input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--fg);
+  font: 400 16px/1.4 var(--sans);
+}
+.pbox input::placeholder {
+  color: var(--fg-3);
+}
+.pbox .pill {
+  flex: none;
+  height: 40px;
+  border-radius: 8px;
+}
+.pbox .pill:hover {
+  background: var(--fg-2);
+}
+.pbox .pill:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.pbox__asks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+}
+.pbox__asks button,
+.pbox__foot button {
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: var(--fg-2);
+  font: 400 15px/24px var(--sans);
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: var(--line-2);
+  text-underline-offset: 4px;
+  cursor: pointer;
+}
+.pbox__asks button:hover,
+.pbox__foot button:hover {
+  color: var(--fg);
+}
+.pbox__asks button:disabled {
+  color: var(--fg-3);
+  cursor: default;
+}
+.pbox :is(button, a):focus-visible {
+  outline: 2px solid var(--fg-2);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.pbox .pill:focus-visible {
+  border-radius: 8px;
+}
+.pbox__run {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 4px;
+}
+.pbox__run b {
+  display: block;
+  font-weight: 500;
+  color: var(--fg-2);
+  overflow-wrap: anywhere;
+}
+.pbox__run p {
+  margin: 0;
+}
+.pbox__a b,
+.pbox__turn p b {
+  display: inline;
+  color: var(--fg);
+}
+.pbox__turn {
+  margin-bottom: 20px;
+  padding-bottom: 20px;
+  border-bottom: 1px solid var(--line);
+}
+.pbox__turn p,
+.pbox .pbox__a {
+  margin-top: 8px;
+  font-size: 17px;
+  line-height: 26px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.pbox__a i {
+  display: inline-block;
+  width: 8px;
+  height: 18px;
+  margin-left: 2px;
+  background: var(--green);
+  vertical-align: -3px;
+}
+.pbox .pbox__who,
+.pbox .pbox__error {
+  margin-top: 12px;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--fg-3);
+  font-variant-numeric: tabular-nums;
+}
+.pbox .pbox__error {
+  color: var(--fg);
+}
+.pbox__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 20px;
+  margin: 0;
+  font-size: 14px;
+  line-height: 24px;
+  color: var(--fg-3);
+}

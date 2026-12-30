@@ -8,6 +8,8 @@ export const ASKS = { questions: 5, minutes: 10 } as const;
 /** Of what the site pays in a day, the most that goes to questions from programs. An app that many people run could use
  * up the day before noon, and whoever opens the page should still get an answer. */
 export const PROGRAMS_CAP = 300_000n;
+/** Of that part, the most that goes to the boxes on other people's websites (lib/onpage), however many of them there are. */
+export const BOXES_CAP = 150_000n;
 /** And the most that goes to the largest models, whose answers cost several times those of the others: a few people asking
  * them all morning leave the page as it is for everybody else. */
 export const LARGEST_CAP = 250_000n;
@@ -53,6 +55,18 @@ export class Programs extends Share {
     super(PROGRAMS_CAP, 'Programs have used up what this site pays for them today. It starts again at 00:00 UTC. Your own router has no such limit: npx -y orrery-node router.', now);
   }
 }
+/** What the boxes on other websites have used up today. Whichever limit is reached, whoever reads it is on a page that has
+ * never heard of the others. */
+export class OnPages extends Share {
+  static readonly over = 'orrerynode.com has paid for as many answers on other websites as it does in a day. It starts again at 00:00 UTC. Until then you can ask at orrerynode.com/try.';
+  constructor(now: () => number = Date.now) {
+    super(BOXES_CAP, OnPages.over, now);
+  }
+  override purse(all: Purse): Purse {
+    const { spent, cap, paid } = super.purse(all);
+    return { spent, cap, paid, over: OnPages.over };
+  }
+}
 /** What the largest models have used up today. */
 export class Largest extends Share {
   constructor(now: () => number = Date.now) {
@@ -75,4 +89,4 @@ export const limitsAt = (nowMs: number, programs: bigint) => ({
   says: 'https://orrerynode.com/docs#free',
 });
 /** What it pays in a day for everybody, and the programs' part of it, for a sentence. */
-export const DAY_USD = `$${(Number(DAY_CAP) / 1e6).toFixed(2)}`, PROGRAMS_USD = `$${(Number(PROGRAMS_CAP) / 1e6).toFixed(2)}`, LARGEST_USD = `$${(Number(LARGEST_CAP) / 1e6).toFixed(2)}`;
+export const DAY_USD = `$${(Number(DAY_CAP) / 1e6).toFixed(2)}`, PROGRAMS_USD = `$${(Number(PROGRAMS_CAP) / 1e6).toFixed(2)}`, LARGEST_USD = `$${(Number(LARGEST_CAP) / 1e6).toFixed(2)}`, BOXES_USD = `$${(Number(BOXES_CAP) / 1e6).toFixed(2)}`;

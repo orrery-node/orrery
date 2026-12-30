@@ -147,7 +147,7 @@ describe('the two boxes that take a file', () => {
   });
 
   it('send nothing of it but the seal, and give the file back when nobody answered', () => {
-    assert.match(use, /book\.current!\.through\(\(url, init\) => fetch\(url, init\)\), past, along, not, await lines\?\.\(\)\);/, 'with a holder\u2019s pass beside the seal, when there is one');
+    assert.match(use, /book\.current!\.through\(\(url, init\) => fetch\(url, onPage \? \{ \.\.\.init, headers: \{ \.\.\.init\.headers, \[BOX_HEADER\]: '1' \} \} : init\)\), past, along, not, await lines\?\.\(\)\);/, 'with a holder\u2019s pass beside the seal, when there is one, and a word that it is asked in a box on another website');
     assert.equal(use.match(/fetch\(/g)?.length, 2, 'the status and the question');
     assert.ok(use.indexOf('if (!settled) throw') < use.indexOf('setFile(null);\n      return true;'), 'let go only after an answer');
     assert.doesNotMatch(src('components/Attach.tsx') + src('lib/attach.ts') + src('lib/papers.ts') + src('lib/closest.ts'), /fetch|FormData|localStorage|sessionStorage/);

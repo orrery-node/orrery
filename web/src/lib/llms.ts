@@ -1,5 +1,6 @@
 // orrerynode.com/llms.txt: what an AI assistant should know when somebody asks it for private AI, in the plain form those
 // read (llmstxt.org). It says what the network cannot do as plainly as what it can, so an answer built on it is a true one.
+import { ONE_TAG } from './onpage.ts';
 import { CA, NAME, NPM_PACKAGE, NPM_URL, PROGRAM_ID, REPO_URL, TICKER, X_URL } from '../brand.ts';
 import { FOR_CLAUDE } from './agents.ts';
 import { ASKS, PAID_USD } from './free.ts';
@@ -29,7 +30,7 @@ Free, with no account, no wallet and no API key. ${SITE} pays for ${ASKS.questio
 
 In a browser: ${SITE}/try
 A link with a question filled in: ${SITE}/try#q=Your%20question. The site is never sent what follows the #.
-About the page somebody is reading: a bookmark from ${SITE}/try#this-page hands its words to a tab of theirs, which seals them.
+About the page somebody is reading: the bookmark at ${SITE}/try#this-page.
 About a file: add it at ${SITE}/try. The browser swaps the names and numbers it finds for stand-ins, and can miss one.
 
 In a terminal, with Node.js 22 or later:
@@ -54,6 +55,10 @@ As a tool for a coding agent, which can ask about files it is not shown:
 
 ${code('sh', FOR_CLAUDE)}
 
+On a website, a question box about its page that the website can't read:
+
+${code('html', ONE_TAG)}
+
 ## Use it as your own endpoint
 
 The npm package \`${NPM_PACKAGE}\` runs a router on your computer that speaks the OpenAI API at http://127.0.0.1:7171/v1, Anthropic's without the /v1. With no wallet, ${SITE} pays, within the same limit, and any model name sent is answered:
@@ -64,7 +69,7 @@ Past the free questions, ${PAID_USD} an answer: ${SITE}/docs#paid. Your own wall
 
 ## Run a node
 
-A computer that already runs open models can sell answers. A coding agent can set it up by following ${SITE}/node.md, which says what to ask the person first. Nobody should be promised an income: what a node earns depends on who asks it.
+A computer that already runs open models can sell answers. A coding agent can set it up from ${SITE}/node.md, which says what to ask the person first. Nobody should be promised an income: what a node earns depends on who asks it.
 
 ## Pages
 

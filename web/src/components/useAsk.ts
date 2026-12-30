@@ -7,6 +7,7 @@ import { attachWords, PASTE_CHARS, PASTED, type Attached } from '@/lib/attach';
 import type { Page } from '@/lib/itself';
 import type { Paid, Sealing } from '@/lib/live';
 import { notesIn, type Note } from '@/lib/notes';
+import { BOX_HEADER } from '@/lib/onpage';
 import { openFile, openPages } from '@/lib/openfile';
 import type { Signature } from '@/lib/signed';
 import type { Vouch } from '@/lib/signedtalk';
@@ -28,7 +29,7 @@ const finder = () => import('@/lib/findprivate').catch(() => { throw new Error('
 /** One question to the network, sealed in this browser to the node that answers it, and shown as it happens: which node
  * took it, the words as they are opened here, what that node was paid. `follow` goes on from there, with the same node.
  * A file added, dropped or pasted goes along with the next question, inside the same seal. */
-export function useAsk(start: /** An answer that is there already, to go on from. */ Run | null = null, about: /** The model the page is about. */ string | null = null, lines: /** Read when the first question is asked. */ (() => Promise<Lines>) | null = null) {
+export function useAsk(start: /** An answer that is there already, to go on from. */ Run | null = null, about: /** The model the page is about. */ string | null = null, lines: /** Read when the first question is asked. */ (() => Promise<Lines>) | null = null, onPage: /** In a box on somebody else's website (lib/onpage). */ boolean = false) {
   const [run, setRun] = useState<Run | null>(start);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -255,7 +256,7 @@ export function useAsk(start: /** An answer that is there already, to go on from
           setRun((x) => x && { ...x, paid: e });
           setStatus((s) => (s ? { ...s, spentToday: e.spentToday } : s));
         }
-      }, book.current!.through((url, init) => fetch(url, init)), past, along, not, await lines?.());
+      }, book.current!.through((url, init) => fetch(url, onPage ? { ...init, headers: { ...init.headers, [BOX_HEADER]: '1' } } : init)), past, along, not, await lines?.());
       if (!here()) return true;
       if (!settled) throw new Error('The answer broke off. Ask again.');
       setFile(null);

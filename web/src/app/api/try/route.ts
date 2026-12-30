@@ -19,11 +19,12 @@
 import { askableModels, offered, theirModels } from '@/lib/askable';
 import { parsed, readUpTo } from '@/lib/body';
 import { DEMO_MODELS, DEMO_PORT, demo, demoWalletKey, sweepIfDue, warm, type Demo } from '@/lib/demo';
-import { ASKS, Largest, limitsAt, nextDay, Programs, waitSeconds } from '@/lib/free';
+import { ASKS, Largest, limitsAt, nextDay, OnPages, Programs, waitSeconds } from '@/lib/free';
 import { holders } from '@/lib/holderpool';
 import { TEAM_NODES } from '@/lib/genesis-rows';
 import { ORRERY_FACTS } from '@/lib/facts';
 import { eachLine, wordsIn, type LiveEvent } from '@/lib/live';
+import { BOX_HEADER } from '@/lib/onpage';
 import { newcomerHeaders, pickOutside, PRESS_OUT, pressHeaders, thinksLong, waitsOf } from '@/lib/newcomers';
 import { signCard } from '@/lib/card';
 import { capFor, DAY_CAP, dueFor, isFile, isLarge, isPicture, LONGEST, passOn, readSealed, sealable, type Passer, type Tools } from '@/lib/passon';
@@ -55,7 +56,7 @@ const json = (status: number, body: unknown, more: Record<string, string> = {}) 
 const later = (error: string, seconds: number) => json(429, { error }, { 'retry-after': String(seconds) });
 const tillTomorrow = () => Math.ceil((nextDay(Date.now()) - Date.now()) / 1000);
 /** What programs have used up of today. */
-const programs = new Programs(), largest = new Largest();
+const programs = new Programs(), largest = new Largest(), onPages = new OnPages();
 /** Whether a model is one whose answers cost more than a press, at what this node asks, or the site's own when none is
  * named. What somebody else asks for a model of the same name changes nothing about ours. */
 const large = (d: Demo, model: string, address?: string) => (address ? [address] : TEAM_NODES).some((a) => d.registry.entries.get(a)?.manifest?.models.some((m) => m.id === model && isLarge(m)));
@@ -158,7 +159,7 @@ async function sealed(req: Request, given: unknown, pass: unknown, more: unknown
     const took = club?.take(pass) ?? 'not today\u2019s';
     if (took !== 'taken') return back(409, took === 'used' ? 'That pass was used already.' : 'That pass is not one of today\u2019s.');
   }
-  const everybody = { spent: () => d.channels.todaySpent() - (club?.spent() ?? 0n), cap: DAY_CAP, over: 'The demo has spent its $0.50 for today. Run your own router with npx -y orrery-node router.', paid: () => undefined }, all = page(req) ? everybody : programs.purse(everybody), purse = large(d, s.model, s.to) ? largest.purse(all) : all;
+  const everybody = { spent: () => d.channels.todaySpent() - (club?.spent() ?? 0n), cap: DAY_CAP, over: 'The demo has spent its $0.50 for today. Run your own router with npx -y orrery-node router.', paid: () => undefined }, all = req.headers.has(BOX_HEADER) ? onPages.purse(programs.purse(everybody)) : page(req) ? everybody : programs.purse(everybody), purse = large(d, s.model, s.to) ? largest.purse(all) : all;
   if (!page(req) && pass === undefined && purse.spent() + capFor(s.to, TEAM_NODES) > purse.cap) {
     const price = desk && await handOver(desk, given, { ...who, payment: null, first: 'This site has paid for its share of today.' });
     hits.get(ip)?.pop();

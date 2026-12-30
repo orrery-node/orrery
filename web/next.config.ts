@@ -9,8 +9,9 @@ const config: NextConfig = {
   agentRules: false,
   turbopack: { root: dirname(fileURLToPath(import.meta.url)) },
   serverExternalPackages: ['orrery-node', '@solana/web3.js'],
+  // Only the question box is made to stand on somebody else's page. No other page of this site may be put in a frame there.
   // The files a person runs are shown when they are opened, not saved, so they can be read first.
-  headers: async () => ['/join.sh', '/join.ps1', '/ask.py'].map((source) => ({ source, headers: [{ key: 'Content-Type', value: 'text/plain; charset=utf-8' }, { key: 'Cache-Control', value: 'no-cache' }] })),
+  headers: async () => [{ source: '/((?!embed/box$).*)', headers: [{ key: 'Content-Security-Policy', value: "frame-ancestors 'self'" }] }, ...['/join.sh', '/join.ps1', '/ask.py'].map((source) => ({ source, headers: [{ key: 'Content-Type', value: 'text/plain; charset=utf-8' }, { key: 'Cache-Control', value: 'no-cache' }] }))],
 };
 
 export default config;

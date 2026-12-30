@@ -171,7 +171,15 @@ Each request goes through your own router, sealed to the node that answers it, a
 
 ## Private AI on your own website
 
-From 1.17.0, `orrery desk` puts a question box on any website. Visitors ask without a wallet or an account, and your wallet pays for the answers:
+From 1.17.0, One line puts a question box on a page, with nothing to install and nothing to run:
+
+```html
+<script async src="https://orrerynode.com/private.js"></script>
+```
+
+Visitors ask about the page they are reading. The box is a frame of orrerynode.com, which a browser keeps apart from your page, so your website can't read the question, and it is sealed to the node that answers, so orrerynode.com can't either. orrerynode.com pays for the answers, up to $0.15 a day for all websites together. [See it work](https://orrerynode.com/embed).
+
+With your own wallet and your own limits, `orrery desk` puts the box there. Visitors still need no wallet and no account:
 
 ```bash
 orrery desk --origin https://example.com

@@ -466,7 +466,15 @@ More at [orrerynode.com/private](https://orrerynode.com/private).
 
 ## Private AI on your own website
 
-`orrery desk` puts a question box on any website. Visitors ask without a wallet or an account, and your wallet pays for the answers:
+One line puts a question box on a page, with nothing to install and nothing to run:
+
+```html
+<script async src="https://orrerynode.com/private.js"></script>
+```
+
+Visitors ask about the page they are reading. The box is a frame of orrerynode.com, which a browser keeps apart from your page, so your website can't read the question, and it is sealed to the node that answers, so orrerynode.com can't either. orrerynode.com pays for the answers, up to $0.15 a day for all websites together. [See it work](https://orrerynode.com/embed).
+
+With your own wallet and your own limits, `orrery desk` puts the box there. Visitors still need no wallet and no account:
 
 ```bash
 orrery desk --origin https://example.com
@@ -928,6 +936,7 @@ OpenAI Chat Completions (`/v1/chat/completions`, streaming or not), the OpenAI R
 - [x] Notes about whoever asks, kept in their browser: the lines that have to do with a question go along inside its seal, and the page shows which. They move to another device the way a talk does
 - [x] A talk on orrerynode.com goes on on another device: the site holds a locked box for up to ten minutes, and the key is in the link, in the part a browser doesn't send
 - [x] The same notes for the terminal and the AI tools you work with, in one file on your own disk: a question takes along the lines that have to do with it, and an agent is told how many went and not which
+- [x] Private AI on any website in one line of HTML: the website can't read what is asked in the box, and orrerynode.com can't either
 - [ ] Private AI inside other people's apps with one line of code, paid by each user's own wallet or key
 - [x] Anthropic Messages API (`/v1/messages`) on the router, tool use included (orrery-node 0.1.3)
 - [x] OpenAI Responses API, MCP server, model aliases, resumed streams, `orrery provider init` (orrery-node 0.1.4)

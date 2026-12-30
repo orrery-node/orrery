@@ -3,7 +3,8 @@ import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { Mark } from '@/components/Mark';
 import { LONGEST } from '@/lib/passon';
-import { ASKS, DAY_USD, LARGEST_USD, PAID_USD, PROGRAMS_USD } from '@/lib/free';
+import { ASKS, BOXES_USD, DAY_USD, LARGEST_USD, PAID_USD, PROGRAMS_USD } from '@/lib/free';
+import { ONE_TAG } from '@/lib/onpage';
 import { FOR_CLAUDE, FOR_JSON } from '@/lib/agents';
 import { AGENT_PY, ASK_LINE, DESK_HTML, FREE_ROUTER, PY_SWAP } from '@/lib/askline';
 import Elsewhere from '@/components/Elsewhere';
@@ -566,7 +567,10 @@ export default function Docs() {
           <Code lang="bash" copy>{EMBED}</Code>
 
           <H2 id="website" n={n('website')}>On your own website</H2>
-          <p><code>orrery desk</code> puts a question box on any website. Visitors ask without a wallet or an account, and your wallet pays for the answers.</p>
+          <p>One line puts a question box on a page, with nothing to install and nothing to run:</p>
+          <Code lang="html" copy>{ONE_TAG}</Code>
+          <p>Visitors ask about the page they are reading. The box is a frame of orrerynode.com, which a browser keeps apart from your page, so your website can&apos;t read the question, and it is sealed to the node that answers, so orrerynode.com can&apos;t either. The page&apos;s words wait in the visitor&apos;s browser, and the parts closest to a question go along with it. orrerynode.com pays for the answers, up to {BOXES_USD} a day for all websites together. <Link href="/embed">See it work</Link>, with its four settings.</p>
+          <p>With your own wallet and your own limits, <code>orrery desk</code> puts the box there. Visitors still need no wallet and no account.</p>
           <Code lang="bash" copy>{DESK}</Code>
           <p>It opens on this computer first, with a page to try it on. Give it an https address and paste two lines into your site:</p>
           <Code lang="html" copy>{DESK_HTML}</Code>

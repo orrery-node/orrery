@@ -1,0 +1,107 @@
+/* /embed — one line for other websites, at work beside a sample page */
+.emb__line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 32px;
+  padding: 16px 16px 16px 20px;
+  background: var(--ground-2);
+  border: 1px solid var(--line-2);
+  border-radius: 16px;
+}
+.emb__line code {
+  min-width: 0;
+  font-size: 16px;
+  line-height: 28px;
+  color: var(--fg);
+  overflow-wrap: anywhere;
+}
+.emb__show {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 48px;
+  align-items: start;
+  width: min(1120px, 100vw - 2 * var(--gutter));
+  margin: 64px 0 0 50%;
+  transform: translateX(-50%);
+}
+.emb__show article {
+  padding: 32px;
+  background: #f6f5f1;
+  border-radius: 12px;
+  color: #26251f;
+}
+.emb .emb__show article h2 {
+  margin: 0;
+  font-size: 24px;
+  line-height: 32px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  color: #16150f;
+}
+.emb__show article p {
+  margin: 16px 0 0;
+  font-size: 16px;
+  line-height: 24px;
+}
+.emb__show article .emb__from {
+  margin-top: 4px;
+  font-size: 14px;
+  line-height: 20px;
+  color: #66645a;
+}
+.emb__show article b {
+  font-weight: 600;
+}
+.emb .emb__side h2 {
+  margin: 0;
+  font-size: 28px;
+  line-height: 36px;
+  font-weight: 500;
+  letter-spacing: -0.015em;
+  color: var(--fg-3);
+  text-wrap: balance;
+}
+.emb .emb__side h2 .lead {
+  color: var(--fg);
+}
+.emb__side > p {
+  margin: 16px 0 24px;
+  font-size: 17px;
+  line-height: 26px;
+  color: var(--fg-2);
+}
+.emb__box {
+  min-height: 168px;
+}
+.emb .emb__sets {
+  display: grid;
+  gap: 20px;
+  margin: 24px 0 0;
+}
+.emb__sets dt code {
+  font-size: 15px;
+  color: var(--fg);
+  overflow-wrap: anywhere;
+}
+.emb__sets dd {
+  margin: 4px 0 0;
+  font-size: 16px;
+  line-height: 24px;
+  color: var(--fg-2);
+}
+@media (max-width: 900px) {
+  .emb__show {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 40px;
+    margin-top: 48px;
+  }
+  .emb__show article {
+    padding: 24px 20px;
+  }
+  .emb__line {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}
