@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { fromAddress } from '@/lib/addressbar';
-import { fromLink } from '@/lib/moved';
+import { fromLink } from '@/lib/fromlink';
 import { fromPage } from '@/lib/thispage';
 import { SHARE_LEAVES_OUT, shareSealed } from '@/lib/live';
 import { questionsFor } from '@/lib/attach';

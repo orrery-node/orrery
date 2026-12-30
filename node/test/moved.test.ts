@@ -6,13 +6,13 @@ import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { Boxes, MOST_CHARS } from '../../web/src/lib/boxes.ts';
-import { fetched, fromLink, GO, leave, linkOf, lock, MINUTES, nameOf, secretIn, SIZES, unlock, USED } from '../../web/src/lib/moved.ts';
-import { charsOf } from '../../web/src/lib/sealbox.ts';
+import { fromLink } from '../../web/src/lib/fromlink.ts';
+import { boxChars, fetched, GO, leave, linkOf, lock, MINUTES, nameOf, secretIn, SIZES, unlock, USED } from '../../web/src/lib/moved.ts';
 import { talkOf, talkText, type Talk } from '../../web/src/lib/talk.ts';
 import { qr } from '../src/qr.ts';
 
 const src = (p: string) => readFileSync(fileURLToPath(new URL(`../../web/src/${p}`, import.meta.url)), 'utf8');
-const T0 = Date.UTC(2026, 11, 30, 9), MIN = 60_000, name = (i: number) => String(i).padStart(22, 'n'), small = 'A'.repeat(charsOf(SIZES[0]));
+const T0 = Date.UTC(2026, 11, 30, 9), MIN = 60_000, name = (i: number) => String(i).padStart(22, 'n'), small = 'A'.repeat(boxChars(SIZES[0]));
 const talk: Talk = {
   on: '30 December 2026', heard: { name: 'Wide Gate', address: 'B62qkYa1jq5uJ3NNxJ2dyqS9VYkWCMv5M1tFGAkFhD1', model: 'qwen4-35b-a3b', outside: true }, also: [],
   turns: [{ q: 'My landlord, Marta Okafor, wants $400 for a scratch. Can she?', a: 'Not for ordinary wear.' }, { q: 'And if it is deep?', a: 'Then she can ask for the repair, with a receipt.' }],
@@ -28,28 +28,28 @@ function site(now = { at: T0 }) {
     const box = boxes.take(body.name, now.at);
     return Response.json(box ? { box } : { error: USED }, { status: box ? 200 : 404 });
   }) as unknown as typeof fetch;
-  return { boxes, told, get, now };
+  return { boxes, told, way: { get }, now };
 }
 
 describe('a talk on its way to another device', () => {
   it('arrives as it was, and the site was told nothing that opens it', async () => {
-    const s = site(), { link, until } = await leave(talkText(talk), s.get), secret = secretIn(new URL(link).hash)!;
+    const s = site(), { link, until } = await leave(talkText(talk), s.way), secret = secretIn(new URL(link).hash)!;
     assert.ok(until > Date.now() + (MINUTES - 1) * MIN && until <= Date.now() + MINUTES * MIN);
-    assert.deepEqual(talkOf(await fetched(secret, s.get)), talkOf(talkText(talk)));
+    assert.deepEqual(talkOf(await fetched(secret, s.way)), talkOf(talkText(talk)));
     assert.equal(talkOf(talkText(talk))!.turns[0]!.q, talk.turns[0]!.q);
     assert.equal(s.told.length, 2);
     for (const t of s.told) assert.ok(!t.includes(secret) && !t.includes('Okafor') && !t.includes('#'), t.slice(0, 80));
-    await assert.rejects(fetched(secret, s.get), { message: USED }, 'a link works once');
+    await assert.rejects(fetched(secret, s.way), { message: USED }, 'a link works once');
     assert.deepEqual(s.boxes.held, { boxes: 0, chars: 0 });
   });
 
   it('leaves in one of three sizes, under a new secret every time', async () => {
     const [a, b, long] = [await lock('a'), await lock('a'), await lock(randomBytes(20_000).toString('hex'))];
-    assert.equal(a.box.length, charsOf(SIZES[0]));
+    assert.equal(a.box.length, boxChars(SIZES[0]));
     assert.equal((await lock('b'.repeat(200_000))).box.length, a.box.length, 'and is pressed together first');
-    assert.equal(long.box.length, charsOf(SIZES[1]));
+    assert.equal(long.box.length, boxChars(SIZES[1]));
     assert.equal(new Set([a.secret, b.secret, a.name, b.name, a.box, b.box]).size, 6);
-    assert.equal(nameOf(a.secret), a.name);
+    assert.equal(await nameOf(a.secret), a.name);
     await assert.rejects(lock(randomBytes(600_000).toString('hex') + randomBytes(600_000).toString('hex')), /too long to go through a link\. Save it, and open the file/);
   });
 
@@ -59,7 +59,7 @@ describe('a talk on its way to another device', () => {
     await assert.rejects(unlock(other.secret, box));
     const s = site();
     s.boxes.leave('here', n, box.replace(/^..../, (x) => (x === 'AAAA' ? 'BBBB' : 'AAAA')), T0);
-    await assert.rejects(fetched(secret, s.get), /does not open with this link, so nothing in it is shown/);
+    await assert.rejects(fetched(secret, s.way), /does not open with this link, so nothing in it is shown/);
     const bomb = gzipSync(Buffer.alloc(40_000_000)), filled = Buffer.alloc(SIZES[1]);
     filled.writeUInt32BE(bomb.length);
     bomb.copy(filled, 4);
@@ -74,18 +74,18 @@ describe('a talk on its way to another device', () => {
     assert.match(link, /^https:\/\/orrerynode\.com\/try#go=[A-Za-z0-9_-]{22}$/);
     assert.equal(qr(link).length, 29);
     for (const h of ['', '#go=', '#go=short', `${GO}${'a'.repeat(23)}`, '#q=hello', `#go=${'a'.repeat(21)}!`]) assert.equal(secretIn(h), null, h);
-    assert.equal(src('lib/qr.ts'), readFileSync(fileURLToPath(new URL('../src/qr.ts', import.meta.url)), 'utf8'), 'the code is drawn by the same lines as in a terminal');
+    for (const f of ['qr', 'moved']) assert.equal(src(`lib/${f}.ts`), readFileSync(fileURLToPath(new URL(`../src/${f}.ts`, import.meta.url)), 'utf8'), 'a page and a terminal lock it, and draw the code, with the same lines');
   });
 
   it('says so when the site is away or refuses, and shows nothing that is not a talk', async () => {
     const away = (async () => { throw new TypeError('fetch failed'); }) as unknown as typeof fetch;
-    await assert.rejects(leave('x', away), /can\u2019t reach orrerynode\.com right now/);
-    await assert.rejects(fetched('a'.repeat(22), away), /can\u2019t reach orrerynode\.com right now/);
-    await assert.rejects(fetched(null, away), { message: USED }, 'a link that was cut short asks for nothing');
+    await assert.rejects(leave('x', { get: away }), /^Error: orrerynode\.com can\u2019t be reached right now/);
+    await assert.rejects(fetched('a'.repeat(22), { get: away, site: 'https://orrerynode.com' }), /^Error: orrerynode\.com can\u2019t be reached right now/);
+    await assert.rejects(fetched(null, { get: away }), { message: USED }, 'a link that was cut short asks for nothing');
     const odd = (async () => Response.json({ box: 'AAAA' })) as unknown as typeof fetch;
-    await assert.rejects(fetched('a'.repeat(22), odd), { message: USED });
+    await assert.rejects(fetched('a'.repeat(22), { get: odd }), { message: USED });
     const no = (async () => Response.json({ error: 'There is no room.' }, { status: 503 })) as unknown as typeof fetch;
-    await assert.rejects(leave('x', no), { message: 'There is no room.' });
+    await assert.rejects(leave('x', { get: no }), { message: 'There is no room.' });
     assert.match(src('components/useAsk.ts'), /if \(!\(await openTalk\(new File\(\[text\], 'talk\.txt'\), true\)\)\) throw new Error\('What came with that link is not a talk, so nothing is shown\.'\);/);
   });
 });
@@ -124,7 +124,7 @@ describe('the boxes that wait on the site', () => {
     assert.match(route, /const no = boxes\(\)\.leave\(visitorOf\(req\.headers\), body\.name, body\.box, Date\.now\(\)\);/);
     assert.match(route, /const box = boxes\(\)\.take\(\(await read\(req, 200\)\)\?\.name, Date\.now\(\)\);/);
     assert.doesNotMatch(route + src('lib/boxes.ts'), /console\.|writeFile|appendFile|node:fs/, 'in memory, and in no log');
-    assert.ok(MOST_CHARS > charsOf(SIZES[2]) + 60 && MOST_CHARS < 1_500_000);
+    assert.ok(MOST_CHARS > boxChars(SIZES[2]) + 60 && MOST_CHARS < 1_500_000);
   });
 });
 
@@ -167,6 +167,6 @@ describe('the page a link opens', () => {
     assert.match(move, /orrerynode\.com keeps the locked box until your other device fetches it, and has no key to it: the key is in the link, in the part a browser doesn&apos;t send\./);
     assert.match(move, /What this site does see is the internet address of both devices\. Whoever has the link can open the talk/);
     assert.match(move, /leave\(talkText\(await toSave\(talkOfRun\(run, /, 'the signatures go along');
-    assert.doesNotMatch(move + src('lib/moved.ts'), /localStorage|sessionStorage|sendBeacon|https?:\/\/(?!orrerynode\.com)/);
+    assert.doesNotMatch(move + src('lib/moved.ts') + src('lib/fromlink.ts'), /localStorage|sessionStorage|sendBeacon|https?:\/\/(?!orrerynode\.com)/);
   });
 });

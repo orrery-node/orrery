@@ -13,6 +13,7 @@ import { ACCOUNT, programId } from '../src/chain/program.ts';
 import { signerOf } from '../src/keys.ts';
 import { encrypt, newEnclaveKey, openRequest, wireMessage } from '../src/seal.ts';
 import { hashesOf, signAnswer, type Call } from '../src/signed.ts';
+import { Boxes } from '../../web/src/lib/boxes.ts';
 import { readSealed } from '../../web/src/lib/passon.ts';
 
 export const skip = process.platform === 'win32';
@@ -23,7 +24,7 @@ export type Said = { role: string; content: string };
 /** Computers behind a site on a port of this one: what each of them read, and which of them are off. */
 export async function network(names: string[], open: Server[]) {
   const nodes = names.map((name) => ({ name, signs: true, wire: newEnclaveKey(), key: Keypair.generate(), address: Keypair.generate().publicKey.toBase58(), read: [] as Said[][], whole: [] as Record<string, unknown>[], off: false, says: 'It is fine.', /** Instead of `says`, by what was asked. */ answers: null as ((m: Said[]) => string) | null, runs: [] as Call[], listed: null as Keypair | null, /** With a key that is not its own. */ signsWith: null as Keypair | null })), solana = { off: true };
-  const lookups: string[] = [], held: string[] = [];
+  const lookups: string[] = [], held: string[] = [], waited: string[] = [], boxes = new Boxes();
   const s = createServer((req, res) => {
     let raw = '';
     req.on('data', (d) => (raw += d)).on('end', async () => {
@@ -33,6 +34,12 @@ export async function network(names: string[], open: Server[]) {
         if (method !== 'getAccountInfo' || solana.off) return void res.writeHead(500).end();
         const data = n && Buffer.concat([Buffer.from(ACCOUNT.Provider), Keypair.generate().publicKey.toBuffer(), (n.listed ?? n.key).publicKey.toBuffer(), Buffer.from([1, 0, 0, 0, 0x68]), Buffer.alloc(300)]);
         return void res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', id, result: { context: { slot: 1 }, value: data ? { data: [data.toString('base64'), 'base64'], owner: programId().toBase58(), lamports: 1, executable: false, rentEpoch: 0, space: data.length } : null } }));
+      }
+      // The part of the site where a talk waits for another device.
+      if (req.url === '/api/box') {
+        waited.push(raw);
+        const { name, box } = JSON.parse(raw) as { name: string; box?: string }, no = req.method === 'PUT' ? boxes.leave('here', name, box, Date.now()) : null, it = req.method === 'POST' ? boxes.take(name, Date.now()) : null;
+        return void res.writeHead(no?.status ?? (req.method === 'POST' && !it ? 404 : 200), { 'content-type': 'application/json' }).end(JSON.stringify(no ? { error: no.error } : it ? { box: it } : {}));
       }
       if (req.url !== '/api/try') return void res.writeHead(500).end();
       if (req.method === 'GET') return void res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ models: ['muse'] }));
@@ -60,7 +67,7 @@ export async function network(names: string[], open: Server[]) {
   open.push(s);
   await new Promise<void>((go) => s.listen(0, '127.0.0.1', go));
   const host = `127.0.0.1:${(s.address() as AddressInfo).port}`;
-  return { nodes, solana, lookups, held, by: `--paid-by http://${host} --rpc http://${host}/rpc` };
+  return { nodes, solana, lookups, held, waited, boxes, site: `http://${host}`, by: `--paid-by http://${host} --rpc http://${host}/rpc` };
 }
 
 export const open: Server[] = [];

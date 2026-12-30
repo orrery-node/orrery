@@ -1,11 +1,10 @@
 // Server only. The boxes that wait here for ten minutes until somebody's other device fetches them. They are kept in memory and
 // nowhere else, each can be fetched once, and there is no key to any of them on this side (lib/moved).
-import { charsOf } from './sealbox.ts';
-import { MINUTES, SIZES } from './moved.ts';
+import { boxChars, MINUTES, SIZES } from './moved.ts';
 
-const TTL = MINUTES * 60_000, NAME = /^[A-Za-z0-9_-]{22}$/, BASE64 = /^[A-Za-z0-9+/]+={0,2}$/, CHARS = new Set(SIZES.map(charsOf));
+const TTL = MINUTES * 60_000, NAME = /^[A-Za-z0-9_-]{22}$/, BASE64 = /^[A-Za-z0-9+/]+={0,2}$/, CHARS = new Set(SIZES.map(boxChars));
 /** As long as a request with the largest box in it can be. */
-export const MOST_CHARS = charsOf(SIZES[SIZES.length - 1]!) + 200;
+export const MOST_CHARS = boxChars(SIZES[SIZES.length - 1]!) + 200;
 
 export class Boxes {
   private boxes = new Map<string, { box: string; until: number }>();
