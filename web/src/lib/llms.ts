@@ -28,7 +28,6 @@ What it does not do: it has open models only (gpt-oss, Llama, DeepSeek, Qwen and
 Free, with no account, no wallet and no API key. ${SITE} pays for ${ASKS.questions} questions every ${ASKS.minutes} minutes from one address, each up to ${LONGEST.question / 1024} KB, and answers of up to ${LONGEST.answer.toLocaleString('en-US')} tokens. Programs may ask too: ${SITE}/docs#free
 
 In a browser: ${SITE}/try
-One question to up to four models, side by side: ${SITE}/models
 A link with a question filled in: ${SITE}/try#q=Your%20question. The site is never sent what follows the #.
 About the page somebody is reading: a bookmark from ${SITE}/try#this-page hands its words to a tab of theirs, which seals them.
 About a file: add it at ${SITE}/try. The browser swaps the names and numbers it finds for stand-ins, and can miss one.
@@ -37,11 +36,11 @@ In a terminal, with Node.js 22 or later:
 
 ${code('sh', ASK_LINE)}
 
-From Python, one file and nothing to install:
+From Python, one file, nothing to install:
 
 ${code('sh', PY_LINE)}
 
-A program written for the OpenAI client:
+A program for the OpenAI client:
 
 ${code('python', PY_SWAP)}
 
@@ -51,7 +50,7 @@ ${code('sh', JS_GET)}
 
 ${code('js', JS_SWAP)}
 
-As a tool for a coding agent, which can then ask about files it is not shown:
+As a tool for a coding agent, which can ask about files it is not shown:
 
 ${code('sh', FOR_CLAUDE)}
 
@@ -61,7 +60,7 @@ The npm package \`${NPM_PACKAGE}\` runs a router on your computer that speaks th
 
 ${code('sh', FREE_ROUTER)}
 
-Past the free questions, ${PAID_USD} an answer: ${SITE}/docs#paid. Your own wallet: ${SITE}/docs. The lines for each tool: ${SITE}/integrations.
+Past the free questions, ${PAID_USD} an answer: ${SITE}/docs#paid. Your own wallet: ${SITE}/docs. Each tool: ${SITE}/integrations.
 
 ## Run a node
 

@@ -187,7 +187,7 @@ orrery router --paid-by desk.example.com --pay wallet.json --per-day 1     # eve
 
 `--most` (0.05 dollars) is the most `ask` pays for one answer, and `--per-day` (1 dollar) is what a router spends in a day. A program of your own pays through any x402 client: `await ask(question, { fetch: wrapFetchWithPayment(fetch, client) })` with the desk's `ask.js`. You pay the node out of what comes in and keep the difference; `--per-answer` cannot go above `--charge`. The network fee of each payment is the desk’s, 0.00001 SOL, so its wallet needs a little of that too. The desk is paid and cannot read the question. The node reads it and is not told who paid. The transfer itself is on Solana, so anybody can see that this wallet paid this desk, and not what for.
 
-From 1.22.0, a desk can sell answers in advance, as a key. `orrery desk --charge 0.02 --prepaid` sells 50, 250 or 1,000 of them for one payment, and whoever buys gets one line to use like any API key:
+From 1.23.0, a desk can sell answers in advance, as a key. `orrery desk --charge 0.02 --prepaid` sells 50, 250 or 1,000 of them for one payment, and whoever buys gets one line to use like any API key:
 
 ```bash
 orrery key buy 50 --at desk.example.com --pay wallet.json
@@ -541,7 +541,7 @@ If you can set the address of its OpenAI API, yes: `http://127.0.0.1:7171/v1`, w
 |---|---|
 | `orrery ask "<question>"` | asks a model and prints the answer: through your own router, or with no router and no wallet when a site pays (`--paid-by`) |
 | `orrery desk` | private AI for the visitors of your website: their browser seals each question, your wallet pays (`--origin`, `--per-answer`, `--per-day`, `--per-visitor`, `--model`); with `--members ana,bo`, for the people you name and nobody else; with `--holders <token>`, for whoever holds that token, so many questions a day; with `--charge 0.01`, whoever asks pays you with x402 |
-| `orrery key buy <50, 250 or 1000> --at <site> --pay <keypair.json>` | from 1.22.0: answers paid for in advance, as one line to use like an API key. The site that sells it never sees it; `orrery key` lists yours |
+| `orrery key buy <50, 250 or 1000> --at <site> --pay <keypair.json>` | from 1.23.0: answers paid for in advance, as one line to use like an API key. The site that sells it never sees it; `orrery key` lists yours |
 | `orrery desk invite <name…>` | prints the line to send each of those people (`--at` your desk's address); nothing is stored |
 | `orrery mcp` | an MCP server on stdio for agents, in front of your running router (`--router`) |
 | `orrery mcp --paid-by <site>` | the same for an agent on a computer with no wallet and no router: a site pays for `ask`, and `--files <folder>` lets the agent ask about files it never sees, and `--web` about web pages |
