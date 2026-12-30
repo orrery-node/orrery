@@ -76,6 +76,7 @@ import { recordLines, sawText } from './watched.ts';
 import { quote, quoteKind, renderQuote } from '../quote.ts';
 import { capped, workCap } from './workcap.ts';
 import { privacySentence, receiptHeader, type Path, type Seal } from '../privacy.ts';
+import { effortOf, refusesEffort } from '../effort.ts';
 import { LOCAL_RECEIPT, LocalServer, localSize } from './local.ts';
 import { inFirstDays, mayOpenToNewcomer, newcomerFirst, NEWCOMER_DEPOSIT, NEWCOMER_ROUTES, opensConversation } from './newcomers.ts';
 import { answerCheck, asksCheck, checkFrame, checkHeaders, checkLine, withCheck, type AnswerCheck } from './answercheck.ts';
@@ -2254,7 +2255,13 @@ export class Router {
     const local = this.local!, model = String(body.model);
     let r: Response;
     try {
+      const { reasoning_effort: effort, ...usual } = body, told = effortOf(effort);
       r = await local.ask('chat/completions', body);
+      // As a node does: a model that cannot be told how long to think answers the way it always would.
+      if (told && (r.status === 400 || r.status === 422)) {
+        const said = await r.text().catch(() => '');
+        r = refusesEffort(r.status, said) ? await local.ask('chat/completions', usual) : new Response(said, { status: r.status, headers: r.headers });
+      }
       if (r.status >= 500) {
         await r.body?.cancel().catch(() => undefined);
         throw new Error(`it answered ${r.status}`);
@@ -2751,6 +2758,8 @@ export class Router {
             const dropped = 'the provider dropped the stream and no other provider could resume it';
             if (anth?.kind === 'anthropic') res.write(`event: error\ndata: ${JSON.stringify(anthropicError(502, dropped))}\n\n`);
             if (anth?.kind === 'responses') res.write(`event: error\ndata: ${JSON.stringify({ type: 'error', code: 'provider_dropped', message: dropped })}\n\n`);
+            // Without this an app takes half an answer for all of it: a chat stream that just stops looks like one that is done.
+            if (!anth) res.write(`data: ${JSON.stringify({ error: { message: dropped, type: 'api_error', code: 'provider_dropped' } })}\n\n`);
             res.end();
             return;
           }

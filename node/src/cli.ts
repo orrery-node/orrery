@@ -50,8 +50,9 @@ import { mcpPrivate, mcpNear, rootSpendHint, serveMcp, type McpOptions } from '.
 import { inAYear, rowsIn, type Comes, type Statement } from './statement.ts';
 import { hold } from './check.ts';
 import { calendarOf, CALLED, dueOf, titleOf, todayNo } from './due.ts';
-import { effortIn } from './effort.ts';
-import { besideEachOther, fill, languageIn, paperOf, partFor, textOf, toLookAt, type Part } from './translating.ts';
+import { effortIn, refusesEffort } from './effort.ts';
+import { besideEachOther, fill, languageIn, paperOf, partFor, textOf, toLookAt, WRITES_WELL, type Part } from './translating.ts';
+import { asRead } from './translate.ts';
 import { aheadText, changesText, chargesOn, contractLines, goesOutIn, goesOutText, heldIn, heldText, labsOn, linesText, resultsIn, resultsText, statementOn, versionsIn, worthIn, worthText } from './letter.ts';
 import { lookedLine, lookUp } from './amounts.ts';
 import { datedLine, lookUpDays, lookUpDaysOf } from './days.ts';
@@ -77,7 +78,7 @@ import { paidRouter } from './router/paidby.ts';
 import { askRouter, Refused, pickSizes, privateNodes, renderReceipts, runAgent, type Listed } from './agent.ts';
 import { stoodIn, whoIn, type Who } from './findprivate.ts';
 import { agentKeeper, keeper, standsFor, type Keeper } from './kept.ts';
-import { veil, type Hidden } from './veil.ts';
+import { inOtherLetters, veil, type Hidden } from './veil.ts';
 import { readSigned } from './signed.ts';
 import { checked, isRecord, recorder, type Recorder } from './record.ts';
 import { step, summary, timeOf, type Broken, type Found } from './recorded.ts';
@@ -195,7 +196,7 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
       --model <id> --private (your own router only: seal it to a verified enclave) --router <url> --json
       in a pipe, what is piped in goes after the question: git diff | ${CLI} ask "What could break here?"
       --tor or --proxy <url>: the site does not see your address either
-  ${CLI} translate <file> --into <language>    a whole paper in another language: a PDF, a Word file, an email or text. The names, addresses and account numbers in it stay on this computer, its parts go to the nodes side by side, each sealed, and when they are back every number, date and name is looked up again here, with no AI. What doesn't match is named by its paragraph
+  ${CLI} translate <file> --into <language>    a whole paper in another language: a PDF, a Word file, an email or text. The names, addresses and account numbers it finds stay on this computer, the parts of the paper go to the nodes side by side, each sealed, and when they are back every number, date and name is looked up again here, with no AI. What doesn't match is named by its paragraph
       --out letter.html  writes a page with the original and the translation beside each other. Any other name gets the translation as text
       --look           prints the words as they would go, and sends nothing
       --budget <usd>   the most all of it may cost. --model <id>, --private (only to a verified enclave), --effort <low, medium or high, default low>
@@ -1517,12 +1518,13 @@ async function translatePaper() {
   try { had = file ? readFileSync(expand(file)) : await buffer(process.stdin); } catch { throw new Error(`${file} could not be opened`); }
   const name = file ? basename(file) : 'the paper', text = (await wordsIn(had).catch((e: Error) => { throw new Error(`${name} ${e.message}. Save its words as text first`); })).trim();
   if (!text) throw new Error(`${name} has no words in it to read. A scan is a picture`);
-  const paper = paperOf(name, text), names = keeper(), n = (k: number, one: string) => `${k.toLocaleString('en-US')} ${one}${k === 1 ? '' : 's'}`;
+  const names = keeper(), n = (k: number, one: string) => `${k.toLocaleString('en-US')} ${one}${k === 1 ? '' : 's'}`;
   // All of it is read for names first: somebody who signs on the last page is named on the first.
-  names.out(paper.paragraphs.join('\n\n'));
+  names.out(asRead(text));
+  const paper = paperOf(name, text, names.list()), others = inOtherLetters(text) ? ' Names are looked for in Latin letters only, and this paper is written in others.' : '';
   if (has('look')) {
     console.log(paper.parts.map((which) => partFor(paper, which, into, names).text).join('\n\n'));
-    process.stderr.write(`\n${names.list().map((h) => `${h.as}  ${h.show}`).join('\n') || 'no names or numbers were found'}\n\nThese are the words as they would go, ${paper.parts.length === 1 ? 'in one part' : `in ${paper.parts.length} parts`}. Nothing was sent. It can miss a name: look before you send.\n`);
+    process.stderr.write(`\n${names.list().map((h) => `${h.as}  ${h.show}`).join('\n') || 'no names or numbers were found'}\n\nThese are the words as they would go, ${paper.parts.length === 1 ? 'in one part' : `in ${paper.parts.length} parts`}. Nothing was sent.${others} It can miss a name: look before you send.\n`);
     return;
   }
   const wide = process.stderr.columns || 80, ink = process.stderr.isTTY ? inkOf(process.env) : PLAIN, said = (label: string, t: string) => { if (!json) process.stderr.write(`${row(label, t, wide, ink)}\n`); };
@@ -1532,14 +1534,19 @@ async function translatePaper() {
   if (refused) throw new Error(refused);
   if (!site && !named) throw new Error(`the router lists no model yet; see ${CLI} models`);
   const model = priv && !/:/.test(named!) ? `${named}:private` : named, conn = rpcConnection(rpc()), listedKey = listedOn(conn), purse = purseOf(conn), holding = site ? await holdingTo(site) : null, task = jobOf('translate', budget, priv);
-  const whole = new Map<number, string>(), read = new Map<string, number>(), at0 = Date.now();
-  let units = 0, asked = 0;
+  const whole = new Map<number, string>(), bare = new Set<number>(), read = new Map<string, number>(), at0 = Date.now();
+  let units = 0, asked = 0, first = site && !named ? WRITES_WELL : undefined, tells: Record<string, unknown> = { reasoning_effort: effort };
   said('paper', `${name}, ${n(paper.paragraphs.length, 'paragraph')} into ${into.name}`);
   said('kept here', names.said() ? `${names.said()}. The nodes read stand-ins such as ${standsFor(names.list())}` : 'nothing: no names or numbers were found');
+  if (others) said('', others.trim());
   const toOne = async (p: Part): Promise<{ answer: string; cut: boolean }> => {
+    const bySite = (m: string | null | undefined) => askSite({ site: site!, ...mine!.with, ...(holding ? { pass: holding.pass } : {}), question: `${p.system}\n\n${p.asks}`, attached: p.text, model: m, effort, listedKey, get: fetchPeer, ...(purse ? { pay: purse.forOne() } : {}) }).then((a) => { mine!.took(); return { answer: a.answer, cut: a.cut, by: a.node.name, cost: a.charged?.usd ?? a.cost }; });
+    const byRouter = () => askRouter(at, model!, [{ role: 'system', content: p.system }, { role: 'user', content: `${p.asks}\n\n${p.text}` }], () => undefined, task, tells).then((a) => ({ answer: plain(a.text), cut: a.finish === 'length' || !a.whole, by: a.receipt?.node ?? 'the node that answered', cost: a.receipt?.cost ?? null }));
     const r = site
-      ? await askSite({ site, ...mine!.with, ...(holding ? { pass: holding.pass } : {}), question: `${p.system}\n\n${p.asks}`, attached: p.text, model, effort, listedKey, get: fetchPeer, ...(purse ? { pay: purse.forOne() } : {}) }).then((a) => { mine!.took(); return { answer: a.answer, cut: a.cut, by: a.node.name, cost: a.charged?.usd ?? a.cost }; })
-      : await askRouter(at, model!, [{ role: 'system', content: p.system }, { role: 'user', content: `${p.asks}\n\n${p.text}` }], () => undefined, task, { reasoning_effort: effort }).then((a) => ({ answer: plain(a.text), cut: a.finish === 'length', by: a.receipt?.node ?? 'the node that answered', cost: a.receipt?.cost ?? null }));
+      // The larger model first. When no computer that has it is up, whichever the site picks.
+      ? await bySite(first ?? model).catch((e: Error) => { if (!first || e instanceof SiteSaid) throw e; first = undefined; return bySite(model); })
+      // An enclave behind a node turns the word away itself, and nobody on the way there can take it out for it.
+      : await byRouter().catch((e: Error) => { if (!tells.reasoning_effort || !(e instanceof Refused) || !refusesEffort(e.status, e.message)) throw e; tells = {}; return byRouter(); });
     units += Math.round(Number(r.cost ?? 0) * 1e6);
     asked++;
     read.set(r.by, (read.get(r.by) ?? 0) + 1);
@@ -1547,7 +1554,7 @@ async function translatePaper() {
   };
   let done = 0;
   const stopped = await throughAll(paper.parts.map((_, k) => String(k)), site ? 1 : 4, async (key) => {
-    const left = await fill(paper, paper.parts[Number(key)]!, into, names, whole, toOne);
+    const left = await fill(paper, paper.parts[Number(key)]!, into, names, whole, toOne, bare);
     if (left.length) throw new Beside(`${left.length === 1 ? `paragraph ${left[0]! + 1}` : `${left.length} paragraphs from ${left[0]! + 1} on`} did not come back`);
     done++;
     if (paper.parts.length > 1) said(`${done} of ${paper.parts.length}`, `paragraphs ${paper.parts[Number(key)]![0]! + 1} to ${paper.parts[Number(key)]!.at(-1)! + 1}`);
@@ -1557,7 +1564,7 @@ async function translatePaper() {
     again: (k, waits) => said('again', `${n(k, 'part')} got no answer and ${k === 1 ? 'is' : 'are'} asked about once more${waits ? `, in ${waits / 1000} seconds` : ''}`),
   });
   if (!whole.size) throw new Error(stopped ? stopped.replace(/\.$/, '') : `nothing of ${name} came back translated. Ask again, or name another model with --model`);
-  const look = toLookAt(paper, whole, into, names.list()), gone = paper.paragraphs.length - whole.size;
+  const look = toLookAt(paper, whole, into, names.list(), bare), gone = paper.paragraphs.length - whole.size;
   if (out) writeFileSync(expand(out), /\.html?$/i.test(out) ? besideEachOther(paper, whole, into, look) : textOf(paper, whole));
   if (json) console.log(JSON.stringify({ paper: name, into: into.name, model, paragraphs: paper.paragraphs.map((p, i) => ({ from: p, to: whole.get(i) ?? null, look: look.find((l) => l.at === i)?.says ?? [] })), keptHere: names.list().length, cost: (units / 1e6).toFixed(6) }));
   else if (!out) process.stdout.write(`${process.stdout.isTTY ? '\n' : ''}${textOf(paper, whole)}${process.stdout.isTTY ? '\n' : ''}`);
@@ -1567,7 +1574,7 @@ async function translatePaper() {
   if (real.length > 8) said('', `and ${real.length - 8} more${out ? '' : '. --out letter.html has all of them beside the original'}`);
   said('paid', `$${(units / 1e6).toFixed(6)} ${site ? `by ${site.host}` : 'from your wallet'}, for ${n(asked, 'answer')} from ${read.size === 1 ? [...read.keys()][0] : `${read.size} computers`} in ${Math.max(1, Math.round((Date.now() - at0) / 1000))} s`);
   if (out) said('written', `${out}${/\.html?$/i.test(out) ? ', both beside each other' : ''}`);
-  if (gone) throw new Error(`${n(gone, 'paragraph')} of ${paper.paragraphs.length} ${gone === 1 ? 'is' : 'are'} not translated and ${gone === 1 ? 'stands' : 'stand'} there the way ${gone === 1 ? 'it was' : 'they were'}${stopped ? `: ${stopped.replace(/\.$/, '')}` : ''}`);
+  if (gone) throw new Error(`${n(gone, 'paragraph')} of ${paper.paragraphs.length} ${gone === 1 ? 'is' : 'are'} not translated${out && /\.html?$/i.test(out) ? `, and ${gone === 1 ? 'has' : 'have'} nothing beside ${gone === 1 ? 'it' : 'them'}` : ` and ${gone === 1 ? 'stands' : 'stand'} there the way ${gone === 1 ? 'it was' : 'they were'}`}${stopped ? `: ${stopped.replace(/\.$/, '')}` : ''}`);
 }
 /** `orrery batch <requests.jsonl>`: every request in a file, and the answers in another. */
 async function askBatch() {

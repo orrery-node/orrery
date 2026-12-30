@@ -138,6 +138,11 @@ createServer(async (req, res) => {
     res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: { message: `The model ${body.model} does not support Chat Completions API` } }));
     return;
   }
+  // MOCK_NO_THINKING: a model that cannot think, on a server that turns a request away for saying how long it should.
+  if (process.env.MOCK_NO_THINKING && body.reasoning_effort !== undefined) {
+    res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: { message: `"${body.model}" does not support thinking` } }));
+    return;
+  }
   const prompt = JSON.stringify(body.messages ?? '');
   const promptTokens = Math.max(1, Math.ceil(prompt.length / 4));
   // With MOCK_MAX_MODEL_LEN a prompt and its max_tokens beyond that are refused the way vLLM refuses them.

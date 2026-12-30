@@ -1,14 +1,15 @@
 'use client';
 
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import { attach, attachWords, PASTED, wentWith, type Attached } from '@/lib/attach';
+import { attach, attachWords, PASTED, wentWith } from '@/lib/attach';
 import { LETTER, LETTER_NAME } from '@/data/letter';
 import type { Paid } from '@/lib/live';
-import { asksInto, ENGLISH, LANGUAGES, lookedAt, MOST_PARTS, readersOwn, type To } from '@/lib/translate';
-import { fillPaper, paperFrom, partOf, type Heard, type Paper } from '@/lib/translated';
-import { listOf, pieces, staying } from '@/lib/veil';
+import { asksInto, ENGLISH, LANGUAGES, lookedAt, MOST_PARTS, readersOwn, UNNUMBERED, type To } from '@/lib/translate';
+import { fillPaper, paperFrom, partOf, textOf, type Heard, type Paper } from '@/lib/translated';
+import { inOtherLetters, listOf, pieces, staying } from '@/lib/veil';
 
 const KINDS = '.pdf,.docx,.eml,.txt,.md,application/pdf,message/rfc822,text/plain';
+const NOT_LATIN = 'It knows names in Latin letters only, and any other name goes along as it is written. Look before you send.';
 /** This site pays for so many in ten minutes. */
 const AT_ONCE = 5;
 const COUNT = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
@@ -20,30 +21,40 @@ const finder = () => import('@/lib/findprivate').catch(() => { throw new Error('
 export default function TranslateBox() {
   const [paper, setPaper] = useState<Paper | null>(null), [sample, setSample] = useState(true);
   const [to, setTo] = useState<To>(ENGLISH), [made, setMade] = useState<To>(ENGLISH);
-  const [said, setSaid] = useState<ReadonlyMap<number, string>>(new Map()), [parts, setParts] = useState<Record<number, Heard>>({}), [paid, setPaid] = useState<Paid[]>([]);
-  const [words, setWords] = useState(''), [busy, setBusy] = useState(false), [over, setOver] = useState(false), [copied, setCopied] = useState(false);
+  const [said, setSaid] = useState<ReadonlyMap<number, string>>(new Map()), [parts, setParts] = useState<Record<number, Heard>>({}), [paid, setPaid] = useState<Paid[]>([]), [bare, setBare] = useState<ReadonlySet<number>>(new Set());
+  const [words, setWords] = useState(''), [busy, setBusy] = useState(false), [opening, setOpening] = useState(false), [over, setOver] = useState(false), [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null), [note, setNote] = useState<string | null>(null);
-  const input = useRef<HTMLInputElement>(null), own = useRef<To>(ENGLISH), chose = useRef(false);
+  const input = useRef<HTMLInputElement>(null), own = useRef<To>(ENGLISH), chose = useRef(false), latest = useRef(0);
 
-  const empty = () => { setSaid(new Map()); setParts({}); setPaid([]); setNote(null); setError(null); };
-  const take = async (f: Attached, made_up = false) => {
-    const { keepBack } = await finder();
-    empty();
-    setPaper(paperFrom(keepBack(f)));
-    setSample(made_up);
-    setWords('');
-    if (!chose.current) setTo(made_up && own.current.code === 'de' ? ENGLISH : own.current);
+  const empty = () => { setSaid(new Map()); setParts({}); setPaid([]); setBare(new Set()); setNote(null); setError(null); };
+  /** Opens a paper. Until it is there nothing is sent: what is on the page is the one before. */
+  const take = async (reads: () => { name: string; text: string } | Promise<{ name: string; text: string }>, made_up = false) => {
+    const mine = ++latest.current;
+    setOpening(true);
+    try {
+      const [f, { alsoFound }] = await Promise.all([reads(), finder()]);
+      if (mine !== latest.current) return;
+      const next = paperFrom(f, (text) => alsoFound(text, text, []));
+      empty();
+      setPaper(next);
+      setSample(made_up);
+      setWords('');
+      if (!chose.current) setTo(made_up && own.current.code === 'de' ? ENGLISH : own.current);
+    } catch (e) {
+      if (mine === latest.current) setError((e as Error).message);
+    } finally {
+      if (mine === latest.current) setOpening(false);
+    }
   };
+  const letter = () => void take(() => ({ name: LETTER_NAME, text: LETTER }), true);
   useEffect(() => {
     own.current = readersOwn(navigator.languages ?? []);
-    void take({ name: LETTER_NAME, text: LETTER }, true).catch((e: Error) => setError(e.message));
+    letter();
     // Once, when the page opens.
   }, []);
 
-  const add = async (f: File) => {
-    try { await take(await attach(f.name, new Uint8Array(await f.arrayBuffer().catch(() => { throw new Error(`${f.name} could not be opened.`); })))); } catch (e) { setError((e as Error).message); }
-  };
-  const paste = (text: string) => { try { void take(attachWords(PASTED, text)).catch((e: Error) => setError(e.message)); } catch (e) { setError((e as Error).message); } };
+  const add = (f: File) => take(async () => attach(f.name, new Uint8Array(await f.arrayBuffer().catch(() => { throw new Error(`${f.name} could not be opened.`); }))));
+  const paste = (text: string) => void take(async () => attachWords(PASTED, text));
 
   // Anywhere on the page: a file let go beside the box would otherwise open in place of the page.
   const drop = useRef(add), free = useRef(!busy);
@@ -66,9 +77,9 @@ export default function TranslateBox() {
 
   const left = paper ? paper.paragraphs.length - (made.code === to.code ? said.size : 0) : 0, begun = said.size > 0 && made.code === to.code, whole = !!paper && !busy && begun && !left;
   const go = async () => {
-    if (busy || !paper || !left) return;
+    if (busy || opening || !paper || !left) return;
     const have = begun ? said : new Map<number, string>();
-    if (!begun) { setSaid(new Map()); setParts({}); }
+    if (!begun) { setSaid(new Map()); setParts({}); setBare(new Set()); }
     setMade(to);
     setError(null);
     setNote(null);
@@ -77,6 +88,7 @@ export default function TranslateBox() {
       said: setSaid,
       on: (k, h) => setParts((x) => ({ ...x, [k]: h })),
       paid: (p) => setPaid((x) => [...x, p]),
+      bare: (i) => setBare((x) => new Set([...x, i])),
     }, (url, init) => fetch(url, init), { again: (n, ms) => setNote(`${n === 1 ? 'One part is' : `${cap(COUNT[n] ?? String(n))} parts are`} missing something. Asking once more${ms ? ` in ${ms / 1000} seconds` : ''}.`) }).catch((e: Error) => e.message);
     setNote(null);
     setError(stopped);
@@ -84,16 +96,17 @@ export default function TranslateBox() {
   };
 
   const here = staying(paper?.hidden), such = here.find((h) => h.kind === 'name') ?? here[0];
-  const looks = useMemo(() => new Map(paper ? [...said].flatMap(([i, t]) => { const l = lookedAt(paper.paragraphs[i]!, t, made, paper.hidden); return l.length ? [[i, l] as const] : []; }) : []), [paper, said, made]);
+  const looks = useMemo(() => new Map(paper ? [...said].flatMap(([i, t]) => { const l = [...(bare.has(i) ? [UNNUMBERED] : []), ...lookedAt(paper.paragraphs[i]!, t, made, paper.hidden)]; return l.length ? [[i, l] as const] : []; }) : []), [paper, said, made, bare]);
   // A paragraph is looked at once the computer is done with it, and not while it is being written.
   const partBy = new Map(paper?.parts.flatMap((which, k) => which.map((i) => [i, k] as const)) ?? []), settled = (i: number) => !busy || parts[partBy.get(i)!]?.is === 'done';
-  const text = paper ? paper.paragraphs.flatMap((_, i) => said.get(i) ?? []).join('\n\n') : '', cost = (paid.reduce((n, p) => n + Math.round(Number(p.cost ?? 0) * 1e6), 0) / 1e6).toFixed(6);
+  const text = paper ? textOf(paper, said) : '', cost = (paid.reduce((n, p) => n + Math.round(Number(p.cost ?? 0) * 1e6), 0) / 1e6).toFixed(6);
   const copy = () => void navigator.clipboard.writeText(text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1400); }, () => setError('This browser does not let a page copy. Save it as a file instead.'));
   const save = () => {
     const url = URL.createObjectURL(new Blob([`\ufeff${text}\n`], { type: 'text/plain;charset=utf-8' }));
     Object.assign(document.createElement('a'), { href: url, download: `${paper!.name.replace(/\.[^.]*$/, '')} in ${made.name.replace(', ', ' ')}.txt` }).click();
     setTimeout(() => URL.revokeObjectURL(url), 60_000);
   };
+  const others = useMemo(() => !!paper && inOtherLetters(paper.paragraphs.join('\n')), [paper]);
   const count = paper?.paragraphs.join(' ').match(/\S+/g)?.length ?? 0, waits = paper ? paper.parts.length - AT_ONCE : 0;
 
   return (
@@ -113,7 +126,7 @@ export default function TranslateBox() {
                 {LANGUAGES.map((l) => <option key={l.code} value={l.code}>{l.name}</option>)}
               </select>
             </label>
-            <button type="button" className={whole ? 'pill pill--gray' : 'pill'} disabled={busy || whole} onClick={() => void go()}>{busy ? 'Translating' : whole ? 'Translated' : begun ? 'Translate the rest' : 'Translate it'}</button>
+            <button type="button" className={whole ? 'pill pill--gray' : 'pill'} disabled={busy || opening || whole} onClick={() => void go()}>{busy ? 'Translating' : opening ? 'Opening it' : whole ? 'Translated' : begun ? 'Translate the rest' : 'Translate it'}</button>
           </div>
         )}
       </div>
@@ -122,7 +135,7 @@ export default function TranslateBox() {
       {note && <p className="trl__note" role="status">{note}</p>}
       {whole && (
         <p className="trl__said" role="status">
-          {looks.size ? <><b>Look at {looks.size === 1 ? 'one paragraph' : `${COUNT[looks.size] ?? looks.size} paragraphs`} again.</b> {looks.size === 1 ? 'It is' : 'They are'} marked below. Every other number, date and name came through.</> : <><b>Every paragraph is there, with every number, date and name in it.</b> Your browser looked each one up. Whether a sentence says the same is more than it can tell.</>}
+          {looks.size ? <><b>Look at {looks.size === 1 ? 'one paragraph' : `${COUNT[looks.size] ?? looks.size} paragraphs`} again.</b> {looks.size === 1 ? 'It is' : 'They are'} marked below. Every other number, date and name came through.</> : <><b>{paper!.more ? 'Every paragraph this page took is there' : 'Every paragraph is there'}, with every number, date and name in it.</b> Your browser looked each one up. Whether a sentence says the same is more than it can tell.</>}
         </p>
       )}
 
@@ -160,16 +173,16 @@ export default function TranslateBox() {
         {waits > 0 && !whole && <p>It goes in {paper!.parts.length} parts, and this site pays for {COUNT[AT_ONCE]} of them every ten minutes. Press once more for the rest.</p>}
         {paper && (
           <p>
-            {here.length ? <><b>{cap(listOf(here))} {here.length === 1 ? 'stays' : 'stay'} in this browser.</b> The computer that translates reads stand-ins such as {such!.as}, and your browser puts the real ones back. It can miss one, so look before you send.</> : <><b>Your browser found no names or account numbers to keep back.</b> It can miss one, so look before you send.</>}
+            {here.length ? <><b>{cap(listOf(here))} {here.length === 1 ? 'stays' : 'stay'} in this browser.</b> The computer that translates reads stand-ins such as {such!.as}, and your browser puts the real ones back. {others ? NOT_LATIN : 'It can miss one, so look before you send.'}</> : <><b>Your browser found no names or account numbers to keep back.</b> {others ? NOT_LATIN : 'It can miss one, so look before you send.'}</>}
             {whole && paid.length > 0 && <> This site paid ${cost} for the translation.</>}
           </p>
         )}
         <div className="trl__acts">
-          {begun && !busy && <button type="button" onClick={copy}>{copied ? 'Copied' : 'Copy the translation'}</button>}
+          {begun && !busy && <button type="button" onClick={copy}>{copied ? 'Copied' : left ? 'Copy it, the rest as it was' : 'Copy the translation'}</button>}
           {begun && !busy && <button type="button" onClick={save}>Save it as text</button>}
           {paper && !busy && <button type="button" onClick={() => input.current?.click()}>{sample ? 'Add your paper' : 'Another paper'}</button>}
-          {paper && !busy && <button type="button" onClick={() => { empty(); setPaper(null); }}>Paste words</button>}
-          {!paper && <button type="button" onClick={() => void take({ name: LETTER_NAME, text: LETTER }, true)}>Show the letter</button>}
+          {paper && !busy && <button type="button" onClick={() => { latest.current++; setOpening(false); empty(); setPaper(null); }}>Paste words</button>}
+          {!paper && <button type="button" onClick={letter}>Show the letter</button>}
         </div>
         {paper && here.length > 0 && (
           <details>

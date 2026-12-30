@@ -7,10 +7,10 @@ import { Keypair } from '@solana/web3.js';
 import { signerOf } from '../src/keys.ts';
 import { encrypt, mlkemKey, mlkemMessage, newEnclaveKey, openRequest, padFrame, wireMessage, type SealedBox } from '../src/seal.ts';
 import { LETTER, LETTER_NAME } from '../../web/src/data/letter.ts';
-import { findPrivate, keepBack } from '../../web/src/lib/findprivate.ts';
+import { alsoFound, findPrivate, keepBack } from '../../web/src/lib/findprivate.ts';
 import { LONG_BYTES } from '../../web/src/lib/sealbox.ts';
-import { asWritten, ENGLISH, LANGUAGES, lookedAt, MOST_PARTS, paragraphsIn, partsOf, partText, readersOwn, saidIn, TRANSLATES, type To } from '../../web/src/lib/translate.ts';
-import { fillPaper, paperFrom, partOf, WRITES_WELL, type Heard, type Paper } from '../../web/src/lib/translated.ts';
+import { asRead, asWritten, ENGLISH, isNumbered, LANGUAGES, lookedAt, MOST_PARTS, paragraphsIn, partsOf, partText, readersOwn, saidIn, TRANSLATES, type To } from '../../web/src/lib/translate.ts';
+import { fillPaper, paperFrom, partOf, textOf, WRITES_WELL, type Heard, type Paper } from '../../web/src/lib/translated.ts';
 import { staying, veil } from '../../web/src/lib/veil.ts';
 
 const src = (p: string) => readFileSync(new URL(`../../web/src/${p}`, import.meta.url), 'utf8');
@@ -42,6 +42,8 @@ function site(say: (asked: string, by: string, nth: number) => string | { status
   return { get, asked, bodies, to };
 }
 const file = (text: string, name = 'letter.txt') => keepBack({ name, text });
+/** As the page opens one. */
+const paperOn = (f: { name: string; text: string }): Paper => paperFrom(f, (text) => alsoFound(text, text, []));
 /** Sends a paper through and keeps what the page would. */
 async function send(s: ReturnType<typeof site>, paper: Paper, to: To = ENGLISH, have: ReadonlyMap<number, string> = new Map()) {
   let said: ReadonlyMap<number, string> = have, seen = 0;
@@ -74,17 +76,42 @@ describe('a paper, cut into parts', () => {
     }
   });
   it('takes no more of a paper than this page has room for, and says how much it left out', () => {
-    const paper = paperFrom(file(Array.from({ length: 90 }, () => LONG.split('\n\n')[0]).join('\n\n')));
+    const paper = paperOn(file(Array.from({ length: 90 }, () => LONG.split('\n\n')[0]).join('\n\n')));
     assert.equal(paper.parts.length, MOST_PARTS);
     assert.equal(paper.paragraphs.length + paper.more, 90);
     assert.ok(paper.more > 0);
-    assert.equal(paperFrom(file(LETTER)).more, 0);
+    assert.equal(paperOn(file(LETTER)).more, 0);
   });
   it('finds the paragraphs in an answer by their numbers, whatever a model puts around them', () => {
     assert.deepEqual([...saidIn('Sure!\n=== 1 ===\nDear Ms Hartwell,\n\n**=== 2 ===**\nThe rent\ngoes up.\n=== 4 === on the same line\n=== 9 ===\nnobody asked', [0, 1, 3])], [[0, 'Dear Ms Hartwell,'], [1, 'The rent\ngoes up.'], [3, 'on the same line']]);
     assert.deepEqual([...saidIn('```\n=== 3 ===\nHello\n```', [2])], [[2, 'Hello']]);
     assert.deepEqual([...saidIn('Just the paragraph.', [6])], [[6, 'Just the paragraph.']]);
     assert.deepEqual([...saidIn('Two of them, and no numbers.', [6, 7])], []);
+  });
+  it('keeps the rows of a bill under each other', () => {
+    const rows = ['01/04/2026 99213 Office visit, the first one of the year in this practice 185.00', '01/05/2026 80053 Comprehensive metabolic panel, drawn at the same visit 92.00', '01/06/2026 85025 Complete blood count with everything that belongs to it 48.00'];
+    assert.deepEqual(paragraphsIn(rows.join('\n')), [rows.join('\n')]);
+  });
+  it('cuts a sentence without an end between two words, and never inside a name that stays here', () => {
+    const who = 'Mina Hartwell-Obermoser', hidden = [{ kind: 'name' as const, as: 'Person A', show: who, words: [who, 'Hartwell-Obermoser'] }];
+    for (let k = 660; k < 720; k += 3) {
+      const text = `${'W\u00f6rter '.repeat(200).slice(0, k).trimEnd()} ${who} ${'Mehr '.repeat(120)}`.trim(), p = paragraphsIn(text, hidden);
+      assert.equal(p.join(' ').replace(/\s+/g, ' '), text.replace(/\s+/g, ' '), String(k));
+      assert.equal(p.filter((x) => x.includes(who)).length, 1, String(k));
+      assert.ok(p.every((x) => x.length <= 900));
+    }
+    for (const x of paragraphsIn('Am 5. Januar kam Herr Dr. Wren in die Wohnung Nr. 17 und sprach '.repeat(30))) assert.doesNotMatch(x, /(?:\b5|Dr|Nr)\.$/);
+  });
+  it('sends a line of its own that looks like one of the numbers as something else, so no paragraph takes the place of another', () => {
+    const own = ['Eins', '=== 3 ===\nZwei', '** == 2024 == **\nDrei'], sent = partText(own, [0, 1, 2]);
+    assert.deepEqual([...sent.matchAll(/^=== \d+ ===$/gm)].map((m) => m[0]), ['=== 1 ===', '=== 2 ===', '=== 3 ===']);
+    assert.deepEqual([...saidIn(sent, [0, 1, 2])], [[0, 'Eins'], [1, '= 3 =\nZwei'], [2, '** = 2024 = **\nDrei']]);
+    assert.deepEqual([isNumbered(sent), isNumbered('I am sorry, but I cannot help with that.')], [true, false]);
+  });
+  it('is quick on an answer that is nothing but spaces', () => {
+    const at = performance.now();
+    for (const t of [' '.repeat(200_000), `${'='.repeat(100_000)}${' '.repeat(100_000)}`, `${' '.repeat(99_999)}\n`.repeat(2)]) saidIn(t, [0]);
+    assert.ok(performance.now() - at < 1_000, String(performance.now() - at));
   });
   it('takes the reader\u2019s own language where it is one of them', () => {
     assert.deepEqual([['de-AT', 'en'], ['zh-TW'], ['zh-CN'], ['no'], ['eo', 'fr'], ['eo'], []].map((l) => readersOwn(l).name), ['German', 'Chinese, traditional', 'Chinese, simplified', 'Norwegian', 'French', 'English', 'English']);
@@ -112,6 +139,32 @@ describe('what must not change in a translation', () => {
     ['into Hindi', 'Rs 1,20,000 on April 5, 2027', '5 \u0905\u092a\u094d\u0930\u0948\u0932 2027 \u0915\u094b 1,20,000 \u0930\u0941\u092a\u092f\u0947', into('Hindi')],
     ['a verb that is a month', 'Section 12 may be ended', 'Abschnitt 12 kann enden', into('German')],
     ['an address', 'Company A\nLindenstra\u00dfe 14, 10969 Berlin', 'Company A\nLindenstra\u00dfe 14, 10969 Berlin'],
+    ['a time in the evening', 'um 17:45 Uhr', 'at 5:45 p.m.'],
+    ['the same the other way', 'at 5:45 p.m.', 'um 17:45 Uhr', into('German')],
+    ['a full hour of the evening', 'um 8 Uhr abends', '\u00e0 20:00', into('French')],
+    ['square metres in words', '75 m\u00b2', '75 square meters'],
+    ['a half', '3\u00bd Zimmer', '3.5 rooms'],
+    ['Korean money in two parts', '3\uc5b5 5,000\ub9cc \uc6d0', '350 million won'],
+    ['Japanese money in two parts', '3\u51045000\u4e07\u5186', '350 million yen'],
+    ['millions into Chinese', '150 million yen', '1.5\u4ebf\u65e5\u5143', into('Chinese, simplified')],
+    ['Korean thousands of ten thousands', '5\ucc9c\ub9cc \uc6d0', '50 million won'],
+    ['Spanish thousands', '15 mil euros', '15,000 euros'],
+    ['a Spanish billion', '5 mil millones de euros', '5 billion euros'],
+    ['a German one', '5 Milliarden EUR', '5 billion euros'],
+    ['a German Billion', '1,5 Billionen EUR', '1.5 trillion euros'],
+    ['millions with a Russian ending', '5 Millionen Menschen', '5 \u043c\u0438\u043b\u043b\u0438\u043e\u043d\u0430\u043c\u0438 \u043b\u044e\u0434\u0435\u0439', into('Russian')],
+    ['millions written onto the next word', '5 million baht', '5 \u0e25\u0e49\u0e32\u0e19\u0e1a\u0e32\u0e17', into('Thai')],
+    ['a date with dots', 'by January 4, 2027', 'bis zum 04.01.2027', into('German')],
+    ['a date with strokes, which may be read either way', 'zum 01.04.2027', 'by 04/01/2027'],
+    ['two days of one month', '1. und 15. Januar', 'January 1 and 15'],
+    ['a day and as many weeks', 'am 4. Januar 2027 und in 4 Wochen', 'on January 4, 2027 and in four weeks'],
+    ['a Japanese date with dots', '2027\u5e744\u67081\u65e5\u3088\u308a', 'ab dem 01.04.2027', into('German')],
+    ['a Korean one', 'by January 4, 2027', '2027\ub144 1\uc6d4 4\uc77c\uae4c\uc9c0', into('Korean')],
+    ['a range in words', '3-5 Tage', 'three to five days'],
+    ['a floor and rooms', '3. Stock, 2 Zimmer', 'third floor, two rooms'],
+    ['one month as a month', '1 Monat', 'a month'],
+    ['numbers as words in French', '2 Monate und 3 Wochen', 'deux mois et trois semaines', into('French')],
+    ['a German word with one in it', '3 months', 'eine dreimonatige Frist', into('German')],
   ];
   for (const [what, from, to, lang] of fine) it(`finds ${what}`, () => assert.deepEqual(lookedAt(from, to, lang ?? ENGLISH), []));
   const wrong: [string, string, string, RegExp, To?][] = [
@@ -124,6 +177,27 @@ describe('what must not change in a translation', () => {
     ['an amount nobody wrote', 'Die Miete steigt.', 'The rent goes up by \u20ac89.50.', /^89\.50 is in the translation and not in the original$/],
     ['a sentence that came back as it was', 'Bitte unterschreiben Sie das beiliegende Formular.', 'Bitte unterschreiben Sie das beiliegende Formular.', /^it came back the way it was$/],
     ['most of a paragraph gone', `Bitte unterschreiben Sie das Formular. ${'Wenn wir nichts von Ihnen h\u00f6ren, gehen wir vor Gericht. '.repeat(4)}`, 'Please sign the form.', /much shorter than the original/],
+    ['a decimal point that is gone', '12,50 EUR', 'EUR 125', /^12,50 is not in the translation; 125 is in the translation and not in the original$/],
+    ['another place for it', '1.374,50 EUR', '13,745 euros', /^1\.374,50 is not in the translation/],
+    ['ten times the interest', '1,5 % Zinsen', '15 % interest', /^1,5 is not in the translation$/],
+    ['ten times the dose beside millilitres', '50 mg und 5 Milliliter', '500 mg and 5 millilitres', /^50 is not in the translation; 500 is/],
+    ['ten times the milligrams', '20 Milligramm', '200 milligrams', /^20 is not in the translation/],
+    ['a tenth of an amount beside millions', '3.000 EUR von 5 Millionen', '300 euros of 5 million', /^3\.000 is not in the translation/],
+    ['an amount beside miles', 'R$ 2.500,00 a 5 miles', 'R$ 25,000 at 5 miles', /^2\.500,00 is not in the translation/],
+    ['ten times the millions', '5 Millionen EUR', '50 million euros', /^5 Millionen is not in the translation; 50 million is/],
+    ['millions of billions', '5 Milliarden', '5 million', /^5 Milliarden is not in the translation$/],
+    ['millions that became plain', '5 Millionen', '5 euros', /^5 Millionen is not in the translation$/],
+    ['six months where a third party is named', 'innerhalb von 3 Monaten an Dritte', 'within six months to a third party', /^3 is not in the translation$/],
+    ['six months for one', '1 Monat', 'a period of six months', /^1 is not in the translation$/],
+    ['twice as many months in German', 'dans 3 mois', 'in sechs Monaten', /^3 is not in the translation$/, into('German')],
+    ['months without their number', 'dans 3 mois', 'in Monaten', /^3 is not in the translation$/, into('German')],
+    ['one of two threes', '3 Zimmer und 3 Monate', 'three rooms and six months', /^3 is there twice in the original and once in the translation$/],
+    ['a number another language would have in digits', '3 Monate', '\u0448\u0435\u0441\u0442\u044c \u043c\u0435\u0441\u044f\u0446\u0435\u0432', /^3, in digits, is not in the translation$/, into('Russian')],
+    ['day and month the other way round', 'zum 04.01.2027', 'op 01.04.2027', /^04\.01\.2027 is January 4, 2027, and that day is not in the translation$/, into('Dutch')],
+    ['the same from a month by its name', 'by January 4, 2027', 'bis zum 01.04.2027', /^January 4 is in January, and the translation has no January in it$/, into('German')],
+    ['the same into English with dots', 'zum 01.04.2027', 'by 04.01.2027', /^01\.04\.2027 is April 1, 2027/],
+    ['a day later', 'by January 5, 2027', 'bis zum 6. Januar 2027', /^5 is not in the translation$/, into('German')],
+    ['half an hour earlier', 'um 17:45 Uhr', 'at 5:15 p.m.', /^17:45 is not in the translation; 5:15 is/],
   ];
   for (const [what, from, to, says, lang] of wrong) it(`marks ${what}`, () => assert.match(lookedAt(from, to, lang ?? ENGLISH).join('; '), says));
   it('knows the months of all its languages, and tells each from the next one', () => {
@@ -137,7 +211,7 @@ describe('what must not change in a translation', () => {
     const { hidden } = file(LETTER);
     assert.deepEqual(lookedAt('Bei Fragen erreichen Sie Herrn Oberl\u00e4nder.', 'If you have questions, call the office.', ENGLISH, hidden), ['Oberl\u00e4nder is not in the translation']);
     // An address is one thing that is gone, and none of its numbers is another.
-    const page = paperFrom(file(LETTER, LETTER_NAME)), lost = lookedAt(page.paragraphs[1]!, 'Ms.\nMina Hartwell', ENGLISH, page.hidden);
+    const page = paperOn(file(LETTER, LETTER_NAME)), lost = lookedAt(page.paragraphs[1]!, 'Ms.\nMina Hartwell', ENGLISH, page.hidden);
     assert.deepEqual(lost, ['Ahornweg 7, 12049 Berlin is not in the translation']);
     assert.deepEqual(lookedAt('Bei Fragen erreichen Sie Herrn Oberl\u00e4nder.', 'If you have questions, call Mr Oberl\u00e4nder.', ENGLISH, hidden), []);
     assert.equal(asWritten('Sehr geehrte Frau Hartwell,', 'Dear Ms Mina Hartwell,', staying(hidden)), 'Dear Ms Hartwell,', 'a name goes back the way that line has it');
@@ -153,7 +227,7 @@ describe('what must not change in a translation', () => {
 
 describe('a paper on its way', () => {
   it('goes part by part to the larger model, with stand-ins and the language it is wanted in', async () => {
-    const s = site((w) => shout(w)), paper = paperFrom(file(LETTER, LETTER_NAME)), r = await send(s, paper);
+    const s = site((w) => shout(w)), paper = paperOn(file(LETTER, LETTER_NAME)), r = await send(s, paper);
     assert.equal(r.stopped, null);
     assert.equal(s.asked.length, paper.parts.length);
     assert.deepEqual([...new Set(s.to)], [WRITES_WELL]);
@@ -174,14 +248,14 @@ describe('a paper on its way', () => {
     for (const [i, t] of r.said) assert.deepEqual(lookedAt(paper.paragraphs[i]!, t, ENGLISH, paper.hidden).filter((n) => !/the way it was/.test(n)), [], t);
   });
   it('asks once more for the paragraphs an answer left out, and for nothing else', async () => {
-    const paper = paperFrom(file(LONG)), s = site((w, _by, nth) => shout(w, (n) => nth === 0 && n === 2)), r = await send(s, paper);
+    const paper = paperOn(file(LONG)), s = site((w, _by, nth) => shout(w, (n) => nth === 0 && n === 2)), r = await send(s, paper);
     assert.deepEqual([r.stopped, r.said.size, r.again], [null, 12, []]);
     const last = s.asked[1]!.words;
     assert.match(last, /=== 2 ===/);
     assert.equal(last.match(/^=== \d+ ===$/gm)!.length, 1);
   });
   it('does not take the end of an answer that ran out of room for a whole paragraph', async () => {
-    const paper = paperFrom(file(LONG)), first = paper.parts[0]!;
+    const paper = paperOn(file(LONG)), first = paper.parts[0]!;
     const s = site((w) => shout(w), { cut: 1_000 }), r = await send(s, paper), numbers = (k: number) => s.asked[k]!.words.match(/^=== \d+ ===$/gm)!.map((m) => Number(/\d+/.exec(m)![0]) - 1);
     assert.ok(first.length > 1);
     assert.deepEqual(numbers(0), first);
@@ -192,13 +266,13 @@ describe('a paper on its way', () => {
     assert.equal(r.parts[0]!.why, `Alder left out paragraph ${first.at(-1)! + 1}.`);
   });
   it('asks whoever is there when nobody has the larger model', async () => {
-    const s = site((w) => shout(w), { has: (m) => m === null }), r = await send(s, paperFrom(file(LETTER)));
+    const s = site((w) => shout(w), { has: (m) => m === null }), r = await send(s, paperOn(file(LETTER)));
     assert.equal(r.stopped, null);
     assert.equal(r.said.size, 11);
     assert.deepEqual([...new Set(s.to)], [WRITES_WELL, null]);
   });
   it('stops at once when the site says that this was enough, and goes on later with what is missing', async () => {
-    const no = 'Five questions per ten minutes from one address.', paper = paperFrom(file(LONG));
+    const no = 'Five questions per ten minutes from one address.', paper = paperOn(file(LONG));
     assert.ok(paper.parts.length > 2);
     let left = 2;
     const s = site((w) => (left-- > 0 ? shout(w) : { status: 429, error: no })), first = await send(s, paper);
@@ -208,8 +282,30 @@ describe('a paper on its way', () => {
     const then = await send(s, paper, ENGLISH, first.said);
     assert.deepEqual([then.stopped, then.said.size, s.asked.length], [null, 12, paper.parts.length], 'no part was paid for twice');
   });
+  const out = (text: string) => { const p = paperOn({ name: 'x', text }); return p.parts.map((w) => veil(partOf(p, w, ENGLISH).text, staying(p.hidden))).join('\n'); };
+  it('keeps a name here that the page broke over two lines, and an account number, a street and an address on the internet', () => {
+    const line = 'Diese Zeile ist so lang wie jede andere Zeile auf dieser Seite des Schreibens hier.', sent = out([line, 'Bitte \u00fcberweisen Sie den Betrag auf das Konto mit der Nummer IBAN DE89 3704', '0044 0532 0130 00, und nennen Sie dabei bitte Ihren Namen und Ihre Wohnung.', 'Die Wohnung liegt im ersten Stock des Hauses mit der Anschrift Ahornweg', '17, 12049 Berlin, und geh\u00f6rt seit dem letzten Jahr der Frau Mina', 'Obermoser-Kratzki, die Sie jederzeit unter der Adresse mina@steinlach-', 'verwaltung.de erreichen. Wir haben dar\u00fcber auch schon mit der Frau Krumm-', 'bein gesprochen, die Ihnen gern weiterhilft und sich dar\u00fcber freut.'].join('\n'));
+    assert.doesNotMatch(sent, /DE89|0532|Ahornweg|12049|Mina|Kratzki|steinlach|Krumm|bein gespr/);
+    assert.match(sent, /IBAN \[number 1\], .* Anschrift \[address 1\], .* der Frau Person A, .* Adresse \[email 1\] erreichen\. .* der Frau Person B gesprochen/);
+  });
+  it('keeps the names here that stand in the charges of a bill', () => {
+    const sent = out(['FENNEL ROW CLINIC', 'Statement of services', 'Patient: Mina Hartwell', '', '01/04/2026 99213 Office visit, Dr. Miriam Castellano 185.00', '01/05/2026 80053 Metabolic panel 92.00', '01/05/2026 85025 Blood count 48.00', '01/06/2026 99350 Home visit 14 Alder Street, call 415-555-0134 240.00', '01/07/2026 A0428 Transport for Mina Hartwell 310.00', '', 'Total charges 875.00', 'Amount due 875.00'].join('\n'));
+    assert.doesNotMatch(sent, /Castellano|Alder|555-0134|Hartwell/);
+    assert.match(sent, /^01\/06\/2026 99350 Home visit \[address 1\], call \[phone 1\] 240\.00$/m);
+  });
+  it('says so when one paragraph came without its number, which may be a model that will not', async () => {
+    const paper = paperOn(file('Bitte unterschreiben Sie das Formular.')), bare: number[] = [], s = site(() => 'I am sorry, but I cannot help with that request.');
+    let said: ReadonlyMap<number, string> = new Map();
+    assert.equal(await fillPaper(paper, ENGLISH, said, { said: (x) => { said = x; }, on: () => undefined, paid: () => undefined, bare: (i) => bare.push(i) }, s.get, { pauseMs: 5 }), null);
+    assert.deepEqual([bare, said.size], [[0], 1]);
+  });
+  it('is copied with the original where a paragraph is not there yet', () => {
+    const paper = paperOn(file('Eins ist hier.\n\nZwei ist da.'));
+    assert.equal(textOf(paper, new Map([[1, 'Two is there.']])), 'Eins ist hier.\n\nTwo is there.');
+    assert.equal(asRead('eins\r\nzwei\f\u0007drei'), 'eins\nzwei\n\ndrei');
+  });
   it('shows what one part is made of before anything goes', () => {
-    const paper = paperFrom(file(LETTER)), p = partOf(paper, [4, 9], ENGLISH);
+    const paper = paperOn(file(LETTER)), p = partOf(paper, [4, 9], ENGLISH);
     assert.equal(p.into, 'English');
     assert.equal(p.text, partText(paper.paragraphs, [4, 9]));
     assert.match(veil(p.text, staying(p.hidden)), /^=== 5 ===\nSehr geehrte Frau Person A,\n\n=== 10 ===\nBei Fragen erreichen Sie Herrn Person B .* unter \[phone 1\]\.$/);
@@ -228,11 +324,15 @@ describe('names in letters of other languages', () => {
     assert.deepEqual(found('Gentile Signora Bellandi,\nil canone in Via Roma 12, 20121 Milano. Codice fiscale BLLGLI80A41F205X\nCordiali saluti\nFiorenza Dattoli'), ['Bellandi', 'Via Roma 12, 20121 Milano', 'BLLGLI80A41F205X', 'Fiorenza Dattoli']);
     assert.deepEqual(found('Geachte mevrouw Van Heemstra,\nUw huur voor Prinsengracht 263, 1016 GV Amsterdam.\nMet vriendelijke groet,\nJoost Verschuren'), ['Van Heemstra', 'Prinsengracht 263, 1016 GV Amsterdam', 'Joost Verschuren']);
   });
+  it('takes a telephone number whatever amount stands behind it, and the number a state gives somebody', () => {
+    assert.deepEqual(found('Home visit, call 415-555-0134 240.00'), ['415-555-0134']);
+    assert.deepEqual(['NIE X1234567L', 'dni 12345678Z', 'BSN 123456789', 'CPF 123.456.789-09'].map(found), [['X1234567L'], ['12345678Z'], ['123456789'], ['123.456.789-09']]);
+  });
   it('knows a name that begins with a small word', () => {
     assert.deepEqual(found('Sehr geehrter Herr von Arnim, Frau von der Heide kommt.'), ['von Arnim', 'von der Heide']);
   });
   it('takes nobody for a street, a season or a greeting to everybody', () => {
-    for (const t of ['In Spring 2027 we open.', 'Liebe Kunden, liebe Kolleginnen,', 'Estimado Cliente,', 'Via Zoom 3 pm.', '12 place settings', 'Broadway 12 is a show.', 'Engineering 101']) assert.deepEqual(found(t), [], t);
+    for (const t of ['Das war nie 2023 und nie 118273.', 'In Spring 2027 we open.', 'Liebe Kunden, liebe Kolleginnen,', 'Estimado Cliente,', 'Via Zoom 3 pm.', '12 place settings', 'Broadway 12 is a show.', 'Engineering 101']) assert.deepEqual(found(t), [], t);
   });
   it('is quick on a page built to be slow', () => {
     const n = 40_000, at = performance.now();
@@ -252,5 +352,10 @@ describe('the page', () => {
     assert.match(page, /not that a sentence means the same/);
     assert.match(box, /See what it reads/);
     assert.match(box, /It can miss one, so look before you send\./);
+    assert.match(box, /others \? NOT_LATIN/, 'and that it knows no names in other letters');
+  });
+  it('sends nothing of the paper before while another one is opening', () => {
+    assert.match(box, /if \(busy \|\| opening \|\| !paper \|\| !left\) return;/);
+    assert.match(box, /if \(mine !== latest\.current\) return;/);
   });
 });

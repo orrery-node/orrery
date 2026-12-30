@@ -728,7 +728,7 @@ export default function Docs() {
               <tr><td><code>dataDir</code></td><td>where the node keeps vouchers until it redeems them; keep it on a disk that survives restarts</td></tr>
               <tr><td><code>upstream.baseUrl</code></td><td>your OpenAI-compatible server. On an enclave node, one in the same confidential VM (<code>http://127.0.0.1:8000/v1</code>, or a container beside the node): the node opens each sealed prompt inside the enclave and passes it here, so <code>orrery provider check</code> fails an address on another machine and notes one on a private network</td></tr>
               <tr><td><code>upstream.apiKey</code> / <code>apiKeyEnv</code></td><td>the upstream key, inline or (better) from an environment variable</td></tr>
-              <tr><td><code>upstream.headers</code>, <code>upstream.body</code></td><td>extra headers, and fixed fields you add to every upstream call yourself. Behind OpenRouter, <code>{'{ "provider": { "zdr": true } }'}</code> has it ask only servers it lists as storing neither the question nor the answer; <code>orrery provider check</code> says when it is missing</td></tr>
+              <tr><td><code>upstream.headers</code>, <code>upstream.body</code></td><td>extra headers, and fixed fields you add to every upstream call yourself. <code>reasoning_effort</code> among them is what counts when whoever asks says nothing about it. Behind OpenRouter, <code>{'{ "provider": { "zdr": true } }'}</code> has it ask only servers it lists as storing neither the question nor the answer; <code>orrery provider check</code> says when it is missing</td></tr>
               {TEE_ROWS.map(({ key, does }) => (
                 <tr key={key}><td><code>{key}</code></td><td>{does}</td></tr>
               ))}

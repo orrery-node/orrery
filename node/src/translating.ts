@@ -1,16 +1,16 @@
 // `orrery translate`: a whole paper into another language, from a terminal. Its parts go out side by side, each a sealed
 // question of its own with the names left here, and every number, date and name is looked up again when it is back
 // (translate.ts, which the page at orrerynode.com/translate reads too). This puts the parts together and writes them down.
-import { asksInto, asWritten, LANGUAGES, lookedAt, paragraphsIn, partsOf, partText, readersOwn, saidIn, TRANSLATES, type To } from './translate.ts';
+import { asksInto, asWritten, isNumbered, LANGUAGES, lookedAt, paragraphsIn, partsOf, partText, readersOwn, saidIn, TRANSLATES, UNNUMBERED, type To } from './translate.ts';
 import type { Hidden } from './veil.ts';
 
-/** Asked first where a router lists it: small models leave sentences out. */
+/** Asked first where a site pays, which picks any model otherwise: small ones leave sentences out. */
 export const WRITES_WELL = 'gpt-oss-120b';
 
 const own = (l: To): string => new Intl.DisplayNames([l.code], { type: 'language' }).of(l.code) ?? '';
-const same = (s: string): string => s.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().trim();
+const same = (s: string): string => s.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[(),\s]+/g, ' ').trim();
 /** Other names for two of them, and one this has a single way of writing. */
-const ALSO: Record<string, string> = { chinese: 'zh-Hans', mandarin: 'zh-Hans', 'simplified chinese': 'zh-Hans', 'traditional chinese': 'zh-Hant', bokmal: 'nb', 'brazilian portuguese': 'pt' };
+const ALSO: Record<string, string> = { chinese: 'zh-Hans', mandarin: 'zh-Hans', zh: 'zh-Hans', 'simplified chinese': 'zh-Hans', 'traditional chinese': 'zh-Hant', bokmal: 'nb', norsk: 'nb', no: 'nb', nn: 'nb', nynorsk: 'nb', 'brazilian portuguese': 'pt' };
 /** The language somebody named: in English, in that language itself, or by its code. Without one, the computer's own. */
 export function languageIn(typed: string | undefined, computers: string): To {
   if (typed === undefined) return readersOwn([computers]);
@@ -21,8 +21,9 @@ export function languageIn(typed: string | undefined, computers: string): To {
 }
 
 export type Paper = { name: string; paragraphs: string[]; parts: number[][] };
-export function paperOf(name: string, text: string): Paper {
-  const paragraphs = paragraphsIn(text);
+/** `hidden`: the names that were found in all of it, so none is cut in two. */
+export function paperOf(name: string, text: string, hidden: readonly Hidden[] = []): Paper {
+  const paragraphs = paragraphsIn(text, [...hidden]);
   return { name, paragraphs, parts: partsOf(paragraphs) };
 }
 
@@ -37,19 +38,19 @@ export const partFor = (paper: Paper, which: readonly number[], into: To, names:
 
 /** Asks about the paragraphs of one part until all of them are there, and once more for those an answer left out. `ask` says
  * what a model wrote, and whether it was cut off: the paragraph it was at is then only half there. */
-export async function fill(paper: Paper, which: readonly number[], into: To, names: Names, whole: Map<number, string>, ask: (p: Part) => Promise<{ answer: string; cut: boolean }>): Promise<number[]> {
+export async function fill(paper: Paper, which: readonly number[], into: To, names: Names, whole: Map<number, string>, ask: (p: Part) => Promise<{ answer: string; cut: boolean }>, /** Those that came without their number. */ bare: Set<number> = new Set()): Promise<number[]> {
   let left = which.filter((i) => !whole.has(i));
   for (let go = 0; go < 2 && left.length; go++) {
     const { answer, cut } = await ask(partFor(paper, left, into, names)), said = saidIn(names.whole(answer), left), at = cut ? [...said.keys()].at(-1) : null;
-    for (const [i, t] of said) if (i !== at) whole.set(i, asWritten(paper.paragraphs[i]!, t, names.list()));
+    for (const [i, t] of said) if (i !== at) { whole.set(i, asWritten(paper.paragraphs[i]!, t, names.list())); if (!isNumbered(answer)) bare.add(i); }
     left = left.filter((i) => !whole.has(i));
   }
   return left;
 }
 
 /** What to look at again, by paragraph. */
-export const toLookAt = (paper: Paper, whole: ReadonlyMap<number, string>, into: To, hidden: readonly Hidden[]): { at: number; says: string[] }[] =>
-  paper.paragraphs.flatMap((p, i) => { const says = whole.has(i) ? lookedAt(p, whole.get(i)!, into, hidden) : ['it was not translated']; return says.length ? [{ at: i, says }] : []; });
+export const toLookAt = (paper: Paper, whole: ReadonlyMap<number, string>, into: To, hidden: readonly Hidden[], bare: ReadonlySet<number> = new Set()): { at: number; says: string[] }[] =>
+  paper.paragraphs.flatMap((p, i) => { const says = whole.has(i) ? [...(bare.has(i) ? [UNNUMBERED] : []), ...lookedAt(p, whole.get(i)!, into, hidden)] : ['it was not translated']; return says.length ? [{ at: i, says }] : []; });
 
 /** The translation as text. A paragraph nobody translated stands there the way it was. */
 export const textOf = (paper: Paper, whole: ReadonlyMap<number, string>): string => `${paper.paragraphs.map((p, i) => whole.get(i) ?? p).join('\n\n')}\n`;

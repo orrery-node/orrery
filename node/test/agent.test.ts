@@ -86,6 +86,12 @@ test('a stream split in the middle of a line, with CRLF line ends and no receipt
   assert.equal(r.receipt, null);
 });
 
+test('a stream that just stops is not whole, and one that says why it stopped is no answer', async () => {
+  assert.equal((await readStream(body(delta('One two')))).whole, false);
+  assert.equal((await readStream(body(delta('One two'), stop, 'data: [DONE]\n\n'))).whole, true);
+  await assert.rejects(readStream(body(delta('One two'), 'data: {"error":{"message":"the provider dropped the stream"}}\n\n')), /^Error: the provider dropped the stream$/);
+});
+
 type Call = { url: string; headers: Record<string, string>; body: { model: string; max_tokens: number; stream: boolean; messages: { role: string; content: string }[] } };
 
 function fakeRouter(answers: ((c: Call) => { status?: number; error?: string; text?: string; receipt?: StreamReceipt })[]) {

@@ -88,17 +88,19 @@ export function stepMessages(job: string, steps: Step[], done: Done[], step: Ste
 }
 
 /** Reads an OpenAI-shaped chat stream line by line: the text, the finish reason, and the router's receipt line. */
-export async function readStream(body: ReadableStream<Uint8Array>, onText?: (t: string) => void): Promise<{ text: string; receipt: StreamReceipt | null; finish: string | null; signed?: unknown }> {
+export async function readStream(body: ReadableStream<Uint8Array>, onText?: (t: string) => void): Promise<{ text: string; receipt: StreamReceipt | null; finish: string | null; /** It ended the way answers end. A router that lost the node in the middle of one just stops. */ whole: boolean; signed?: unknown }> {
   const decoder = new TextDecoder();
-  let buf = '', text = '', finish: string | null = null, receipt: StreamReceipt | null = null, signed: unknown;
+  let buf = '', text = '', broke = '', whole = false, finish: string | null = null, receipt: StreamReceipt | null = null, signed: unknown;
   const line = (l: string) => {
     if (l.startsWith(':')) { receipt = readReceipt(l) ?? receipt; return; }
     if (!l.startsWith('data:')) return;
     const data = l.slice(5).trim();
+    if (data === '[DONE]') whole = true;
     if (!data || data === '[DONE]') return;
     try {
-      const j = JSON.parse(data) as { choices?: { delta?: { content?: unknown }; finish_reason?: unknown }[]; signed?: unknown }, c = j.choices?.[0];
+      const j = JSON.parse(data) as { error?: { message?: unknown }; choices?: { delta?: { content?: unknown }; finish_reason?: unknown }[]; signed?: unknown }, c = j.choices?.[0];
       signed ??= j.signed;
+      if (j.error) broke = typeof j.error.message === 'string' ? j.error.message : 'the answer broke off';
       if (typeof c?.delta?.content === 'string' && c.delta.content) { text += c.delta.content; onText?.(c.delta.content); }
       if (typeof c?.finish_reason === 'string') finish = c.finish_reason;
     } catch {}
@@ -109,7 +111,8 @@ export async function readStream(body: ReadableStream<Uint8Array>, onText?: (t: 
     while ((nl = buf.indexOf('\n')) >= 0) { line(buf.slice(0, nl).replace(/\r$/, '')); buf = buf.slice(nl + 1); }
   }
   if (buf) line(buf.replace(/\r$/, ''));
-  return { text, receipt, finish, ...(signed === undefined ? {} : { signed }) };
+  if (broke) throw new Error(broke);
+  return { text, receipt, finish, whole, ...(signed === undefined ? {} : { signed }) };
 }
 
 /** What the router said instead of an answer, with the status it gave. */
@@ -118,7 +121,7 @@ export class Refused extends Error {
 }
 
 /** One question to the router on this computer, read as it streams. What the router says when it refuses is thrown. */
-export async function askRouter(router: string, model: string, messages: { role: string; content: string }[], onText: (t: string) => void, headers: Record<string, string> = {}, more: Record<string, unknown> = {}): Promise<{ text: string; receipt: StreamReceipt | null; finish: string | null; signed?: unknown }> {
+export async function askRouter(router: string, model: string, messages: { role: string; content: string }[], onText: (t: string) => void, headers: Record<string, string> = {}, more: Record<string, unknown> = {}): ReturnType<typeof readStream> {
   const r = await fetch(`${router.replace(/\/$/, '')}/v1/chat/completions`, {
     method: 'POST', headers: { ...headers, 'content-type': 'application/json', 'x-orrery-receipt': '1' }, body: JSON.stringify({ model, stream: true, ...more, messages }),
   });

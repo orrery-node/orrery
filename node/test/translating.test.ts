@@ -23,7 +23,7 @@ describe('a paper that is translated from a terminal', () => {
   });
 
   it('goes into the language somebody names, in English, in its own words or by its code', () => {
-    for (const [typed, name] of [['German', 'German'], ['deutsch', 'German'], ['DE', 'German'], ['fran\u00e7ais', 'French'], ['Francais', 'French'], ['\ud55c\uad6d\uc5b4', 'Korean'], ['pt-BR', 'Portuguese'], ['en_GB', 'English'], ['Chinese', 'Chinese, simplified'], ['zh-TW', 'Chinese, traditional'], ['Traditional Chinese', 'Chinese, traditional']] as const) assert.equal(languageIn(typed, 'en-US').name, name, typed);
+    for (const [typed, name] of [['German', 'German'], ['deutsch', 'German'], ['DE', 'German'], ['fran\u00e7ais', 'French'], ['Francais', 'French'], ['\ud55c\uad6d\uc5b4', 'Korean'], ['pt-BR', 'Portuguese'], ['en_GB', 'English'], ['Chinese', 'Chinese, simplified'], ['zh-TW', 'Chinese, traditional'], ['Chinese (simplified)', 'Chinese, simplified'], ['Chinese (traditional)', 'Chinese, traditional'], ['zh', 'Chinese, simplified'], ['no', 'Norwegian'], ['norsk', 'Norwegian'], ['Traditional Chinese', 'Chinese, traditional']] as const) assert.equal(languageIn(typed, 'en-US').name, name, typed);
     for (const l of LANGUAGES) assert.equal(languageIn(l.name, 'en-US'), l);
     assert.deepEqual([languageIn(undefined, 'es-MX').name, languageIn(undefined, 'eo').name], ['Spanish', 'English']);
     for (const typed of ['', 'Klingon', 'xx-YY', 'Ger man']) assert.throws(() => languageIn(typed, 'en-US'), /^Error: --into takes a language: Arabic, Chinese \(simplified\), .*, Vietnamese$/);
@@ -54,7 +54,7 @@ describe('a paper that is translated from a terminal', () => {
 });
 
 /** A router on this computer that translates, and what it was asked. */
-async function router(says: (words: string, nth: number) => string | number, models = ['muse', 'gpt-oss-120b']) {
+async function router(says: (words: string, nth: number) => string | number, models = ['muse', 'gpt-oss-120b'], o: { /** The node behind it is gone in the middle of the answer. */ stops?: (nth: number) => boolean; no?: string } = {}) {
   const seen: { model: string; reasoning_effort?: string; messages: { role: string; content: string }[]; raw: string; task?: string }[] = [];
   let open_ = 0, most = 0;
   const s = createServer((req, res) => {
@@ -66,7 +66,8 @@ async function router(says: (words: string, nth: number) => string | number, mod
       const nth = seen.length, a = says(seen.at(-1)!.messages.at(-1)!.content, nth);
       await new Promise((r) => setTimeout(r, 15));
       open_--;
-      if (typeof a === 'number') return void res.writeHead(a, { 'content-type': 'application/json' }).end(JSON.stringify({ error: { message: 'the budget for this job is spent' } }));
+      if (typeof a === 'number') return void res.writeHead(a, { 'content-type': 'application/json' }).end(JSON.stringify({ error: { message: o.no ?? 'the budget for this job is spent' } }));
+      if (o.stops?.(nth)) return void res.writeHead(200, { 'content-type': 'text/event-stream' }).end(`data: ${JSON.stringify({ choices: [{ delta: { content: a } }] })}\n\n`);
       res.writeHead(200, { 'content-type': 'text/event-stream' }).end(`data: ${JSON.stringify({ choices: [{ delta: { content: a } }] })}\n\n${receiptFrame({ provider: 'x', node: nth % 2 ? 'Porch Node' : 'Attic Node', model: 'gpt-oss-120b', cost: '0.000100' } as Parameters<typeof receiptFrame>[0])}data: [DONE]\n\n`);
     });
   });
@@ -133,6 +134,29 @@ describe('orrery translate', { skip }, () => {
     assert.deepEqual([no.code, existsSync(at('none.txt')), none.seen.length <= 4], [1, false, true]);
   });
 
+  it('takes no half of a sentence for all of it when the node is gone in the middle of it', async () => {
+    writeFileSync(at('ends.txt'), 'Der Vertrag endet am 31.05.2027. Sie d\u00fcrfen schriftlich widersprechen. Wenn Sie das nicht tun, ziehen Sie aus.');
+    const half = '=== 1 ===\nThe contract ends on May 31, 2027. You may object in writing. If you do', r = await router((w, nth) => (nth === 1 ? half : other(w)), undefined, { stops: (nth) => nth === 1 }), got = await run(`$O translate ends.txt --into en ${r.by}`);
+    assert.deepEqual([got.code, r.seen.length, /If you do/.test(got.out)], [0, 2, false], got.err);
+    const gone = await router(() => half, undefined, { stops: () => true }), no = await run(`$O translate ends.txt --into en ${gone.by}`);
+    assert.equal(no.code, 1);
+    assert.doesNotMatch(no.out, /If you do/);
+  });
+
+  it('asks again without saying how long to think where that is what it was refused for', async () => {
+    const r = await router((w, nth) => (nth === 1 ? 400 : other(w)), ['muse'], { no: '"muse" does not support thinking' }), got = await run(`$O translate letter.txt --into en ${r.by}`);
+    assert.equal(got.code, 0, got.err);
+    assert.deepEqual(r.seen.map((x) => x.reasoning_effort), ['low', ...r.seen.slice(1).map(() => undefined)]);
+  });
+
+  it('marks what came back without its number, and says when names cannot be known by their letters', async () => {
+    writeFileSync(at('one.txt'), '\u0423\u0432\u0430\u0436\u0430\u0435\u043c\u044b\u0439 \u0418\u0432\u0430\u043d, \u043f\u043e\u0434\u043f\u0438\u0448\u0438\u0442\u0435 \u0444\u043e\u0440\u043c\u0443.');
+    const r = await router(() => 'I am sorry, but I cannot help with that request.'), got = await run(`$O translate one.txt --into en ${r.by}`), err = got.err.replace(/\s+/g, ' ');
+    assert.equal(got.code, 0, got.err);
+    assert.match(err, /Names are looked for in Latin letters only, and this paper is written in others\./);
+    assert.match(err, /Look at this one again: paragraph 1: it came back without its number, so it may be a remark and not the translation/);
+  });
+
   it('goes through a site that pays, sealed, and says who paid', async () => {
     const net = await network(['Porch Node'], open);
     net.nodes[0]!.answers = (m) => other(m.at(-1)!.content.replace(/^[\s\S]*?(?==== \d+ ===\n)/, ''));
@@ -140,6 +164,7 @@ describe('orrery translate', { skip }, () => {
     assert.equal(got.code, 0, got.err);
     assert.doesNotMatch(JSON.stringify(net.nodes[0]!.whole), PRIVATE);
     assert.doesNotMatch(net.held.join('\n'), /Hartwell|Miete|English/);
+    assert.match(net.lookups[0]!, /"to":"gpt-oss-120b"/, 'the larger model is asked for first');
     assert.match(got.out, /Frau Hartwell,/);
     assert.match(got.err.replace(/\n {12}/g, ' '), /paid +\$0\.000\d+ by 127\.0\.0\.1:\d+, for \d answers? from Porch Node/);
   });

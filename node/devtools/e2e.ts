@@ -15042,7 +15042,7 @@ else {
 // a node serves goes to the network and one none serves is refused, saying what happened.
 {
   const embedLocal = await import('../src/embed.ts').catch(() => null);
-  const localMock = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/devtools/mock-upstream.ts'), '19121', '5', 'local-model-server'], { stdio: 'ignore', env: { ...process.env, MOCK_MODELS: 'llama-3.3-70b,home-only:3b', MOCK_JSON_UNSTREAMED: '1' } });
+  const localMock = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/devtools/mock-upstream.ts'), '19121', '5', 'local-model-server'], { stdio: 'ignore', env: { ...process.env, MOCK_MODELS: 'llama-3.3-70b,home-only:3b', MOCK_JSON_UNSTREAMED: '1', MOCK_NO_THINKING: '1' } });
   procs.push(localMock);
   await sleep(1_200);
   const localUser = Keypair.generate();
@@ -15052,9 +15052,9 @@ else {
   const localSaid: string[] = [];
   const lr = embedLocal ? await embedLocal.startRouter({ wallet: localUser, home: join(WORK, 'home', 'app-local'), rpc: RPC, mint: usdc.toBase58(), route: 'price', deposit: 0.5, topUpBelow: 0.1, dailyCap: 1, local: 'http://127.0.0.1:19121', localUpTo: 500, log: (l: string) => localSaid.push(l) } as Parameters<typeof embedLocal.startRouter>[0]) : null;
   type Asked = { status: number; local: string | null; receipt: string | null; cost: string | null; provider: string | null; type: string | null; text: string };
-  const askLocal = async (model: string, opts: { stream?: boolean; headers?: Record<string, string>; path?: string; content?: string } = {}): Promise<Asked> => {
+  const askLocal = async (model: string, opts: { stream?: boolean; headers?: Record<string, string>; path?: string; content?: string; effort?: string } = {}): Promise<Asked> => {
     if (!lr) return { status: 0, local: null, receipt: null, cost: null, provider: null, type: null, text: 'no router' };
-    const r = await fetch(`${lr.url}${opts.path ?? '/chat/completions'}`, { method: 'POST', headers: { 'content-type': 'application/json', ...(opts.headers ?? {}) }, body: JSON.stringify({ model, max_tokens: 16, ...(opts.stream ? { stream: true } : {}), messages: [{ role: 'user', content: opts.content ?? 'Hello from this computer.' }] }) });
+    const r = await fetch(`${lr.url}${opts.path ?? '/chat/completions'}`, { method: 'POST', headers: { 'content-type': 'application/json', ...(opts.headers ?? {}) }, body: JSON.stringify({ model, max_tokens: 16, ...(opts.stream ? { stream: true } : {}), ...(opts.effort ? { reasoning_effort: opts.effort } : {}), messages: [{ role: 'user', content: opts.content ?? 'Hello from this computer.' }] }) });
     return { status: r.status, local: r.headers.get('x-orrery-local'), receipt: r.headers.get('x-orrery-privacy'), cost: r.headers.get('x-orrery-cost'), provider: r.headers.get('x-orrery-provider'), type: r.headers.get('content-type'), text: await r.text() };
   };
   const contentOf = (t: string) => { try { return (JSON.parse(t) as { choices?: { message?: { content?: string } }[] }).choices?.[0]?.message?.content ?? ''; } catch { return ''; } };
@@ -15073,6 +15073,9 @@ else {
     const said = await (await fetch(`${lr.url}/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orrery-check': '1' }, body: JSON.stringify({ model: 'home-only:3b', max_tokens: 40, ...(stream ? { stream } : {}), messages: [{ role: 'user', content: 'The fee is $1,540.' }, { role: 'assistant', content: '[say] The fee is $1,450.' }, { role: 'user', content: 'What is the fee?' }] }) })).text();
     localChecked.push(JSON.parse(stream ? said.split('\n\n').filter((l) => l.startsWith('data: {')).at(-1)!.slice(6) : said) as (typeof localChecked)[number]);
   }
+  const homeTold = [await askLocal('home-only:3b', { effort: 'low' }), await askLocal('home-only:3b', { effort: 'low', stream: true })];
+  // The one node this may go to is gone five words into its answer, and no other one may take over.
+  const brokeOff = await askLocal('llama-3.3-70b', { stream: true, content: '[die-mid] Say hello.', headers: { 'x-orrery-local': '0', ...(toNetwork.provider ? { 'x-orrery-provider': toNetwork.provider } : {}) } });
   const LONG = 'Read all of this before you answer. '.repeat(90);
   const longNet = await askLocal('llama-3.3-70b', { content: LONG });
   const longHome = await askLocal('home-only:3b', { content: LONG });
@@ -15097,6 +15100,13 @@ else {
     && listed.find((m) => m.id === 'home-only:3b')?.local === true && listed.find((m) => m.id === 'home-only:3b')?.owned_by === 'this computer' && listed.find((m) => m.id === 'llama-3.3-70b')?.local === true && listed.filter((m) => m.local).length === 2
     && asAnthropic.status === 404 && asAnthropic.text.includes('home-only:3b is on the model server on this computer, which this router answers from on /v1/chat/completions'),
     `x-orrery-local 0: ${toNetwork.status} from ${toNetwork.provider?.slice(0, 6) ?? 'nobody'}, $${toNetwork.cost} · /v1/models local: ${listed.filter((m) => m.local).map((m) => m.id).join(', ')} · /v1/messages home-only:3b ${asAnthropic.status} ${asAnthropic.text.slice(0, 80)}`);
+  check('a model on this computer that cannot be told how long to think answers all the same, whole and streamed',
+    homeTold.every((r) => r.status === 200 && r.local === '1') && contentOf(homeTold[0].text).startsWith('Requests travel') && homeTold[1].text.trimEnd().endsWith('data: [DONE]'),
+    homeTold.map((r) => `${r.status} ${r.text.replace(/\s+/g, ' ').slice(0, 90)}`).join(' \u00b7 '));
+  const brokeSaid = brokeOff.text.split('\n\n').filter((l) => l.startsWith('data: {')).map((l) => JSON.parse(l.slice(6)) as { error?: { code?: string; message?: string } });
+  check('a stream whose node is gone in the middle of the answer, with no other one to go on, says so instead of looking finished',
+    brokeOff.status === 200 && brokeSaid.length > 1 && brokeSaid.at(-1)?.error?.code === 'provider_dropped' && brokeSaid.filter((c) => c.error).length === 1 && !brokeOff.text.includes('[DONE]'),
+    `${brokeOff.status} \u00b7 ${brokeSaid.length} frames, the last ${JSON.stringify(brokeSaid.at(-1) ?? null).slice(0, 160)}`);
   check('an answer from the model server on this computer is held against what was sent too, whole and streamed, when an app asks for that',
     localChecked.length === 2 && localChecked[0].choices?.[0]?.message?.content === 'The fee is $1,450.' && localChecked.every((c) => c.orrery?.check?.looked_up === 1 && c.orrery.check.second_look?.[0]?.said === '$1,450'),
     localChecked.map((c) => JSON.stringify(c.orrery ?? c).slice(0, 160)).join(' · ') || 'nothing came back');
