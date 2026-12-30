@@ -277,6 +277,6 @@ describe('what the site pays for answers on other websites', () => {
     assert.ok((await list(false, LONG_BYTES)).includes('Other glm-5.4'), 'the page itself is offered it');
     const route = web('src/app/api/try/route.ts');
     assert.match(route, /small \? 'small' : ''/, 'one list is not handed to the other');
-    assert.match(route, /body\.not, req\.headers\.has\(BOX_HEADER\)\);/);
+    assert.match(route, /body\.not, req\.headers\.has\(BOX_HEADER\), body\.sound === true\);/);
   });
 });

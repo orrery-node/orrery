@@ -599,6 +599,22 @@
 .ask__more .mic {
   margin-right: 0;
 }
+/* How much of a recording's time is left. */
+.mic__left {
+  display: block;
+  width: 240px;
+  max-width: 100%;
+  height: 2px;
+  margin-top: 10px;
+  background: var(--green);
+  transform-origin: left;
+  animation: mic-left linear forwards;
+}
+@keyframes mic-left {
+  to {
+    transform: scaleX(0);
+  }
+}
 .att {
   display: inline-flex;
   align-items: center;

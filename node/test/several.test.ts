@@ -137,7 +137,7 @@ describe('how the site counts them', () => {
 
   it('is what the route does, for a page and for nothing else', () => {
     const route = src('app/api/try/route.ts');
-    assert.match(route, /cost = pass !== undefined \? 0 : page\(req\) && !box \? sets\.cost\(ip, set, s\.model\) : 1/);
+    assert.match(route, /cost = pass !== undefined \|\| voice \? 0 : page\(req\) && !box \? sets\.cost\(ip, set, s\.model\) : 1/);
     assert.match(route, /!cost \? null : allow\(ip, cost\);/);
     assert.match(route, /if \(mine\.length \+ cost > PER_IP\) return/);
     assert.match(route, /for \(let i = 0; i < again; i\+\+\) hits\.get\(ip\)\?\.pop\(\);/);

@@ -17167,7 +17167,7 @@ const quietSince = Date.now();
   const wdNode = new ProviderNode({
     name: 'Wide Gate', region: 'eu-west', listen: 17398, host: '127.0.0.1', publicUrl: 'http://127.0.0.1:17398', rpcUrl: RPC, settleMint: usdc.toBase58(),
     wallet: join(wdDir, 'wallet.json'), dataDir: wdDir, upstream: { baseUrl: 'http://127.0.0.1:19138/v1' },
-    models: [{ id: 'side-by-side-7b', context: 32_768, maxOutput: 1_024, price: { input: 100_000, output: 400_000 } }, { id: 'qwen4-35b-a3b', context: 262_144, maxOutput: 16_384, price: { input: 50_000, output: 350_000 } }], redeem: { everySecs: 3_600, minUnits: 1 },
+    models: [{ id: 'side-by-side-7b', context: 32_768, maxOutput: 1_024, price: { input: 100_000, output: 400_000 } }, { id: 'qwen4-35b-a3b', context: 262_144, maxOutput: 16_384, price: { input: 50_000, output: 350_000 } }, { id: 'mimo-v2.6-flash', context: 262_144, maxOutput: 16_384, price: { input: 170_000, output: 350_000 } }], redeem: { everySecs: 3_600, minUnits: 1 },
   } as ConstructorParameters<typeof ProviderNode>[0]);
   wdNode.log = (l) => console.log(`    [Wide Gate] ${l}`);
   await fund(wdWallet.publicKey);
@@ -17237,11 +17237,11 @@ const quietSince = Date.now();
   const phD = { router: phRouter, channels: phBook, registry: phSeen }, phTools = { sealRequest: (k: Uint8Array, b: Uint8Array, tag: 'wire') => phSeal.sealRequest(Buffer.from(k), Buffer.from(b), tag), padRequest: (b: Uint8Array) => phSeal.padRequest(Buffer.from(b)), costOf: phCost, firstWordMs: phReading.firstWordMs, whileItReads: phReading.whileItReads, fetchNode: phFetch, log: (l: string) => void phHeld.push(l) };
   const phShot = `data:image/jpeg;base64,${Buffer.from('a hospital bill of 28 lines '.repeat(11_000)).toString('base64')}`;
   let phOffered: string[] = [], phError = '';
-  const phRead = phLib && await phLib.readOff(phShot, (e) => void phOn.push(e.text), async (_, init) => {
+  const phGet = async (_: string, init: { body: string }): Promise<Response> => {
     phHeld.push(init.body);
-    const b = JSON.parse(init.body) as { bytes?: number; sealed?: unknown };
+    const b = JSON.parse(init.body) as { bytes?: number; sound?: boolean; sealed?: unknown };
     if ('to' in b) {
-      const named = await phSite.sealable(phD, phTools, null, { team: [], models: [], nowMs: Date.now(), coolingUntil: () => 0, bytes: b.bytes });
+      const named = await phSite.sealable(phD, phTools, null, { team: [], models: [], nowMs: Date.now(), coolingUntil: () => 0, bytes: b.bytes, sound: b.sound === true });
       phOffered = named.map((n) => `${n.name} ${n.model}`);
       return Response.json({ nodes: named });
     }
@@ -17251,7 +17251,8 @@ const quietSince = Date.now();
         out.close();
       },
     }));
-  }).catch((e: Error) => { phError = e.message; return null; });
+  };
+  const phRead = phLib && await phLib.readOff(phShot, (e) => void phOn.push(e.text), phGet).catch((e: Error) => { phError = e.message; return null; });
   await sleep(400);
   const phDrawn = (await (await fetch('http://127.0.0.1:19138/pictures')).json().catch(() => [])) as { model: string; url: string; said: string; words: number }[], phTrip = phRouter.trips.at(-1), phLedger = (wdNode as unknown as { ledger: Map<string, { owed: bigint; best: { cumulative: bigint } | null }> }).ledger.get(phBook.list()[0]?.channel ?? '');
   const phConds = {
@@ -17264,6 +17265,26 @@ const quietSince = Date.now();
   check('a photo of a paper on the site: the browser seals it to a node whose model reads pictures, its words come back, the node is paid what it lists, and the site has seen neither the photo nor the words',
     Object.values(phConds).every(Boolean),
     `not met: ${Object.entries(phConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 offered to ${phOffered.join(', ') || 'nobody'} \u00b7 ${phShot.length.toLocaleString('en-US')} characters of picture, ${phDrawn.length} at the model \u00b7 ${phTrip?.inputTokens ?? 0}+${phTrip?.outputTokens ?? 0} tokens for ${phLedger?.owed ?? 0n} units${phError && ` \u00b7 ${phError}`}`);
+
+  // A question said out loud in a browser that can't write it down: the same way, to a model that listens.
+  const hrLib = await import(`../../web/src/lib/${'hear'}.ts`).catch(() => null) as { writeDown(samples: Float32Array, on: (e: { text: string }) => void, get: typeof phGet): Promise<{ text: string; by: string; outside: boolean; had: string[] }>; WRITE_DOWN: string; RATE: number } | null;
+  phHeld.length = phHow.length = 0;
+  let hrError = '';
+  const hrBefore = phBook.list()[0]?.cumulative ?? 0n, hrOn: string[] = [];
+  const hrGot = hrLib && await hrLib.writeDown(Float32Array.from({ length: 24 * hrLib.RATE }, (_, i) => (Math.floor(i / 4_000) % 2 ? Math.sin(i * 0.07) * 0.2 : 0)), (e) => void hrOn.push(e.text), phGet).catch((e: Error) => { hrError = e.message; return null; });
+  await sleep(400);
+  const hrHeard = (await (await fetch('http://127.0.0.1:19138/recordings')).json().catch(() => [])) as { model: string; bytes: number; rate: number; format: string; said: string }[], hrTrip = phRouter.trips.at(-1), hrChannel = phBook.list()[0], hrLedger = (wdNode as unknown as { ledger: Map<string, { owed: bigint; best: { cumulative: bigint } | null }> }).ledger.get(hrChannel?.channel ?? '');
+  const hrConds = {
+    offered: phOffered.join() === 'Wide Gate mimo-v2.6-flash',
+    heard: hrHeard.length === 1 && hrHeard[0]!.model === 'mimo-v2.6-flash' && hrHeard[0]!.bytes === 44 + 24 * 16_000 && hrHeard[0]!.rate === 16_000 && hrHeard[0]!.format === 'wav' && hrHeard[0]!.said === hrLib?.WRITE_DOWN,
+    back: !!hrGot && hrGot.text.startsWith('Requests travel from your computer') && hrGot.had.join() === 'Wide Gate' && hrGot.outside && hrOn.at(-1) === hrGot.text && phHow.join() === 'answered',
+    // By its own tokens, a few hundred, and not by the half a million letters it came as.
+    paid: !!hrTrip && hrTrip.inputTokens > 240 && hrTrip.inputTokens < 400 && !!hrChannel && hrChannel.cumulative - hrBefore === phCost({ input: 170_000n, output: 350_000n } as never, hrTrip.inputTokens, hrTrip.outputTokens) && hrLedger?.best?.cumulative === hrLedger?.owed && hrLedger?.owed === hrChannel.cumulative,
+    unseen: phHeld.length > 3 && !/UklGR|input_audio|stenographer|Requests travel/.test(phHeld.join('\n')),
+  };
+  check('a question said out loud on the site: the browser seals the recording to a node whose model listens, the words come back, the node is paid for what it heard, and the site has neither the voice nor the words',
+    Object.values(hrConds).every(Boolean),
+    `not met: ${Object.entries(hrConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 offered to ${phOffered.join(', ') || 'nobody'} \u00b7 ${hrHeard[0]?.bytes.toLocaleString('en-US') ?? 0} bytes of sound at the model \u00b7 ${hrTrip?.inputTokens ?? 0}+${hrTrip?.outputTokens ?? 0} tokens${hrError && ` \u00b7 ${hrError}`}`);
   await phRouter.close();
   await wdNode.close();
   wdUp.kill();

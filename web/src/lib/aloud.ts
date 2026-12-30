@@ -61,7 +61,7 @@ export const nameOf = (lang: string): string => { const base = lang.split(/[-_]/
 
 /** One thing at a time makes use of the sound on this page: a microphone that hears the answer being read would write it down. */
 let hush: (() => void) | null = null;
-function alone(stop: () => void): () => void {
+export function alone(stop: () => void): () => void {
   hush?.();
   hush = stop;
   return () => { if (hush === stop) hush = null; };

@@ -18,15 +18,23 @@ export function costOf(p: Price, inputTokens: number, outputTokens: number, cach
  * (around a thousand at common sizes, a few thousand at the largest), not as the length of its base64. */
 export const IMAGE_INPUT_TOKENS = 8_192;
 
+/** The characters of a recording that count as one token. Models that listen read some 10 to 30 tokens a second, and speech
+ * takes about 1,000 characters of base64 a second when it is squeezed as far as it goes, 40,000 when it isn't at all. */
+export const SOUND_CHARS_PER_TOKEN = 32;
+
 /** A rough upper bound for a request's prompt before it runs: 4 characters per token over everything the model
  * reads (messages, tool definitions, response schema), with each image or other file sent inline (a data: URI)
- * counted as at most IMAGE_INPUT_TOKENS, so a screenshot does not count as hundreds of thousands of tokens of text.
- * Router and provider compute it the same way. */
+ * counted as at most IMAGE_INPUT_TOKENS, so a screenshot does not count as hundreds of thousands of tokens of text,
+ * and a recording (`input_audio`) by how long it can be at most. Router and provider compute it the same way. */
 export function estimateInputTokens(body: unknown): number {
   const b = body && typeof body === 'object' && !Array.isArray(body) ? (body as Record<string, unknown>) : null;
   const read = b && ('messages' in b || 'tools' in b) ? { m: b.messages, t: b.tools, r: b.response_format } : body;
   let inline = 0;
-  const text = JSON.stringify(read ?? '', (_, v) => {
+  const text = JSON.stringify(read ?? '', (k, v) => {
+    if (k === 'input_audio' && typeof v?.data === 'string') {
+      inline += Math.ceil(v.data.length / SOUND_CHARS_PER_TOKEN);
+      return { ...v, data: '' };
+    }
     if (typeof v === 'string' && v.length > IMAGE_INPUT_TOKENS * 4 && v.startsWith('data:')) {
       inline += IMAGE_INPUT_TOKENS;
       return '';

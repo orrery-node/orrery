@@ -9,6 +9,7 @@ import type { Paid, Sealing } from '@/lib/live';
 import { notesIn, type Note } from '@/lib/notes';
 import { BOX_HEADER } from '@/lib/onpage';
 import { openFile, openPages } from '@/lib/openfile';
+import type { Listener } from '@/lib/passon';
 import type { Signature } from '@/lib/signed';
 import type { Vouch } from '@/lib/signedtalk';
 import type { Hidden } from '@/lib/veil';
@@ -18,7 +19,7 @@ type Node = { name: string; address: string; outside: boolean };
 /** What a computer said to a question that another one was asked after it. */
 export type Answer = { text: string; paid: Paid; signed?: Signature | null };
 export type Run = { before: Past['turns']; also: Answer[]; q: string; file: Attached | null; asking: Node | null; reading: boolean; /** Sealed to both of its keys. */ both: boolean; node: (Node & { sealed: Sealing; ms: number }) | null; text: string; paid: Paid | null; /** Where this site says more, when the question was about it. */ pages?: Page[]; /** The day it is from, when it came out of a file. */ opened?: string; /** Which opening of a talk on this page it was. */ nth?: number; /** The locked box it came out of, in this browser. */ kept?: { id: string; head: Uint8Array<ArrayBuffer> }; /** Not from a file, but by a link from another device. */ came?: true; /** By the computer that answered. */ signed?: Signature | null; /** What the signatures in an opened file came to: the other computers' first, then each answer's. */ vouched?: Vouch[] };
-export type Status = { online: boolean; providers?: number; spentToday?: string; cap?: string; newModels?: string[]; /** How long each model usually takes to begin, in milliseconds. */ waits?: Record<string, number>; next?: { name: string; address: string; model: string } | null };
+export type Status = { online: boolean; /** The computer that would write down a recording now. */ hears?: Listener; providers?: number; spentToday?: string; cap?: string; newModels?: string[]; /** How long each model usually takes to begin, in milliseconds. */ waits?: Record<string, number>; next?: { name: string; address: string; model: string } | null };
 
 /** An answer that came some other way than through useAsk, as a run that a follow-up can go on from. */
 export const runOf = (q: string, { text, paid }: Answer, both = false): Run => ({ before: [], also: [], q, file: null, asking: null, reading: false, both, node: { ...paid.provider, outside: paid.outside, sealed: paid.sealed, ms: paid.ttftMs ?? 0 }, text, paid });

@@ -9,6 +9,8 @@
 //   agent. The list says the longest question this site carries and the longest answer it pays for.
 //   A program whose free questions are used up is told a price instead (402, x402), and asks on by paying it (lib/paiddesk).
 //   With a "pass" that says it was paid for in advance (/api/key), a question goes to the same desk, and is not one of the five.
+//   `sound` beside the longest `bytes` lists the computers that listen: a question said out loud, to be written down
+//   (lib/hear). That is no question yet, so it is not one of the five; it has a count of its own.
 //   {"to": model, "node": address} lists that node alone, or nothing: a follow-up goes to the computer that heard the rest.
 //   {"to": model, "not": [addresses]} lists the others: the same question goes to a computer that has not answered it.
 //   `set` beside a sealed question is a word the page made up for one question to several models: they count as two (lib/sets).
@@ -28,7 +30,7 @@ import { eachLine, wordsIn, type LiveEvent } from '@/lib/live';
 import { BOX_HEADER, inTheBox } from '@/lib/onpage';
 import { newcomerHeaders, pickOutside, PRESS_OUT, pressHeaders, thinksLong, waitsOf } from '@/lib/newcomers';
 import { signCard } from '@/lib/card';
-import { capFor, DAY_CAP, dueFor, isFile, isLarge, isPicture, LONGEST, passOn, readSealed, sealable, type Passer, type Tools } from '@/lib/passon';
+import { capFor, DAY_CAP, dueFor, isFile, isLarge, isPicture, listens, LONGEST, passOn, readSealed, sealable, whoListens, type Passer, type Tools } from '@/lib/passon';
 import { charsOf, PHOTO_BYTES, QUESTION_BYTES } from '@/lib/sealbox';
 import { askNewcomerFirst, cappedHeaders, pickNewcomer } from '@/lib/newcomers';
 import { MOST, Sets } from '@/lib/sets';
@@ -107,7 +109,7 @@ const toolsFor = async (): Promise<Tools> => {
 const listed = new Map<string, { at: number; nodes: ReturnType<typeof sealable> }>();
 
 /** The nodes a question can be sealed to right now, the first one to try first. */
-async function sealTargets(model: string | null, only: string | null, bytes: number, answered: unknown, small: boolean): Promise<Response> {
+async function sealTargets(model: string | null, only: string | null, bytes: number, answered: unknown, small: boolean, sound: boolean): Promise<Response> {
   const d = await demo();
   if (!d) return json(503, { error: 'The demo router is offline right now. Your own router works: npx -y orrery-node router.' });
   sweepIfDue();
@@ -118,10 +120,10 @@ async function sealTargets(model: string | null, only: string | null, bytes: num
   if (only === null && model !== null && file && takesIt(false) && !takesIt(true)) return json(400, { error: 'Nobody who serves that model takes a question this long right now. Pick another one.' });
   // Only addresses that are listed count, so what a request names cannot grow the list kept here.
   const not = Array.isArray(answered) ? d.registry.usable().map((n) => n.address).filter((a) => answered.includes(a)).sort() : [];
-  const photo = bytes === PHOTO_BYTES, key = [only, model, photo ? 'photo' : file ? 'file' : '', small ? 'small' : '', ...not].join(' ');
+  const photo = bytes === PHOTO_BYTES, key = [only, model, photo ? (sound ? 'sound' : 'photo') : file ? 'file' : '', small ? 'small' : '', ...not].join(' ');
   for (const [k, v] of listed) if (now - v.at > 10_000) listed.delete(k);
   let l = listed.get(key);
-  if (!l) listed.set(key, (l = { at: now, nodes: sealable({ ...d, registry: { usable: () => offered(d, file && !photo) } } as unknown as Passer, await toolsFor(), model, { team: TEAM_NODES, models: DEMO_MODELS, nowMs: now, coolingUntil: only ? cooling(d) : notThereYet(d, model), ...(only ? { only } : {}), not, ...(file ? { bytes: photo ? PHOTO_BYTES : LONGEST.question } : {}), blind: (a, m) => d.notNow.blind(a, m), small }) }));
+  if (!l) listed.set(key, (l = { at: now, nodes: sealable({ ...d, registry: { usable: () => offered(d, file && !photo) } } as unknown as Passer, await toolsFor(), model, { team: TEAM_NODES, models: DEMO_MODELS, nowMs: now, coolingUntil: only ? cooling(d) : notThereYet(d, model), ...(only ? { only } : {}), not, ...(file ? { bytes: photo ? PHOTO_BYTES : LONGEST.question } : {}), blind: (a, m) => (sound ? d.notNow.deaf(a, m) : d.notNow.blind(a, m)), sound, small }) }));
   return json(200, { nodes: shortestLine(await l.nodes, (a) => turns.ahead(a)), longest: LONGEST });
 }
 
@@ -129,6 +131,11 @@ async function sealTargets(model: string | null, only: string | null, bytes: num
  * room for everybody who typed theirs. */
 let files = 0;
 const FILES_AT_ONCE = 2;
+/** Recordings that are being written down right now. One takes a few seconds. */
+let tapes = 0;
+const TAPES_AT_ONCE = 4;
+/** When each address last had something written down that it said. */
+const said = new Map<string, number[]>();
 
 /** Carries one sealed question to its node and the boxes of its answer back. */
 async function sealed(req: Request, given: unknown, pass: unknown, more: unknown, set: unknown): Promise<Response> {
@@ -141,20 +148,24 @@ async function sealed(req: Request, given: unknown, pass: unknown, more: unknown
   const desk = page(req) ? null : paidDesk(), payment = desk && paymentIn(req.headers), who = { visitor: visitorOf(req.headers), at: ASKED_AT };
   if (desk && payment) return (await handOver(desk, given, { ...who, payment })) ?? json(503, { error: 'Payments are not taken here right now. Nothing was charged.' });
   // A program has a router of its own for pictures, which any OpenAI library hands them to.
-  if (isPicture(s) && !page(req)) return json(400, { error: 'Photos are read on orrerynode.com/try. A program sends them through its own router: npx -y orrery-node router.' });
-  const file = isFile(s);
+  const voice = isPicture(s) && listens(s.model);
+  if (isPicture(s) && !page(req)) return json(400, { error: voice ? 'Recordings are written down on orrerynode.com/try. A program sends them through its own router: npx -y orrery-node router.' : 'Photos are read on orrerynode.com/try. A program sends them through its own router: npx -y orrery-node router.' });
+  const file = isFile(s) && !voice;
+  if (voice && tapes >= TAPES_AT_ONCE) return json(503, { error: 'Other people are speaking right now. Try again in a few seconds, or type it.' });
   if (file && files >= FILES_AT_ONCE) return json(503, { error: 'Other people\u2019s files are being read right now. Try again in a minute.' });
   // A question from a box on another website. The list it was given has none of the largest models on it.
   const box = req.headers.has(BOX_HEADER);
   if (box && large(await demo().catch(() => null), s.model, s.to)) return json(400, { error: 'That model answers on orrerynode.com/try.' });
-  const ip = who.visitor, cost = pass !== undefined ? 0 : page(req) && !box ? sets.cost(ip, set, s.model) : 1, missed = (misses.get(ip) ?? []).filter((t) => Date.now() - t < WINDOW_MS);
+  const ip = who.visitor, spoken = voice ? (said.get(ip) ?? []).filter((t) => Date.now() - t < WINDOW_MS) : [], cost = pass !== undefined || voice ? 0 : page(req) && !box ? sets.cost(ip, set, s.model) : 1, missed = (misses.get(ip) ?? []).filter((t) => Date.now() - t < WINDOW_MS);
   const barred = (past.get(ip) ?? 0) + 86_400_000 - Date.now(), refused = barred > 0 ? 'This address asked for more than the page does. Your own router has no such limit.'
-    : missed.length >= 2 * PER_IP ? 'Too many questions from one address went unanswered. Try again in ten minutes.' : !cost ? null : allow(ip, cost);
-  if (refused) return (desk && await handOver(desk, given, { ...who, payment: null, first: refused.split('. ')[0] + '.' })) ?? later(box ? inTheBox(refused) : refused, barred > 0 ? Math.ceil(barred / 1000) : missed.length >= 2 * PER_IP ? waitSeconds(missed, Date.now()) : waitOf(ip));
-  const together = pass === undefined && cost !== 1;
+    : missed.length >= 2 * PER_IP ? 'Too many questions from one address went unanswered. Try again in ten minutes.' : voice && spoken.length >= ASKS.said ? 'That is as often as this site writes down what somebody says. Type it, or try again in ten minutes.' : !cost ? null : allow(ip, cost);
+  if (refused) return (desk && await handOver(desk, given, { ...who, payment: null, first: refused.split('. ')[0] + '.' })) ?? later(box ? inTheBox(refused) : refused, barred > 0 ? Math.ceil(barred / 1000) : missed.length >= 2 * PER_IP ? waitSeconds(missed, Date.now()) : voice ? waitSeconds(spoken, Date.now()) : waitOf(ip));
+  if (voice) said.set(ip, [...spoken, Date.now()]);
+  const together = pass === undefined && !voice && cost !== 1;
   if (together) sets.take(ip, set, s.model);
   if (file) files += 1;
-  const leave = () => { if (file) files -= 1; };
+  if (voice) tapes += 1;
+  const leave = () => { if (file) files -= 1; if (voice) tapes -= 1; };
   const back = (status: number, error: string) => {
     leave();
     return json(status, { error });
@@ -181,13 +192,14 @@ async function sealed(req: Request, given: unknown, pass: unknown, more: unknown
       let how: Away | Awaited<ReturnType<typeof passOn>> = typeof place === 'string' ? place : 'missed';
       try {
         if (how !== 'left' && typeof place === 'string') say({ t: 'error', error: how === 'busy' ? `${nameOf(d, s.to, '')} has other questions to answer first.` : `${nameOf(d, s.to, '')} did not answer.` });
-        if (typeof place !== 'string') how = await passOn(d as unknown as Passer, tools, s, say, { team: TEAM_NODES, turnedAway: (address, m) => d.notNow.turnedAway(address, m, file, isPicture(s)), from: page(req) ? 'browser' : 'terminal', more: more === true, purse: pass === undefined ? purse : club!.purse() });
+        if (typeof place !== 'string') how = await passOn(d as unknown as Passer, tools, s, say, { team: TEAM_NODES, turnedAway: (address, m) => d.notNow.turnedAway(address, m, file, isPicture(s) && !voice, voice), from: page(req) ? 'browser' : 'terminal', more: more === true, purse: pass === undefined ? purse : club!.purse() });
         const again = together ? sets.done(ip, set, s.model, how === 'answered' || how === 'over') : 1;
         // "Ask another computer" stands under the answer now, and that one may have put its model away.
         if (how === 'answered' && !together && page(req)) ready(d, due(d, null, [s.to]));
         if (how === 'over') past.set(ip, Date.now());
         else if (how !== 'answered') {
-          if (pass === undefined) for (let i = 0; i < again; i++) hits.get(ip)?.pop();
+          if (voice) said.get(ip)?.pop();
+          else if (pass === undefined) for (let i = 0; i < again; i++) hits.get(ip)?.pop();
           else club?.back(pass);
           // Waiting behind others in vain is no fault of whoever asked.
           if (typeof place !== 'string' || how === 'left') misses.set(ip, [...missed, Date.now()]);
@@ -350,15 +362,16 @@ export async function GET(req: Request) {
     for (const n of about ? about.filter((m) => known.includes(m)).map((m) => due(d, m)) : [next]) ready(d, n);
   }
   const desk = paidDesk(), { charge, keys } = desk ? await forSale(desk) : { charge: null, keys: [] };
-  return json(200, { online: true, next, providers: d.registry.usable().length, newModels, models: [...DEMO_MODELS, ...newModels], waits: waitsOf(d.router.trips, [...DEMO_MODELS, ...newModels]), wallet: d.wallet, spentToday: usd(d.channels.todaySpent()), cap: '0.500000', limits: limitsAt(Date.now(), programs.spent()), recent, ...(charge ? { charge } : {}), ...(keys.length ? { keys } : {}) });
+  const hears = whoListens({ ...d, registry: { usable: () => offered(d) } } as unknown as Passer, { team: TEAM_NODES, nowMs: Date.now(), coolingUntil: cooling(d), blind: (a, m) => d.notNow.deaf(a, m) });
+  return json(200, { online: true, next, ...(hears ? { hears } : {}), providers: d.registry.usable().length, newModels, models: [...DEMO_MODELS, ...newModels], waits: waitsOf(d.router.trips, [...DEMO_MODELS, ...newModels]), wallet: d.wallet, spentToday: usd(d.channels.todaySpent()), cap: '0.500000', limits: limitsAt(Date.now(), programs.spent()), recent, ...(charge ? { charge } : {}), ...(keys.length ? { keys } : {}) });
 }
 
 export async function POST(req: Request) {
   if (fromElsewhere(req)) return notFromThere();
   const words = await readUpTo(req, MOST_BODY);
   if (words === null) return json(413, { error: 'That is more than one question holds.' });
-  const body = parsed(words) as { prompt?: unknown; model?: unknown; live?: unknown; to?: unknown; node?: unknown; not?: unknown; bytes?: unknown; sealed?: unknown; pass?: unknown; more?: unknown; set?: unknown } | null;
-  if (body && 'to' in body) return sealTargets(typeof body.to === 'string' ? body.to : null, typeof body.node === 'string' ? body.node : null, typeof body.bytes === 'number' ? body.bytes : 0, body.not, req.headers.has(BOX_HEADER));
+  const body = parsed(words) as { prompt?: unknown; model?: unknown; live?: unknown; to?: unknown; node?: unknown; not?: unknown; bytes?: unknown; sound?: unknown; sealed?: unknown; pass?: unknown; more?: unknown; set?: unknown } | null;
+  if (body && 'to' in body) return sealTargets(typeof body.to === 'string' ? body.to : null, typeof body.node === 'string' ? body.node : null, typeof body.bytes === 'number' ? body.bytes : 0, body.not, req.headers.has(BOX_HEADER), body.sound === true);
   if (body && 'sealed' in body) return sealed(req, body.sealed, body.pass, body.more, body.set);
   const prompt = typeof body?.prompt === 'string' ? body.prompt.trim() : '';
   if (!prompt) return json(400, { error: 'Ask something first.' });

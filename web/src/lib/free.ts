@@ -4,7 +4,7 @@ import type { Purse } from './holderday.ts';
 import { DAY_CAP, LONGEST } from './passon.ts';
 
 /** How often one address may ask. */
-export const ASKS = { questions: 5, minutes: 10 } as const;
+export const ASKS = { questions: 5, minutes: 10, /** How many of them may be said out loud, for a computer to write down. That is no question yet and not one of the five. */ said: 10 } as const;
 /** Of what the site pays in a day, the most that goes to questions from programs. An app that many people run could use
  * up the day before noon, and whoever opens the page should still get an answer. */
 export const PROGRAMS_CAP = 300_000n;

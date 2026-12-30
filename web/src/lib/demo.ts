@@ -7,6 +7,7 @@ import { Connection, Keypair, PublicKey, Transaction, sendAndConfirmTransaction 
 import { firstAsk, whatItSaw, type Asked, type Said } from './firstask';
 import { inGenesisWeek, POOL_OPEN, TEAM_NODES } from './genesis-rows';
 import { cappedHeaders, newcomerHeaders, HEARD_FOR_MS, newcomersToAsk, OWN_OUT, PRESS_OUT, ROUND_MS, someoneNew } from './newcomers';
+import { RATE, wavOf } from './hear';
 import { holders } from './holderpool';
 import { NotNow, type Look } from './notnow';
 import { capFor, DAY_CAP, SEALED_CAP_UNITS } from './passon';
@@ -45,6 +46,8 @@ const OWN = { say: 'In one sentence: why ask a model on someone else\u2019s mach
 /** The same for a model server that turned a long question away: as long as a page out of somebody's lease, with room left
  * for as long an answer as the page asks for, and answered with one word. */
 export const LONG = { say: `${Array.from({ length: 200 }, (_, i) => `Line ${i + 1}: the lamp beside the window is still on tonight.`).join('\n')}\nReply with the word ready and nothing else.`, words: PRESS_OUT, long: true };
+/** And for one that turned a recording away: half a second of a soft tone. Whatever a model writes about it, one that listens takes it. */
+export const SOUND = { say: 'Write down what is said in the recording, or a dash when nobody speaks.', words: 400, sound: Buffer.from(wavOf(Float32Array.from({ length: RATE / 2 }, (_, i) => Math.sin((i / RATE) * 440 * 2 * Math.PI) * 0.2))).toString('base64') };
 /** And for one that turned a photo away: a word, painted, small enough to be written down here, and a JPEG like the photos people send. */
 export const PHOTO = { say: 'Write down the word in the picture and nothing else.', words: 400, picture: 'data:image/jpeg;base64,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' };
 /** How long the site waits for its own question. A computer at home may read a long one for minutes. */
@@ -63,14 +66,14 @@ export const DEMO_STANDING_MS = 60 * 60_000;
 export const DEMO_SWEEP_MS = 6 * 60 * 60_000;
 
 /** The demo's own question to one node, held to the cost cap of a visitor's question and paid like one. */
-export async function ownQuestion(d: Pick<Demo, 'router'>, n: { address: string; model: string }, port = DEMO_PORT, q: { say: string; words: number; wake?: boolean; long?: boolean; picture?: string; /** The same question once more: what it saw is written down the first time. */ again?: boolean } = OWN): Promise<Asked> {
+export async function ownQuestion(d: Pick<Demo, 'router'>, n: { address: string; model: string }, port = DEMO_PORT, q: { say: string; words: number; wake?: boolean; long?: boolean; picture?: string; sound?: string; /** The same question once more: what it saw is written down the first time. */ again?: boolean } = OWN): Promise<Asked> {
   const t0 = Date.now(), rested = d.router.stats.all().get(n.address)?.cooldownUntil ?? 0;
   const missed = (said: string) => q.again || console.log(`[demo] node ${n.address.slice(0, 6)} ${q.wake ? 'is not ready yet' : 'did not answer'} (${said})`);
   try {
     const r = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', ...newcomerHeaders(n.address), ...(q.picture ? cappedHeaders(Number(capFor(n.address, TEAM_NODES))) : q.long ? cappedHeaders(Number(SEALED_CAP_UNITS)) : {}) },
-      body: JSON.stringify({ model: n.model, max_tokens: q.words, ...(q.wake ? { apart: 'the site', alike: 1 } : {}), messages: [...(q.wake ? [{ role: 'system', content: ORRERY_FACTS }] : []), { role: 'user', content: q.picture ? [{ type: 'text', text: q.say }, { type: 'image_url', image_url: { url: q.picture } }] : q.say }] }),
+      headers: { 'content-type': 'application/json', ...newcomerHeaders(n.address), ...(q.picture || q.sound ? cappedHeaders(Number(capFor(n.address, TEAM_NODES))) : q.long ? cappedHeaders(Number(SEALED_CAP_UNITS)) : {}) },
+      body: JSON.stringify({ model: n.model, max_tokens: q.words, ...(q.wake ? { apart: 'the site', alike: 1 } : {}), messages: [...(q.wake ? [{ role: 'system', content: ORRERY_FACTS }] : []), { role: 'user', content: q.sound ? [{ type: 'text', text: q.say }, { type: 'input_audio', input_audio: { data: q.sound, format: 'wav' } }] : q.picture ? [{ type: 'text', text: q.say }, { type: 'image_url', image_url: { url: q.picture } }] : q.say }] }),
       signal: AbortSignal.timeout(q.long ? LONG_MS : OWN_MS),
     });
     const j = (await r.json().catch(() => ({}))) as { choices?: { message?: { content?: unknown } }[]; error?: { code?: string; message?: string } };
@@ -104,7 +107,7 @@ const asking = new Map<string, Promise<Asked>>();
 /** That question, asked until the model is there (lib/wake), and what comes of it says whether the page offers the model
  * (lib/notnow). `first`: what came of it just now. The same model is not asked for twice at a time. */
 export function askOwn(d: Pick<Demo, 'router' | 'notNow' | 'coming'>, n: Look, first?: Asked, port = DEMO_PORT): Promise<Asked> {
-  const key = `${n.photo ? 'photo' : n.long ? 'long' : 'any'} ${n.address} ${n.model}`, on = asking.get(key), q = n.photo ? PHOTO : n.long ? LONG : OWN;
+  const key = `${n.sound ? 'sound' : n.photo ? 'photo' : n.long ? 'long' : 'any'} ${n.address} ${n.model}`, on = asking.get(key), q = n.sound ? SOUND : n.photo ? PHOTO : n.long ? LONG : OWN;
   if (on) return on;
   const ask = d.coming.until(n.address, (go) => (go === 1 && first ? Promise.resolve(first) : ownQuestion(d, n, port, { ...q, again: go > 1 }))).then(({ r, tries, ms, gaveUp }) => {
     if (gaveUp) console.log(`[demo] ${notThere(n.address.slice(0, 6), n.model, ms, tries)}`);

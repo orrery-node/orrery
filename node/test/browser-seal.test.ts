@@ -18,7 +18,8 @@ import type { LiveEvent } from '../../web/src/lib/live.ts';
 import { shareSealed } from '../../web/src/lib/live.ts';
 import { PHOTO_OUT, PRESS_OUT } from '../../web/src/lib/newcomers.ts';
 import { COPY_OUT, readOff } from '../../web/src/lib/photo.ts';
-import { dueFor, isFile, isPicture, LONGEST, passOn, OURS_CAP_UNITS, readSealed, sealable, SEALED_CAP_UNITS, type Passer, type Tools } from '../../web/src/lib/passon.ts';
+import { dueFor, isFile, isPicture, LONGEST, passOn, OURS_CAP_UNITS, readSealed, sealable, SEALED_CAP_UNITS, whoListens, type Passer, type Tools } from '../../web/src/lib/passon.ts';
+import { requestOf } from '../../web/src/lib/hear.ts';
 import { BOX_CHARS, charsOf, LONG_BYTES, PHOTO_BYTES, QUESTION_BYTES, sealTo, signedByNode } from '../../web/src/lib/sealbox.ts';
 
 // A question typed on the site is sealed in the visitor's browser to the node that answers. The site carries the box,
@@ -761,6 +762,17 @@ describe('a photo of a paper', () => {
     const none = await read(site([blind]), picture(400));
     assert.match(none.error, /^No computer that can read a photo is up right now\./);
     assert.equal(blind.asked.length, 0);
+  });
+
+  it('goes past a model that listens, and a recording goes to nothing else', async () => {
+    const eye = await standIn('Porch', { ...SEES, models: ['qwen4-35b-a3b', 'gpt-oss-120b'] }), ear = await standIn('Cellar', { ...SEES, models: ['mimo-v2.6-flash'], words: ['Can he ', 'do that?'] }), ours = await standIn('Seed', { ...SEES, models: ['mimo-v2.6-flash'] });
+    const s = site([eye, ear, ours], [ours.address]), o = { models: [], nowMs: Date.now(), coolingUntil: () => 0, team: [ours.address], bytes: PHOTO_BYTES }, names = async (more: object) => (await sealable(s.d, s.tools, null, { ...o, ...more })).map((n) => n.name);
+    assert.deepEqual([await names({}), await names({ sound: true })], [['Porch'], ['Cellar', 'Seed']], 'other people\u2019s before the team\u2019s');
+    assert.deepEqual(await names({ sound: true, blind: (a: string) => a === ear.address }), ['Seed']);
+    assert.deepEqual([whoListens(s.d, o), whoListens(s.d, { ...o, blind: () => true }), whoListens(site([eye]).d, o)], [{ name: 'Cellar', outside: true }, null, null]);
+    const to = (await sealable(s.d, s.tools, null, { ...o, sound: true }))[0]!, box = await sealTo(to, requestOf('mimo-v2.6-flash', 'QUJDQUJD'), PHOTO_BYTES), got: string[] = [];
+    assert.equal(await passOn(s.d, s.tools, readSealed({ to: to.address, model: to.model, epk: box.epk, kem: box.kem, box: box.box })!, (e) => void got.push(e.t), { team: [ours.address] }), 'answered');
+    assert.deepEqual([ear.asked.length, eye.asked.length, ours.asked.length, got.at(-1)], [1, 0, 0, 'paid']);
   });
 
   it('is not sent to a model that would cost more than this site pays for one answer', async () => {

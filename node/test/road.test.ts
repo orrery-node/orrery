@@ -25,9 +25,11 @@ describe('the road ahead', () => {
   });
 
   it('moves what came with a release up to what runs today, and drops the leg when nothing is left on it', () => {
-    const versions = RELEASES.map((r) => r.version), before = legs(versions.filter((v) => v !== '1.23.0')), after = legs([...versions, '1.23.0']);
-    const waits = before.find((l) => l.id === 'release')!.stops;
-    assert.ok(waits.length >= 3 && waits.every((s) => s.since === '1.23.0'));
+    const versions = RELEASES.map((r) => r.version).filter((v) => v !== '1.23.0' && v !== '1.24.0'), before = legs(versions), next = legs([...versions, '1.23.0']), after = legs([...versions, '1.23.0', '1.24.0']);
+    const waits = before.find((l) => l.id === 'release')!.stops, first = waits.filter((s) => s.since === '1.23.0');
+    assert.ok(first.length >= 3 && waits.every((s) => s.since === '1.23.0' || s.since === '1.24.0'));
+    assert.deepEqual(next.find((l) => l.id === 'release')!.stops.map((s) => s.name), waits.filter((s) => s.since === '1.24.0').map((s) => s.name));
+    assert.deepEqual(next[0]!.stops.slice(0, first.length).map((s) => s.name), first.map((s) => s.name));
     assert.deepEqual(after.map((l) => l.id), ['today', 'after', 'locks']);
     assert.deepEqual(after[0].stops.slice(0, waits.length).map((s) => s.name), waits.map((s) => s.name));
     assert.equal(after[0].stops.length, before[0].stops.length + waits.length);

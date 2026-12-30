@@ -21,6 +21,8 @@ const cacheLog: { salt: string | null; first: string; cached: number }[] = [];
 const seenIdentity = new Set<string>();
 /** MOCK_SEES=1: a model that reads pictures. It counts one as 1,500 tokens, and /pictures lists the ones it was handed. */
 const pictures: { model: string; url: string; said: string; words: number }[] = [];
+/** And one that listens: a WAV counts as ten tokens a second, and /recordings lists what came. */
+const recordings: { model: string; bytes: number; rate: number; format: string; said: string }[] = [];
 const noteIdentity = (body: Record<string, unknown>) => { for (const k of ['user', 'metadata', 'safety_identifier', 'prompt_cache_key']) if (body[k] !== undefined) seenIdentity.add(k); };
 
 createServer(async (req, res) => {
@@ -54,6 +56,10 @@ createServer(async (req, res) => {
   }
   if (req.method === 'GET' && req.url?.endsWith('/cache-log')) {
     res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ label, requests: cacheLog }));
+    return;
+  }
+  if (req.method === 'GET' && req.url?.endsWith('/recordings')) {
+    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(recordings));
     return;
   }
   if (req.method === 'GET' && req.url?.endsWith('/pictures')) {
@@ -151,7 +157,10 @@ createServer(async (req, res) => {
   }
   const prompt = JSON.stringify(body.messages ?? ''), drawn = process.env.MOCK_SEES === '1' ? prompt.match(/data:image\/[^"]+/g) ?? [] : [];
   for (const url of drawn) pictures.push({ model: body.model, url, said: String((body.messages as { content: { text?: string }[] }[])[0]?.content[0]?.text ?? ''), words: Number(body.max_tokens ?? 0) });
-  const promptTokens = Math.max(1, Math.ceil((prompt.length - drawn.join('').length) / 4) + 1_500 * drawn.length);
+  type Part = { type?: string; text?: string; input_audio?: { data?: string; format?: string } };
+  const pieces = process.env.MOCK_SEES === '1' ? ((body.messages ?? []) as { content?: Part[] }[]).flatMap((m) => (Array.isArray(m.content) ? m.content : [])) : [], spoken = pieces.flatMap((p) => (p.type === 'input_audio' && p.input_audio?.data ? [{ ...p.input_audio, data: p.input_audio.data }] : []));
+  const sounds = spoken.map((s) => { const b = Buffer.from(s.data, 'base64'), rate = b.toString('latin1', 0, 4) === 'RIFF' ? b.readUInt32LE(24) : 0; recordings.push({ model: body.model, bytes: b.length, rate, format: String(s.format), said: String(pieces.find((p) => p.type === 'text')?.text ?? '') }); return { chars: s.data.length, tokens: Math.ceil((b.length / Math.max(rate, 8_000)) * 10) }; });
+  const promptTokens = Math.max(1, Math.ceil((prompt.length - drawn.join('').length - sounds.reduce((n, s) => n + s.chars, 0)) / 4) + 1_500 * drawn.length + sounds.reduce((n, s) => n + s.tokens, 0));
   // With MOCK_MAX_MODEL_LEN a prompt and its max_tokens beyond that are refused the way vLLM refuses them.
   const limit = Number(process.env.MOCK_MAX_MODEL_LEN ?? 0), asked = Number(body.max_tokens ?? 64);
   if (limit > 0 && promptTokens + asked > limit) {
