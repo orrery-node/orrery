@@ -31,7 +31,7 @@ let gaveUp = false;
  * Without one the microphone never goes on. */
 export function useMic(value: string, set: (v: string) => void, { most = 400, off = false, far }: { most?: number; off?: boolean; far?: Listener } = {}) {
   const [can, setCan] = useState(false), [lang, setLang] = useState(''), [at, setAt] = useState<'idle' | 'looking' | 'ask' | 'getting' | 'opening' | 'on' | 'far'>('idle'), [says, setSays] = useState<string | null>(null), [heard, setHeard] = useState('');
-  const ear = useRef<Listening | null>(null), away = useRef(false), button = useRef<HTMLButtonElement>(null), fetchIt = useRef<HTMLButtonElement>(null), blocked = useRef(off), changed = useRef(0), why = useId(), yes = useRef<HTMLButtonElement>(null), [who, setWho] = useState<Listener | null>(null);
+  const ear = useRef<Listening | null>(null), away = useRef(false), button = useRef<HTMLButtonElement>(null), fetchIt = useRef<HTMLButtonElement>(null), blocked = useRef(off), changed = useRef(0), why = useId(), yes = useRef<HTMLButtonElement>(null), line = useRef<HTMLDivElement>(null), [who, setWho] = useState<Listener | null>(null);
   const tape = useTape(value, set, most, far, (says, words) => { setSays(says); setHeard(words); }), there = tape.can ? tape.far : null, way = (tape.can && tape.ever) || tape.at !== 'idle';
   blocked.current = off;
 
@@ -51,6 +51,8 @@ export function useMic(value: string, set: (v: string) => void, { most = 400, of
     return () => document.removeEventListener('visibilitychange', hidden);
   }, []);
 
+  // On a phone the field may be the last thing on the screen, and what comes under it would be out of sight.
+  useEffect(() => { if (at !== 'idle' || tape.at !== 'idle') line.current?.scrollIntoView({ block: 'nearest' }); }, [at, tape.at]);
   // The question whether to go on is where the keyboard is, unless somebody has gone on to something else.
   useEffect(() => { if (document.activeElement === button.current) (at === 'ask' ? fetchIt : at === 'far' ? yes : null)?.current?.focus(); }, [at]);
 
@@ -161,7 +163,7 @@ export function useMic(value: string, set: (v: string) => void, { most = 400, of
       </button>
     ),
     line: (can || way || says) && (
-      <div className="mic__says">
+      <div ref={line} className="mic__says">
         {/* The field is one line. What was heard is shown whole, so that a wrong word is seen before it is asked. */}
         {shown && <p className="mic__heard" aria-hidden="true">{shown}</p>}
         <div role="status">

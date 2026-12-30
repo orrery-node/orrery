@@ -577,6 +577,10 @@
   color: #04130c;
   background: var(--green);
 }
+.mic__says {
+  scroll-margin: 96px 0 24px;
+}
+
 .mic__says:has(p) {
   margin-top: 12px;
   font-size: 15px;

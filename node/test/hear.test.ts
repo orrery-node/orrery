@@ -204,6 +204,7 @@ describe('the page', () => {
     assert.match(mic, /\{who\.outside \? '' : ' So does the host that runs the model for us, one that is listed as storing nothing\.'\}/, 'ours is not the only one that hears it');
     assert.match(mic, /if \(tape\.agreed\(by\)\) return record\(by\);\s+setWho\(by\);\s+setAt\('far'\);/);
     assert.equal(mic.match(/tape\.start\(|\brecord\(/g)?.length, 3, 'after a yes from before, from the yes itself, and from nowhere else');
+    assert.match(mic, /if \(at !== 'idle' \|\| tape\.at !== 'idle'\) line\.current\?\.scrollIntoView\(\{ block: 'nearest' \}\)/, 'where a phone would have it below the screen');
     assert.match(mic, /Listening\. What you say goes to \{tape\.to\}\./, 'and it says so for as long as it is on');
     assert.match(tapes, /\$\{by\.name\} heard you and wrote \$\{cut \? 'the beginning of it' : 'this'\} down\./, 'and says so again afterwards');
   });
