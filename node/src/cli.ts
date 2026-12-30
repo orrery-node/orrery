@@ -85,6 +85,9 @@ import { step, summary, timeOf, type Broken, type Found } from './recorded.ts';
 import { SIGNED_MEANS, signatureOf, vouched, vouchLine, type Listed as ListedKey } from './signedtalk.ts';
 import { keepTalk, openBook } from './talkfile.ts';
 import { fromDevice, linkIn, toDevice } from './moving.ts';
+import { along, keep as keepNotes, notesFile, notesFrom, notesTo, ownNotes } from './ownnotes.ts';
+import { joined, MOST_NOTES, NOTE_CHARS, tidy, withNotes, type Note } from './notes.ts';
+import { findPrivate } from './findprivate.ts';
 import { dayOf, type Heard, type Talk, type Turn as TalkTurn } from './talk.ts';
 import { ANSWER_TOKENS, askSite, deskAt, forTerminal, inWords, noOther, plain, SiteSaid, type Turn } from './ask.ts';
 import { listedOn, offersOf } from './site.ts';
@@ -215,6 +218,11 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
   ${CLI} check <file…>            holds an answer from any AI against the file it is about: every quote, clause number, amount of money and date in it is looked up on this computer, with no AI and with nothing sent. Copy the answer first: pbpaste | ${CLI} check lease.pdf
       --answer <file>  the answer is in a file and not in a pipe
       --json   for a program. The exit code is 1 when something in the answer needs a second look, and 2 when a file could not be read
+  ${CLI} notes                    what an AI should know about you, written down once: a line for each thing, in one file on this computer. A question to ${CLI} ask on its own takes along the few lines that have to do with it, sealed with it, and says which. The computer that answers reads those and is not told who you are. --no-notes leaves them all here
+      add "<line>" [--every]      one more line, such as "I rent an apartment in Texas"; with --every it goes with every question
+      remove <number>             takes one out
+      for "<question>"            which lines would go with that question. Sends nothing
+      --phone --paid-by <site>    takes them to your phone by a code that works once, locked on this computer. The other way round, ${CLI} notes '<link>' brings the ones that a browser keeps on orrerynode.com/try
   ${CLI} verify <talk>            whether the answers in a talk kept with ask --talk, or saved on orrerynode.com/try, are still word for word what the computers signed, and whose key each signature is. The words are checked on this computer and the keys against the listings on Solana, so whoever gets the file from you needs nobody's word for it; exits 1 unless every answer, and the question over it, is what was signed: ${CLI} verify boss.txt
       <record>     the same for the file of ${CLI} router --record: every answer, the messages that went with it, and the commands an agent was told to run: ${CLI} verify agent.jsonl
       --line <n>   one answer of a record in full, by its line: grep -n "rm -rf" agent.jsonl finds it
@@ -1738,6 +1746,61 @@ async function datesAhead() {
   }
   process.stderr.write(`\nRead and counted on this computer, with no AI in it. Nothing was sent.${none ? ` ${none}.` : ''} It goes by the words papers like these are written with, so it can miss a date or take one the wrong way: read the line before you go by it.\n`);
 }
+/** `orrery notes`: what an AI should know about whoever uses this computer (ownnotes.ts). */
+async function notesCommand() {
+  const [what, ...rest] = argv.slice(1).filter((a, i, all) => !a.startsWith('--') && !['--paid-by', '--rpc'].includes(all[i - 1] ?? '')), json = has('json'), notes = ownNotes(), wide = Math.min(process.stdout.columns || 80, 100), words = rest.join(' ').trim();
+  const list = (ns: Note[]) => ns.map((n, i) => wrap(`${i + 1}. ${n.t}${n.every ? '  (every time)' : ''}`, wide - 1).join('\n   ')).join('\n'), link = linkIn(what);
+  const wrote = (next: Note[]) => { keepNotes(next); if (json) console.log(JSON.stringify({ file: notesFile(), notes: next })); else console.log(next.length ? list(next) : 'No notes are left.'); };
+  if (link) {
+    // Shown first and kept on a yes: a line that somebody else wrote would go along with questions from then on.
+    if (!process.stdin.isTTY || !process.stdout.isTTY) throw new Error('a link with notes is opened at a terminal, where you see them before they are kept. The link was not used');
+    const came = await notesFrom(link), { all, fresh, room } = joined(notes, came);
+    console.log(`${came.length === 1 ? 'A note' : `${came.length} notes`} came over by that link, which is used up:\n\n${list(came)}\n`);
+    if (fresh.length < came.length) console.log(`${came.length - fresh.length} of them ${came.length - fresh.length === 1 ? 'is' : 'are'} here already, and ${came.length - fresh.length === 1 ? 'stays as it is' : 'stay as they are'} here.`);
+    if (fresh.length > room) console.log(`${MOST_NOTES} are kept here, so ${room ? `the first ${room} of the new ones have` : 'none of the new ones has'} room. They are all still on the device they came from.`);
+    const rl = createInterface({ input: process.stdin, output: process.stdout }), yes = /^y(es)?$/i.test((await rl.question('Keep them? Only if you sent them yourself: they go along with your questions. [y/N] ')).trim());
+    rl.close();
+    if (yes) wrote(all);
+    else console.log('Nothing was kept.');
+    return;
+  }
+  if (what === 'add') {
+    if (!words) throw new Error(`what should it know? ${CLI} notes add "I rent an apartment in Texas"`);
+    if (words.length > NOTE_CHARS) throw new Error(`a note is one line of up to ${NOTE_CHARS} characters, and this one has ${words.length}. Split it: a question takes along only the lines it needs`);
+    if (notes.length >= MOST_NOTES) throw new Error(`there are ${MOST_NOTES} notes, which is all that are kept. Take one out first: ${CLI} notes remove <number>`);
+    wrote(tidy([...notes, { t: words, ...(has('every') ? { every: true as const } : {}) }]));
+    const tells = findPrivate(words)[0];
+    if (tells && !json) console.error(`\n${wrap(`"${tells.show}" would tell the computer that answers who you are. Leave it out if you can.`, wide - 1).join('\n')}`);
+    return;
+  }
+  if (what === 'remove') {
+    const n = Number(words);
+    if (!Number.isSafeInteger(n) || !notes[n - 1]) throw new Error(`which one? ${CLI} notes remove <number>, as ${CLI} notes lists them`);
+    return wrote(notes.filter((_, i) => i !== n - 1));
+  }
+  if (what === 'for') {
+    if (!words) throw new Error(`for which question? ${CLI} notes for "Can my landlord keep my deposit?"`);
+    const { goes, says } = along(notes, words);
+    if (json) console.log(JSON.stringify({ question: words, notes: goes }));
+    else { console.log(withNotes(words, goes)); console.error(`\n${says.replace(/^./, (c) => c.toUpperCase())}. Nothing was sent.`); }
+    return;
+  }
+  if (what) throw new Error(`${CLI} notes takes add, remove or for, and lists them on its own: ${CLI} notes add "I rent an apartment in Texas"`);
+  if (has('phone')) {
+    if (!notes.length) throw new Error(`there is nothing to take along yet: ${CLI} notes add "I rent an apartment in Texas"`);
+    if (!has('paid-by')) throw new Error(`--phone needs the site that holds the locked notes until your phone has them: ${CLI} notes --phone --paid-by orrerynode.com`);
+    const site = deskAt(flag('paid-by')), { link: to, until } = await notesTo(notes, site.origin), clock = new Date(until).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+    if (json) return console.log(JSON.stringify({ link: to, until: new Date(until).toISOString() }));
+    if (process.stdout.isTTY) console.log(`\n${qrText(to)}\n`);
+    console.log(to);
+    console.error(`\n${wrap(`It works once, until ${clock}. The notes were locked on this computer: ${site.host} holds the box until then, and the key is in the link alone. Whoever has the link can open it.`, wide - 1).join('\n')}`);
+    return;
+  }
+  if (json) return console.log(JSON.stringify({ file: notesFile(), notes }));
+  if (!notes.length) return console.log(`No notes yet. Write down once what an AI should know about you:\n\n  ${CLI} notes add "I rent an apartment in Texas"\n  ${CLI} notes add "Explain it without jargon" --every\n`);
+  console.log(list(notes));
+  console.error(`\n${wrap(`They are in ${notesFile()}, which you can edit. ${CLI} ask takes along the ones that have to do with a question.`, wide - 1).join('\n')}`);
+}
 /** `orrery verify boss.txt`: whether the answers in a saved talk are still what the computers signed. Solana says whose key a
  * signature is, and nobody else is asked. 1 says that one of them is not what was signed. */
 async function verifyTalk() {
@@ -1914,6 +1977,11 @@ async function askNetwork() {
     else if (came && !has('phone')) said('go on', `${CLI} ask --paid-by ${site?.host ?? 'orrerynode.com'} --talk ${came} "<your next question>"`);
     return;
   }
+  // What you keep about yourself goes with a question on its own, and is said first. A program that runs this has to ask for it.
+  const alone = !under && !shelf && !going, own = alone && !has('no-notes') && (has('notes') || !!process.stderr.isTTY) ? ownNotes() : [];
+  if (has('notes') && !alone) throw new Error('--notes goes with a question on its own. One about a file, a page or a talk goes without your notes');
+  if (has('notes') && !own.length) throw new Error(`there are no notes on this computer yet: ${CLI} notes add "I rent an apartment in Texas"`);
+  let went: Note[] = [];
   let page: ReturnType<typeof forTerminal> | null = null;
   const put = (d: string) => { if (page) page.add(d); else if (!json) process.stdout.write(d); };
   // The answer speaks of stand-ins. The names go back into it here.
@@ -2038,7 +2106,11 @@ async function askNetwork() {
     const had = paper ?? (under ? { name: web ? `The page at ${web.host}` : 'Pasted text', text: twice?.text ?? piped, ...(twice ? { twice: true as const } : {}) } : null), file = had && { ...had, ...(kept ? { hidden: kept.all() } : {}) };
     return { on: dayOf(new Date()), heard: heard!, turns: turns.map((t, i) => (i || !file ? t : { ...t, file })), also, ...(kept ? { names: true as const } : {}) };
   };
-  const once = async (q: string, again = false) => {
+  const once = async (typed: string, again = false) => {
+    // Another computer is asked the very words the first one was, with the notes under them already.
+    const mine = own.length && !turns.length ? along(own, typed) : null, q = withNotes(typed, mine?.goes ?? []);
+    if (!again) went = mine?.goes ?? [];
+    if (mine && (went.length || has('notes'))) said('notes', mine.says);
     page = !json && process.stdout.isTTY ? forTerminal(process.stdout.columns || 80, (s) => process.stdout.write(s), inkOf(process.env) !== PLAIN) : null;
     const first = heard, r = await (site ? bySite(q, again) : byRouter(q)).finally(() => page?.end());
     if (again && first) also = [...also, { ...first, text: turns[0].a, signed: turns[0].signed }];
@@ -2065,7 +2137,7 @@ async function askNetwork() {
     const dated = held ? lookUpDaysOf(held.lines, held.files, question) : from ? lookUpDays(answer, whole, from, question) : null;
     if (dated) said('dates', datedLine(dated, place));
     const gives = has('phone') && heard ? await phone(asTalk()).catch((e: Error) => { said('not sent', e.message); return { notSent: e.message }; }) : null;
-    if (json) console.log(JSON.stringify({ ...r, ...gives, ...(shelf ? { answer: sourcedText(r.answer, shelf.went()), read: papers!.docs.length, sent: shelf.last().went.map((w) => ({ file: w.name, parts: w.parts.length, whole: w.whole })) } : {}), ...(looked ? { amounts: looked.amounts.map(({ written, is }) => ({ amount: written, inFile: is === null, ...(is === null ? {} : { is: typeof is === 'string' ? is : is.sum }) })) } : {}), ...(quoted ? { quotes: quoted.quotes.map(({ said: quote, is }) => ({ quote, inFile: is === 'there', ...(typeof is === 'object' ? { file: is.file } : {}) })), ...(quoted.clauses.length ? { noSuchClause: quoted.clauses } : {}) } : {}), ...(dated ? { dates: dated.days.map(({ written, is, weekday }) => ({ date: written, inFile: is === null, ...(is === null ? {} : { is: typeof is === 'string' ? is : 'way' in is ? is.way : is.off }), ...(weekday ? { weekday: weekday.is, weekdayInAnswer: weekday.said } : {}) })) } : {}), ...(early.length ? { contract: early.map((c) => ({ kind: c.k, clause: c.at || null, line: c.say })) } : {}), ...(books ? { statement: forJson(books.found) } : {}), ...(lab ? { labs: lab.found.tests.map((t) => ({ test: t.name, value: t.value, unit: t.unit || null, range: t.range || null, against: t.side ?? 'inside' })) } : {}), ...(charged ? { bill: { sum: charged.found.sum / 100, worth: charged.found.worth / 100, ask: charged.found.ask.map((a) => ({ charge: a.name, code: a.code ?? null, about: a.cents / 100, why: a.say })), lines: charged.found.items.length } } : {}), ...(twice ? { changes: twice.found.changes.map((c) => ({ how: c.how, clause: c.at || null, was: without(c.words, '+') || null, now: without(c.words, '-') || null })) } : {}) }, null, 1));
+    if (json) console.log(JSON.stringify({ ...r, ...gives, ...(went.length ? { notes: went.map((n) => n.t) } : {}), ...(shelf ? { answer: sourcedText(r.answer, shelf.went()), read: papers!.docs.length, sent: shelf.last().went.map((w) => ({ file: w.name, parts: w.parts.length, whole: w.whole })) } : {}), ...(looked ? { amounts: looked.amounts.map(({ written, is }) => ({ amount: written, inFile: is === null, ...(is === null ? {} : { is: typeof is === 'string' ? is : is.sum }) })) } : {}), ...(quoted ? { quotes: quoted.quotes.map(({ said: quote, is }) => ({ quote, inFile: is === 'there', ...(typeof is === 'object' ? { file: is.file } : {}) })), ...(quoted.clauses.length ? { noSuchClause: quoted.clauses } : {}) } : {}), ...(dated ? { dates: dated.days.map(({ written, is, weekday }) => ({ date: written, inFile: is === null, ...(is === null ? {} : { is: typeof is === 'string' ? is : 'way' in is ? is.way : is.off }), ...(weekday ? { weekday: weekday.is, weekdayInAnswer: weekday.said } : {}) })) } : {}), ...(early.length ? { contract: early.map((c) => ({ kind: c.k, clause: c.at || null, line: c.say })) } : {}), ...(books ? { statement: forJson(books.found) } : {}), ...(lab ? { labs: lab.found.tests.map((t) => ({ test: t.name, value: t.value, unit: t.unit || null, range: t.range || null, against: t.side ?? 'inside' })) } : {}), ...(charged ? { bill: { sum: charged.found.sum / 100, worth: charged.found.worth / 100, ask: charged.found.ask.map((a) => ({ charge: a.name, code: a.code ?? null, about: a.cents / 100, why: a.say })), lines: charged.found.items.length } } : {}), ...(twice ? { changes: twice.found.changes.map((c) => ({ how: c.how, clause: c.at || null, was: without(c.words, '+') || null, now: without(c.words, '-') || null })) } : {}) }, null, 1));
     return;
   }
   console.log(`Ask anything${papers ? ` about ${papers.docs.length === 1 ? 'the file' : `the ${papers.docs.length.toLocaleString('en-US')} files`} in ${flag('folder')}` : ''}. ${site ? 'Each question is sealed on this computer. ' : ''}An empty line ends it, and ${book ? `the talk is kept in ${book.name}` : 'nothing is kept'}${site ? '.\nAfter an answer, /another asks the same question of another computer, and /phone goes on with the talk on your phone' : ''}\n`);
@@ -2661,6 +2733,7 @@ async function main() {
   if (cmd === 'batch') return askBatch();
   // 1 says that something needs a second look, so what could not be read at all is 2.
   if (cmd === 'check') return checkAnswer().catch((e: Error) => { process.exitCode = 2; console.error(e.message); });
+  if (cmd === 'notes') return notesCommand();
   if (cmd === 'verify') return verifyTalk().catch((e: Error) => { process.exitCode = 2; console.error(e.message); });
   if (cmd === 'dates') return datesAhead().catch((e: Error) => { process.exitCode = 2; console.error(e.message); });
   if (cmd === 'docs') return askDocs();

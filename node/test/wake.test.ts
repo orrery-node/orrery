@@ -170,7 +170,7 @@ test('the site wakes it when a page opens, with the lines every question begins 
   const demo = readFileSync(new URL('../../web/src/lib/demo.ts', import.meta.url), 'utf8');
   assert.match(demo, /ask: \(n, go\) => ownQuestion\(d, n, DEMO_PORT, \{ \.\.\.WAKE, again: go > 1 \}\)/);
   // What wakes it begins with the very message a visitor's question begins with, marked the same way.
-  assert.match(demo, /\.\.\.\(q\.wake \? \{ apart: 'the site', alike: 1 \} : \{\}\), messages: \[\.\.\.\(q\.wake \? \[\{ role: 'system', content: ORRERY_FACTS \}\] : \[\]\), \{ role: 'user', content: q\.say \}\]/);
+  assert.match(demo, /\.\.\.\(q\.wake \? \{ apart: 'the site', alike: 1 \} : \{\}\), messages: \[\.\.\.\(q\.wake \? \[\{ role: 'system', content: ORRERY_FACTS \}\] : \[\]\), \{ role: 'user', content: q\.picture \? \[[^\n]*\] : q\.say \}\]/);
   const { requestFitting } = await import('../../web/src/lib/asksealed.ts'), { ORRERY_FACTS } = await import('../../web/src/lib/facts.ts');
   const asked = requestFitting(4_096, 'llama3.2-3b', 'Why is the sky blue?', []) as unknown as { alike?: number; apart: string; messages: { role: string; content: string }[] };
   assert.deepEqual([asked.alike, asked.messages[0]], [1, { role: 'system', content: ORRERY_FACTS }]);

@@ -6,10 +6,11 @@ export type Note = { t: string; /** Goes with every question, whatever it is abo
 export const MOST_NOTES = 40, NOTE_CHARS = 200;
 /** As many lines as one question takes along of those that fit it. */
 const MOST_FIT = 4;
-/** The box for a typed question has room for so many characters of them beside it. */
-const MOST_CHARS = 1_000;
+/** The box for a typed question has room for so much of them beside it, in bytes: three for a Korean letter. */
+const MOST_BYTES = 1_800;
+const sizeOf = (t: string): number => new TextEncoder().encode(JSON.stringify(t)).length + 3;
 
-type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+type Store = { getItem(key: string): string | null; setItem(key: string, value: string): void; removeItem(key: string): void };
 const KEPT = 'orrery-notes', HEAD = 'Notes for my AI, from my other device';
 
 /** One line of somebody's own, without what a list puts in front of it. */
@@ -36,6 +37,13 @@ export function keepNotes(store: Store | null, notes: Note[]): boolean {
   }
 }
 
+/** Notes that came from another device, beside the ones that are here: what is new, and how much of it there is room for. One
+ * that is here already stays as it is here. */
+export function joined(notes: Note[], came: Note[]): { all: Note[]; fresh: Note[]; room: number } {
+  const fresh = came.filter((c) => !notes.some((n) => n.t === c.t)), room = Math.max(0, MOST_NOTES - notes.length);
+  return { all: [...notes, ...fresh.slice(0, room)], fresh, room };
+}
+
 /** The notes that go with a question: the ones for every question, and then the closest to it, by the words both have and the
  * words that stand for the same. Found on this computer. */
 export function fitting(notes: Note[], question: string): Note[] {
@@ -44,8 +52,8 @@ export function fitting(notes: Note[], question: string): Note[] {
     const has = new Set(terms(n.t, true));
     return { n, i, score: want.reduce((sum, word) => sum + Math.max(0, ...[...word].map(([t, weight]) => (has.has(t) ? weight : 0))), 0) };
   }).filter((x) => x.score > 0).sort((a, b) => b.score - a.score || a.i - b.i).slice(0, MOST_FIT).map((x) => x.n);
-  let left = MOST_CHARS;
-  return [...notes.filter((n) => n.every), ...near].filter((n) => (left -= n.t.length + 3) >= 0);
+  let left = MOST_BYTES;
+  return [...notes.filter((n) => n.every), ...near].filter((n) => { const size = sizeOf(n.t); return size <= left && ((left -= size), true); });
 }
 
 const MARK = '\n\nAbout me:\n- ';
@@ -55,6 +63,12 @@ export const withNotes = (question: string, notes: Note[]): string => (notes.len
 export function askedOf(question: string): { q: string; about: string[] } {
   const i = question.indexOf(MARK);
   return i < 0 ? { q: question, about: [] } : { q: question.slice(0, i), about: question.slice(i + MARK.length).split('\n- ') };
+}
+
+/** The same question once more, after nobody answered it: without a line that was taken out or left out since then. */
+export function onceMore(question: string, notes: Note[], out: readonly string[]): string {
+  const { q, about } = askedOf(question);
+  return withNotes(q, notes.filter((n) => about.includes(n.t) && !out.includes(n.t)));
 }
 
 /** The notes on their way to another device (lib/moved), and out of what came. Null when it is something else. */

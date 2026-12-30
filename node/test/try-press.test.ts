@@ -78,8 +78,9 @@ describe('one press on /try', () => {
 
   it('is what the page\u2019s questions do, and names no model unless the visitor picked one', () => {
     const box = src('components/TryBox.tsx');
-    assert.match(box, /<button type="button" onClick=\{\(\) => ask\(q\)\}/);
-    assert.match(box, /void send\(q, model\);/);
+    assert.match(box, /<button type="button" onClick=\{\(\) => press\(q\)\}/);
+    assert.match(box, /if \(!fit\(q\)\.length\) return ask\(q\);/, 'one press, unless a note has to do with it');
+    assert.match(box, /void send\(withNotes\(q, about\), model\);/);
     assert.match(src('components/useAsk.ts'), /await askSealed\(q\.trim\(\), model, /);
     assert.match(src('lib/asksealed.ts'), /post\(\{ to: model \}\)/);
     const route = src('app/api/try/route.ts');
@@ -112,8 +113,8 @@ describe('the bar on the first screen', () => {
   it('asks a question that got no answer again with one press, of any model when the one picked was busy, and not one the site said no to', () => {
     const hook = src('components/useAsk.ts'), box = src('components/TryBox.tsx');
     assert.match(hook, /if \(!from && !again && !\(e instanceof Said && e\.status < 500\)\) setMissed\(\{ q: q\.trim\(\), model \}\);/);
-    assert.equal(hook.match(/setMissed\(null\);/g)?.length, 3, 'gone with the next question, when the answer is closed, and when a saved talk is opened');
-    assert.match(box, /onClick=\{\(\) => \{ setModel\(null\); void send\(missed\.q, null\); \}\}>\{missed\.model \? 'Ask any other model' : 'Ask again'\}</);
+    assert.equal(hook.match(/setMissed\(null\);/g)?.length, 4, 'gone with the next question, when a file is added, when the answer is closed, and when a saved talk is opened');
+    assert.match(box, /onClick=\{\(\) => \{ setModel\(null\); void send\(onceMore\(missed\.q, notes, turned\), null\); \}\}>\{missed\.model \? 'Ask any other model' : 'Ask again'\}</);
   });
 
   it('never puts what was typed in an address', () => {

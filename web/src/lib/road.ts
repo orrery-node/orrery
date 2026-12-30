@@ -33,7 +33,7 @@ const RELEASE: Stop[] = [
 
 const AFTER: Stop[] = [
   { name: 'Your voice, in the same box', is: 'Say the question out loud. It leaves your phone sealed, like everything else.' },
-  { name: 'The same memory for your agents', is: 'Your notes in one file on your own disk, for the terminal and the AI tools you work with. A question takes along the lines it needs and leaves the rest.' },
+  { name: 'The same memory for your agents', is: 'The terminal keeps your notes in one file on your own disk. The AI tools you work with come next: a question of theirs takes along the lines it needs and leaves the rest.' },
   { name: 'Private AI inside other people’s apps', is: 'One line of code. The app’s owner pays no AI bill and never holds a prompt: every user brings a wallet or a key.' },
   { name: 'Computers nobody can look into', is: 'Their owner included. Put :private behind a model’s name, and your own machine checks a report signed by the chip before a word leaves. The checks are in the code. The first seat on mainnet is open.', at: { href: '/private', say: 'What gets checked' } },
 ];

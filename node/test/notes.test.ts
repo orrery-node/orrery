@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { requestFitting } from '../../web/src/lib/asksealed.ts';
-import { askedOf, fitting, keepNotes, MOST_NOTES, NOTE_CHARS, notesHere, notesIn, notesText, tidy, withNotes, type Note } from '../../web/src/lib/notes.ts';
+import { askedOf, fitting, joined, keepNotes, MOST_NOTES, NOTE_CHARS, notesHere, notesIn, notesText, onceMore, tidy, withNotes, type Note } from '../../web/src/lib/notes.ts';
 import { isTalk } from '../../web/src/lib/talk.ts';
 
 const src = (p: string) => readFileSync(fileURLToPath(new URL(`../../web/src/${p}`, import.meta.url)), 'utf8');
@@ -29,9 +29,16 @@ describe('notes about whoever asks', () => {
     assert.equal(fitting(many, 'Which apartment is best?').length, 4);
     const long = tidy(Array.from({ length: 12 }, (_, i) => ({ t: `${i} ${'word '.repeat(60)}`, every: true })));
     assert.ok(long.every((n) => n.t.length <= NOTE_CHARS));
-    const goes = fitting(long, 'x'), q = withNotes('y'.repeat(400), goes);
-    assert.ok(goes.length >= 4 && q.length < 1_450);
-    assert.ok(new TextEncoder().encode(JSON.stringify(requestFitting(4096, 'gpt-oss-120b', q, []))).length <= 4096);
+    const goes = fitting(long, 'x');
+    assert.ok(goes.length >= 8 && goes.length < long.length);
+    // A letter that takes three bytes, and one that takes four, fill the box sooner than one that takes one.
+    for (const letter of ['y', '\ud55c', '\u{1f600}', '"']) {
+      const say = (n: number) => letter.repeat(Math.floor(n / letter.length)), full = tidy(Array.from({ length: 12 }, (_, i) => ({ t: `${i} ${say(190)}`, every: true }))), q = withNotes(say(400), fitting(full, 'x'));
+      assert.ok(askedOf(q).about.length >= 2, letter);
+      assert.ok(new TextEncoder().encode(JSON.stringify(requestFitting(4096, 'gpt-oss-120b', q, []))).length <= 4096, letter);
+    }
+    const [short, wide] = [{ t: 'Short', every: true as const }, { t: '\ud55c'.repeat(200), every: true as const }];
+    assert.deepEqual(fitting([wide, { ...wide, t: `\ud558${wide.t.slice(1)}` }, { ...wide, t: `\uae00${wide.t.slice(1)}` }, short], 'x').map((n) => n.t.length), [200, 200, 5], 'one that has no room leaves it to the next');
   });
 
   it('stand under the question as it goes, and come apart again to be shown', () => {
@@ -65,8 +72,34 @@ describe('notes about whoever asks', () => {
     assert.deepEqual(notesIn(`${notesText([]).split('\n')[0]}\nnot json`), []);
     const box = src('components/TryBox.tsx'), panel = src('components/Notes.tsx');
     assert.match(box, /void bring\(secret, sure\)\.then\(\(n\) => \{ if \(n\) \{ setCame\(n\); setWriting\(true\); \} \}\)/);
-    assert.match(box, /onCame=\{\(take\) => \{ if \(take\) keep\(tidy\(\[\.\.\.notes, \.\.\.came!\]\)\); setCame\(null\); \}\}/, 'nothing is kept that nobody said yes to');
+    assert.match(box, /onCame=\{\(take\) => \{ if \(take\) keep\(\(n\) => joined\(n, came!\)\.all\); setCame\(null\); \}\}/, 'nothing is kept that nobody said yes to');
+    const many = Array.from({ length: 30 }, (_, i) => ({ t: `Line ${i}` })), came: Note[] = [{ t: 'Line 3', every: true }, ...Array.from({ length: 20 }, (_, i) => ({ t: `New ${i}` }))], both = joined(many, came);
+    assert.deepEqual([both.all.length, both.fresh.length, both.room, both.all[3], both.all.at(-1)], [MOST_NOTES, 20, 10, { t: 'Line 3' }, { t: 'New 9' }], 'one that is here stays as it is here, and what has no room is counted');
+    assert.match(panel, /fresh\.length > room && ` This browser keeps \$\{MOST_NOTES\} lines, so /);
+    assert.match(panel, /<ul>\{came\.map\(\(n\) => <li key=\{n\.t\}><p>\{n\.t\}\{warned\(n\.t\)\}<\/p>\{n\.every && <span>Every time<\/span>\}/);
     assert.match(panel, /Keep them only if you sent them yourself\. What stands here goes along with your questions\./);
+  });
+
+  it('are on the page before they go: what is typed takes them along, and any other question waits for a press', () => {
+    const box = src('components/TryBox.tsx');
+    assert.match(box, /const press = \(q: string\) => \{\n    if \(!fit\(q\)\.length\) return ask\(q\);\n    setOwn\(q\);\n    setTurned\(\[\]\);/);
+    assert.match(box, /onSubmit=\{\(e\) => \{ e\.preventDefault\(\); ask\(own, near\.filter\(\(n\) => !turned\.includes\(n\.t\)\)\); \}\}/, 'the lines that are shown, and no others');
+    assert.match(box, /if \(typed\) press\(q\);/, 'a link can look like the address bar, and whoever made it would pick what goes along');
+    assert.equal(box.match(/withNotes\(/g)?.length, 1);
+    assert.equal(box.match(/\bask\(/g)?.length, 2, 'from the field, and from a press on a question that no note fits');
+    const was = withNotes('Can she keep it?', [mine[0]!, mine[1]!, mine[4]!]);
+    assert.equal(onceMore(was, mine, []), was);
+    assert.deepEqual(askedOf(onceMore(was, mine.slice(1), ['Explain it without jargon'])), { q: 'Can she keep it?', about: ['My salary is $84,000 a year'] }, 'without the line that was removed and the one that was pressed');
+    assert.equal(onceMore('Can she keep it?', mine, []), 'Can she keep it?', 'and none that did not go the first time');
+    assert.match(box, /void send\(onceMore\(missed\.q, notes, turned\), null\);/);
+    assert.match(src('components/useAsk.ts'), /setOpening\(true\);\n[^\n]*\n    setMissed\(null\);\n    let said/, 'and a file that is added leaves nothing to ask again');
+  });
+
+  it('are the ones that are kept now, whichever tab changed them', () => {
+    const box = src('components/TryBox.tsx');
+    assert.match(box, /const n = change\(kept \? notesHere\(storeHere\(\)\) : notes\); setNotes\(n\); setKept\(keepNotes\(storeHere\(\), n\)\);/);
+    assert.match(box, /window\.addEventListener\('storage', other\);/);
+    assert.equal(src('components/Notes.tsx').match(/onKeep\(\((?:n|all)\) => /g)?.length, 3, 'a line is added, changed or taken out, and the rest is left alone');
   });
 
   it('stay out of a question about a paper and out of a picture, and the page says who reads them', () => {

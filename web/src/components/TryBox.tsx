@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { fromAddress } from '@/lib/addressbar';
 import { fromLink } from '@/lib/fromlink';
-import { fitting, keepNotes, notesHere, tidy, withNotes, type Note } from '@/lib/notes';
+import { fitting, joined, keepNotes, notesHere, onceMore, withNotes, type Note } from '@/lib/notes';
 import { fromPage } from '@/lib/thispage';
 import { SHARE_LEAVES_OUT, shareSealed } from '@/lib/live';
 import { questionsFor } from '@/lib/attach';
@@ -43,7 +43,7 @@ export default function TryBox({ mail = false, contract = false, statement = fal
   const [model, setModel] = useState<string | null>(first);
   const [more, setMore] = useState(''), [all, setAll] = useState(false);
   const { run, busy, error, missed, status, elapsed, file, over, addFile, addFiles, bring, linked, notLinked, addMonths, turnAround, addWords, addPasted, removeFile, keepBack, paste: pasteLong, ask: send, follow, other, alone, handOver, clear, pass, hold } = useAsk(start, first);
-  const box = useRef<HTMLDivElement>(null), now = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLDivElement>(null), now = useRef<HTMLDivElement>(null), go = useRef<HTMLButtonElement>(null), pen = useRef<HTMLButtonElement>(null);
 
   // /network sends people here with a model in the address, once the site says it can be asked.
   const known = status?.newModels;
@@ -59,25 +59,42 @@ export default function TryBox({ mail = false, contract = false, statement = fal
   // What it should know about whoever asks. A page about a letter or a bill sends what is on the paper and nothing else.
   const noted = !quiet && !file && !start, [notes, setNotes] = useState<Note[]>([]), [kept, setKept] = useState(true), [turned, setTurned] = useState<string[]>([]);
   const [writing, setWriting] = useState(false), [came, setCame] = useState<Note[] | null>(null);
-  useEffect(() => { if (noted) setNotes(notesHere(storeHere())); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  const keep = (n: Note[]) => { setNotes(n); setKept(keepNotes(storeHere(), n)); };
+  useEffect(() => {
+    if (!noted) return;
+    const read = () => setNotes(notesHere(storeHere())), other = (e: StorageEvent) => { if (e.storageArea === storeHere()) read(); };
+    read();
+    // Another tab of this page can add a line or take one out.
+    window.addEventListener('storage', other);
+    return () => window.removeEventListener('storage', other);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const keep = (change: (n: Note[]) => Note[]) => { const n = change(kept ? notesHere(storeHere()) : notes); setNotes(n); setKept(keepNotes(storeHere(), n)); };
   const fit = (q: string): Note[] => (noted && q.trim() ? fitting(notes.length ? notes : notesHere(storeHere()), q) : []), near = fit(own);
 
-  const ask = (q: string) => {
+  const ask = (q: string, about: Note[] = []) => {
     if (!q.trim() || busy) return;
-    void send(withNotes(q, fit(q).filter((n) => !turned.includes(n.t))), model);
-    setTurned([]);
+    void send(withNotes(q, about), model);
     box.current?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  };
+  /** A question that is not in the field, such as one of the page's own. When a note has to do with it, it is put there first
+   * and waits for a press: what goes along is on the page before it goes. */
+  const press = (q: string) => {
+    if (!fit(q).length) return ask(q);
+    setOwn(q);
+    setTurned([]);
+    requestAnimationFrame(() => go.current?.focus());
   };
 
   // The question the page was opened with, from the address bar or in a link.
   useEffect(() => fromAddress((q, typed) => {
     setOwn(q);
-    if (typed) ask(q);
+    if (typed) press(q);
   }), []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  /** Somebody would rather not go on with the computer an opened talk names. */
+  const [away, setAway] = useState(false);
   // A talk that was had on another device, by its link.
   const arrive = (secret: string | null, sure = false) => {
+    setAway(false);
     void bring(secret, sure).then((n) => { if (n) { setCame(n); setWriting(true); } }).then(() => box.current?.scrollIntoView({ block: 'start', behavior: 'instant' }));
   };
   useEffect(() => fromLink((secret) => arrive(secret)), []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -108,8 +125,6 @@ export default function TryBox({ mail = false, contract = false, statement = fal
     return () => window.removeEventListener('paste', on);
   }, [mail]);
 
-  /** Somebody would rather not go on with the computer an opened talk names. */
-  const [away, setAway] = useState(false);
   const goOn = async () => {
     const q = more.trim();
     if (!q || busy) return;
@@ -123,6 +138,7 @@ export default function TryBox({ mail = false, contract = false, statement = fal
     if (onAgain) return onAgain();
     clear();
     setAway(false);
+    setTurned([]);
     setMore('');
     box.current?.scrollIntoView({ block: 'nearest' });
   };
@@ -134,14 +150,14 @@ export default function TryBox({ mail = false, contract = false, statement = fal
   const reading = !!run?.reading && !run.node;
 
   const panel = writing && (noted || came) && (
-    <Notes notes={notes} came={came} kept={kept} onKeep={keep} onClose={() => setWriting(false)} onCame={(take) => { if (take) keep(tidy([...notes, ...came!])); setCame(null); }} />
+    <Notes notes={notes} came={came} kept={kept} onKeep={keep} onClose={() => { setWriting(false); requestAnimationFrame(() => pen.current?.focus()); }} onCame={(take) => { if (take) keep((n) => joined(n, came!).all); setCame(null); }} />
   );
 
   return (
     <div className="ask" ref={box}>
       {linked && (
         <div className="ask__linked" role="alert">
-          <p>You opened a link from another device. What it brings takes the place of what is on this page{run?.paid ? ', and this talk is kept nowhere unless you save it' : ''}.</p>
+          <p>You opened a link from another device. A talk that comes with it takes the place of what is on this page{run?.paid ? ', and this talk is kept nowhere unless you save it' : ''}.</p>
           <div className="notes__do">
             <button type="button" className="pill" onClick={() => arrive(linked, true)}>Open it</button>
             <button type="button" className="pill pill--gray" onClick={notLinked}>Stay here</button>
@@ -171,7 +187,7 @@ export default function TryBox({ mail = false, contract = false, statement = fal
             <ul className="ask__qs">
               {questionsFor(file, mail).map((q) => (
                 <li key={q}>
-                  <button type="button" onClick={() => ask(q)} disabled={off || busy}>
+                  <button type="button" onClick={() => press(q)} disabled={off || busy}>
                     <span>{q}</span>
                     <Go />
                   </button>
@@ -179,11 +195,11 @@ export default function TryBox({ mail = false, contract = false, statement = fal
               ))}
             </ul>
           )}
-          <form className="ask__own" data-over={over || undefined} onSubmit={(e) => { e.preventDefault(); ask(own); }}>
+          <form className="ask__own" data-over={over || undefined} onSubmit={(e) => { e.preventDefault(); ask(own, near.filter((n) => !turned.includes(n.t))); }}>
             <label className="sr" htmlFor="try-prompt">Your question</label>
             <input id="try-prompt" value={own} maxLength={400} autoComplete="off" placeholder={file ? 'Or ask your own about it' : mail ? 'Paste the email or text here' : contract ? 'Paste the contract here' : statement ? 'Or paste its lines here' : labs ? 'Paste the results here' : bill ? 'Paste the charges here' : 'Or ask your own'} onChange={(e) => setOwn(e.target.value)} onPaste={paste} />
             <AddFile onFiles={addFiles} disabled={off || busy} />
-            <button className="pill" type="submit" disabled={off || !own.trim()}>Ask</button>
+            <button ref={go} className="pill" type="submit" aria-describedby={near.length ? 'along' : undefined} disabled={off || !own.trim()}>Ask</button>
           </form>
           <Along fit={near} out={turned} more={notes.length - near.length} onTurn={(t) => setTurned((x) => (x.includes(t) ? x.filter((y) => y !== t) : [...x, t]))} onOpen={() => setWriting(true)} />
           {panel}
@@ -204,7 +220,7 @@ export default function TryBox({ mail = false, contract = false, statement = fal
             </div>
             {!file && <Link href="/models">Ask four at once</Link>}
             {!file && <OpenTalk onFile={addFile} disabled={busy} />}
-            {noted && !writing && <button type="button" className="ask__open" onClick={() => setWriting(true)}>{notes.length ? `Your ${notes.length === 1 ? 'note' : `${notes.length} notes`}` : 'What it should know about you'}</button>}
+            {noted && !writing && <button ref={pen} type="button" className="ask__open" onClick={() => setWriting(true)}>{notes.length ? `Your ${notes.length === 1 ? 'note' : `${notes.length} notes`}` : 'What it should know about you'}</button>}
             <Link href="/app" className="onphone">Keep it on your phone</Link>
           </div>
           <HolderAsk pass={pass} hold={hold} />
@@ -275,7 +291,7 @@ export default function TryBox({ mail = false, contract = false, statement = fal
                 <Link href="/run" className="pill pill--gray">Get paid like this</Link>
                 <a className="ghost" href={shareSealed(run.paid.outside)} target="_blank" rel="noopener noreferrer">Share</a>
               </div>
-              <p className="ask__left">{SHARE_LEAVES_OUT} The picture has your question in it, so whoever sees it can tell that you asked. Your browser draws it, and this site never gets it. The saved talk has everything in it, the real names too, and this page keeps nothing once you close it.</p>
+              <p className="ask__left">{SHARE_LEAVES_OUT} The picture has your question in it, so whoever sees it can tell that you asked. Your browser draws it, and this site never gets it. The saved talk has everything in it, the real names too, and this page keeps nothing of the talk once you close it.</p>
             </div>
           )}
         </article>
@@ -283,7 +299,7 @@ export default function TryBox({ mail = false, contract = false, statement = fal
 
       {error && (
         <p className="try__error" role="alert">
-          {error} {missed && <button type="button" className="ask__retry" disabled={busy} onClick={() => { setModel(null); void send(missed.q, null); }}>{missed.model ? 'Ask any other model' : 'Ask again'}</button>} {alone && <button type="button" className="ask__retry" disabled={busy} onClick={() => { setMore(''); void handOver(); }}>Let another computer read the talk and go on</button>} {run && <button type="button" className="ask__retry" onClick={again}>Start over</button>}
+          {error} {missed && <button type="button" className="ask__retry" disabled={busy} onClick={() => { setModel(null); void send(onceMore(missed.q, notes, turned), null); }}>{missed.model ? 'Ask any other model' : 'Ask again'}</button>} {alone && <button type="button" className="ask__retry" disabled={busy} onClick={() => { setMore(''); void handOver().then((ok) => { if (ok) setAway(false); }); }}>Let another computer read the talk and go on</button>} {run && <button type="button" className="ask__retry" onClick={again}>Start over</button>}
         </p>
       )}
     </div>

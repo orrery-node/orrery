@@ -187,9 +187,10 @@ describe('the page a link opens', () => {
   it('asks before it puts a talk away, and has all it needs before the link is used up', async () => {
     const ask = src('components/useAsk.ts');
     assert.match(ask, /if \(secret && !sure && taken\.current\) return setLinked\(secret\), null;/);
+    assert.match(ask, /taken\.current = !!run \|\| busy \|\| !!file \|\| opening;/, 'a file that is being read is something too');
     assert.ok(ask.indexOf("finder()]);\n      const text = await fetched(secret)") > 0);
     assert.match(ask, /if \(e\.t === 'paid'\) \{ settled = true; book\.current\?\.answered\(\); \}\n        if \(!here\(\)\) return;/, 'an answer that is still coming does not land in the talk that was opened');
-    assert.match(src('components/TryBox.tsx'), /What it brings takes the place of what is on this page/);
+    assert.match(src('components/TryBox.tsx'), /A talk that comes with it takes the place of what is on this page/);
     const had = globalThis.DecompressionStream, asked: string[] = [], get = (async (u: string) => (asked.push(u), new Response('{"box":"AAA'))) as unknown as typeof fetch;
     try {
       (globalThis as { DecompressionStream?: unknown }).DecompressionStream = undefined;
@@ -205,6 +206,7 @@ describe('the page a link opens', () => {
     const box = src('components/TryBox.tsx'), move = src('components/MoveIt.tsx');
     assert.match(box, /useEffect\(\(\) => fromLink\(\(secret\) => arrive\(secret\)\), \[\]\)/);
     assert.match(box, /run\.came \? <>This talk came over from another device, and its link is used up\. If somebody else sent you that link, the words here are theirs, and the computer that answered may be too\.<\/>/);
+    assert.match(box, /void handOver\(\)\.then\(\(ok\) => \{ if \(ok\) setAway\(false\); \}\)/, 'the next follow-up goes back to the one that took it over');
     assert.match(box, /\{away \? 'Go back to the first one' : 'Ask another computer instead'\}/);
     assert.match(box, /\{run\.came && <div className="saves"><SaveTalk run=\{run\} \/><MoveTalk run=\{run\} \/><\/div>\}/, 'and it can be kept here before anything is asked');
     for (const p of ['components/TryBox.tsx', 'components/AskBar.tsx']) assert.match(src(p), /<SaveTalk run=\{run!?\} \/><MoveTalk run=\{run!?\} \/>/, p);

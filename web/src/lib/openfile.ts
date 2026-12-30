@@ -7,14 +7,15 @@ import { isPhoto, type Read } from './photo.ts';
 export const MOST_PAGES = 4;
 
 const bytesOf = async (f: File) => new Uint8Array(await f.arrayBuffer().catch(() => { throw new Error(`${f.name} could not be opened.`); }));
-/** Shows a photo, the first of so many, and gives back what was read off it (components/PhotoSheet). */
+/** Shows a photo, the first of so many, and gives back what was read off it (components/PhotoSheet). One that is closed throws,
+ * with the computers in `saw` that had got it by then. */
 export type Show = (f: File, at?: number, of?: number) => Promise<Read>;
 
 export async function openFile(f: File, show: Show): Promise<Attached> {
   const bytes = await bytesOf(f);
   if (!isPhoto(bytes)) return attach(f.name, bytes);
   const r = await show(f);
-  return { ...attachWords(f.name, r.text), photo: r.name };
+  return { ...attachWords(f.name, r.text), photo: r.saw.join(' and ') };
 }
 
 /** Several photos at once are the pages of one paper. Null when one of the files is something else. When it stops halfway,
@@ -28,11 +29,12 @@ export async function openPages(fs: readonly File[], show: Show, note: (said: st
     let r: Read;
     try { r = await show(f, i + 1, fs.length); } catch (e) {
       if (!i) throw e;
+      for (const name of (e as { saw?: string[] }).saw ?? []) by.add(name);
       note(`${i === 1 ? 'Only the first photo was' : `Only the first ${i} photos were`} read, of ${fs.length}. What is on the ${i + 1 === fs.length ? 'last one' : 'others'} is missing here.`);
       break;
     }
     pages.push(r.text);
-    by.add(r.name);
+    for (const name of r.saw) by.add(name);
   }
   return { ...attachWords(pages.length < fs.length ? `${pages.length} of ${fs.length} photos` : `${fs.length} photos`, pages.join('\n\n')), photo: [...by].join(' and ') };
 }

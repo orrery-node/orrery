@@ -55,7 +55,7 @@ export default function App() {
 
         <TryBox />
 
-        <p className="appp__keeps">The app keeps no list of what you ask. Close it, and the conversation is gone from your phone. The computer that answers does read your question, so leave out names it doesn&apos;t need. <Link href="/private">Who can read what</Link></p>
+        <p className="appp__keeps">The app keeps no list of what you ask. Close it, and the conversation is gone from your phone. Notes you wrote about yourself stay on it until you remove them. The computer that answers does read your question, so leave out names it doesn&apos;t need. <Link href="/private">Who can read what</Link></p>
       </main>
     </div>
   );

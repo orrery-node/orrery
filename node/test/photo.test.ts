@@ -62,7 +62,7 @@ describe('a bill read off a photo', () => {
 
 describe('several photos at once', () => {
   it('are the pages of one paper, and anything else among them is not', async () => {
-    const shown: string[] = [], show: Show = async (f, at, of) => (shown.push(`${f.name} ${at ?? '-'}/${of ?? '-'}`), { text: `Words of ${f.name}`, model: 'm', name: f.name === 'b.jpg' ? 'Hall' : 'Porch', outside: true });
+    const shown: string[] = [], show: Show = async (f, at, of) => (shown.push(`${f.name} ${at ?? '-'}/${of ?? '-'}`), { text: `Words of ${f.name}`, model: 'm', saw: f.name === 'b.jpg' ? ['Hall', 'Porch'] : ['Porch'], outside: true });
     assert.equal(await openPages([file('a.jpg', JPEG)], show), null);
     assert.equal(await openPages([file('a.jpg', JPEG), file('b.pdf', '%PDF-1.7')], show), null);
     await assert.rejects(openPages(Array.from({ length: MOST_PAGES + 1 }, (_, i) => file(`${i}.jpg`, JPEG)), show), /Add up to 4 photos of one paper/);
@@ -77,9 +77,9 @@ describe('several photos at once', () => {
 
 describe('photos of one paper that stop halfway', () => {
   it('leave the pages that were read, and say which are missing', async () => {
-    const all = ['a.jpg', 'b.jpg', 'c.jpg'].map((n) => file(n, JPEG)), until = (n: number): Show => async (f, at) => { if (at! > n) throw new Error(''); return { text: `Words of ${f.name}`, model: 'm', name: 'Porch', outside: true }; };
+    const all = ['a.jpg', 'b.jpg', 'c.jpg'].map((n) => file(n, JPEG)), until = (n: number): Show => async (f, at) => { if (at! > n) throw Object.assign(new Error(''), at === 3 ? { saw: ['Hall'] } : {}); return { text: `Words of ${f.name}`, model: 'm', saw: ['Porch'], outside: true }; };
     const got = async (n: number) => { const said: string[] = []; return [await openPages(all, until(n), (s) => void said.push(s)), said]; };
-    assert.deepEqual(await got(2), [{ name: '2 of 3 photos', text: 'Words of a.jpg\n\nWords of b.jpg', photo: 'Porch' }, ['Only the first 2 photos were read, of 3. What is on the last one is missing here.']]);
+    assert.deepEqual(await got(2), [{ name: '2 of 3 photos', text: 'Words of a.jpg\n\nWords of b.jpg', photo: 'Porch and Hall' }, ['Only the first 2 photos were read, of 3. What is on the last one is missing here.']]);
     assert.deepEqual((await got(1))[1], ['Only the first photo was read, of 3. What is on the others is missing here.']);
     assert.deepEqual((await got(3))[1], []);
     await assert.rejects(openPages(all, until(0)), (e: Error) => e.message === '', 'closing the first one closes them all');

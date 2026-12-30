@@ -78,7 +78,7 @@ describe('a picture of the answers', () => {
 
   it('is on the page and on the first screen, and is handed the model and the words, not the computer or the price', () => {
     const button = src('components/SavePicture.tsx');
-    assert.match(button, /onePicture\(run\.q, \{ model: paid\.model, text: run\.text \}, hidden, real\)/);
+    assert.match(button, /onePicture\(askedOf\(run\.q\)\.q, \{ model: paid\.model, text: run\.text \}, hidden, real\)/);
     assert.match(button, /useState\(false\), paid/, 'the stand-ins are what it starts with');
     for (const p of ['components/TryBox.tsx', 'components/AskBar.tsx']) assert.match(src(p), /<SaveAnswer run=/, p);
     assert.match(src('components/TryBox.tsx'), /The picture has your question in it, so whoever sees it can tell that you asked\./);

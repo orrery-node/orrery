@@ -16,7 +16,7 @@ export function showPhoto(file: File, at = 1, of = 1): Promise<Read> {
   return new Promise((ok, no) => {
     const was = document.activeElement, host = document.body.appendChild(document.createElement('div')), root = createRoot(host);
     const close = () => { root.unmount(); host.remove(); if (was instanceof HTMLElement) was.focus({ preventScroll: true }); };
-    root.render(<Sheet file={file} at={at} of={of} onRead={(r) => { close(); ok(r); }} onClose={() => { close(); no(new Error('')); }} />);
+    root.render(<Sheet file={file} at={at} of={of} onRead={(r) => { close(); ok(r); }} onClose={(saw) => { close(); no(Object.assign(new Error(''), { saw })); }} />);
   });
 }
 
@@ -41,8 +41,8 @@ function sheet(w: number, h: number): HTMLCanvasElement {
   return c;
 }
 
-function Sheet({ file, at, of, onRead, onClose }: { file: File; at: number; of: number; onRead: (r: Read) => void; onClose: () => void }) {
-  const box = useRef<HTMLDialogElement>(null), view = useRef<HTMLCanvasElement>(null), base = useRef<HTMLCanvasElement | null>(null), strokes = useRef<Stroke[]>([]), now = useRef<Stroke | null>(null), words = useRef<HTMLPreElement>(null), title = useRef<HTMLHeadingElement>(null), there = useRef(true), going = useRef<AbortController | null>(null);
+function Sheet({ file, at, of, onRead, onClose }: { file: File; at: number; of: number; onRead: (r: Read) => void; /** With the computers that got the photo. */ onClose: (saw: string[]) => void }) {
+  const box = useRef<HTMLDialogElement>(null), view = useRef<HTMLCanvasElement>(null), base = useRef<HTMLCanvasElement | null>(null), strokes = useRef<Stroke[]>([]), now = useRef<Stroke | null>(null), words = useRef<HTMLPreElement>(null), title = useRef<HTMLHeadingElement>(null), there = useRef(true), going = useRef<AbortController | null>(null), saw = useRef<string[]>([]);
   const [ready, setReady] = useState(false), [count, setCount] = useState(0), [error, setError] = useState<string | null>(null), [lost, setLost] = useState(false);
   const [busy, setBusy] = useState<{ name: string; text: string } | null>(null), [ms, setMs] = useState(0);
 
@@ -111,6 +111,9 @@ function Sheet({ file, at, of, onRead, onClose }: { file: File; at: number; of: 
   const not = () => { now.current = null; paint(); };
   const undo = () => { strokes.current.pop(); setCount(strokes.current.length); paint(); };
 
+  /** Stopped or not wanted after all. The one it is on its way to has it, as far as anybody can tell. */
+  const shut = () => onClose(busy?.name && !saw.current.includes(busy.name) ? [...saw.current, busy.name] : saw.current);
+
   const send = async () => {
     if (!ready || busy) return;
     setError(null);
@@ -124,7 +127,7 @@ function Sheet({ file, at, of, onRead, onClose }: { file: File; at: number; of: 
         c.getContext('2d')!.drawImage(from, 0, 0, c.width, c.height);
         return c.toDataURL('image/jpeg', quality);
       });
-      const r = await readOff(picture, (b) => { if (there.current) setBusy(b); }, (url, init) => fetch(url, init), signal);
+      const r = await readOff(picture, (b) => { if (there.current) setBusy(b); }, (url, init) => fetch(url, init), signal, saw.current);
       if (there.current) onRead(r);
     } catch (e) {
       if (!there.current) return;
@@ -134,7 +137,7 @@ function Sheet({ file, at, of, onRead, onClose }: { file: File; at: number; of: 
   };
 
   return (
-    <dialog ref={box} className="photo" aria-labelledby="photo-h" onCancel={(e) => { e.preventDefault(); onClose(); }}>
+    <dialog ref={box} className="photo" aria-labelledby="photo-h" onCancel={(e) => { e.preventDefault(); shut(); }}>
       <div className="photo__in" data-busy={busy ? '' : undefined}>
         <div className="photo__pic" data-busy={busy ? '' : undefined}>
           <canvas ref={view} width={3} height={4} hidden={!ready} role="img" aria-label="Your photo. Draw over what should stay here." onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={not} />
@@ -158,7 +161,7 @@ function Sheet({ file, at, of, onRead, onClose }: { file: File; at: number; of: 
         <div className="photo__do">
           {!lost && <button type="button" className="pill" disabled={!ready || !!busy} onClick={() => void send()}>{busy ? 'Reading it' : error ? 'Try again' : 'Seal it and read it'}</button>}
           {!lost && !busy && <button type="button" className="ghost" disabled={!count} onClick={undo}>Undo</button>}
-          <button type="button" className="ghost" onClick={onClose}>{busy ? 'Stop' : 'Cancel'}</button>
+          <button type="button" className="ghost" onClick={shut}>{busy ? 'Stop' : 'Cancel'}</button>
         </div>
       </div>
     </dialog>

@@ -66,6 +66,16 @@ npx -y orrery-node ask --paid-by orrerynode.com "What do they do with my photos?
 
 Your computer opens the page as a browser would, leaves out the menus around it and what it hides, and seals its words in with the question; of a long page, the parts closest to the question. The model never gets the address, which can have your name or a key in it, and the site gets a visit from your computer and nothing of what you asked. With `--tor` or `--proxy` that visit goes the same way. A page that needs you to sign in, or that stays empty until a browser has run it, can't be read like this: copy its words and pipe them in. `orrery check https://example.com/terms` holds an answer you copied against the page.
 
+`orrery notes` is what an AI should know about you, written down once (from 1.23.0), a line for each thing in one file on your computer:
+
+```bash
+npx -y orrery-node notes add "I rent an apartment in Texas"
+npx -y orrery-node notes add "Explain it without jargon" --every
+npx -y orrery-node ask --paid-by orrerynode.com "Can my landlord keep my deposit?"
+```
+
+A question on its own takes along up to four lines that have to do with it, found by their words on your computer, and the ones for every question. They leave inside the seal, and the terminal prints which. The computer that answers reads them and is not told who you are, though the same line in two questions can show it that one person asked both. `orrery notes for "<question>"` shows them and sends nothing, `--no-notes` leaves them all at home, and a program that runs `ask` gets none along unless it says `--notes`. [The page](https://orrerynode.com/try) keeps the same kind of lines in your browser, and `orrery notes --phone --paid-by orrerynode.com` takes yours there by a code that works once.
+
 `--talk` keeps the talk in a file on your computer (from 1.23.0), and the same command goes on with it tomorrow:
 
 ```bash

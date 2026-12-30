@@ -735,12 +735,12 @@ describe('a photo of a paper', () => {
   const PAGE = ['Riverside Hospital\n', 'CT scan, head   $2,140.00\n', 'CT scan, head   $2,140.00'];
   const SEES = { price: { input: 50_000, output: 350_000 }, words: PAGE };
   const picture = (n: number) => `data:image/jpeg;base64,${'QUJD'.repeat(n)}`;
-  const read = (s: ReturnType<typeof site>, p: string, stop?: AbortSignal, get = s.get) => { const on: string[] = []; return readOff(p, (e) => void on.push(`${e.name}: ${e.text}`), get, stop).then((r) => ({ ...r, on, error: '' }), (e: Error) => ({ text: '', on, error: e.message, name: '', model: '', outside: false })); };
+  const read = (s: ReturnType<typeof site>, p: string, stop?: AbortSignal, get = s.get, saw: string[] = []) => { const on: string[] = []; return readOff(p, (e) => void on.push(`${e.name}: ${e.text}`), get, stop, saw).then((r) => ({ ...r, on, error: '' }), (e: Error) => ({ text: '', on, error: e.message, saw, model: '', outside: false })); };
 
   it('is read by one computer, paid for by the site, and never seen by it', async () => {
     const node = await standIn('Porch', { ...SEES, models: ['qwen4-35b-a3b'] }), s = site([node]), small = picture(400), large = picture(120_000);
     const r = await read(s, small);
-    assert.deepEqual([r.error, r.text, r.model, r.name, r.outside], ['', PAGE.join(''), 'qwen4-35b-a3b', 'Porch', true]);
+    assert.deepEqual([r.error, r.text, r.model, r.saw, r.outside], ['', PAGE.join(''), 'qwen4-35b-a3b', ['Porch'], true]);
     assert.deepEqual([r.on[0], r.on.at(-1)], ['Porch: ', `Porch: ${PAGE.join('')}`], 'and the words are there as they come');
     const [asked] = node.asked as { model: string; max_tokens: number; messages: { role: string; content: { type: string; text?: string; image_url?: { url: string } }[] }[] }[];
     assert.deepEqual([asked!.model, asked!.max_tokens, asked!.messages], ['qwen4-35b-a3b', PHOTO_OUT, [{ role: 'user', content: [{ type: 'text', text: COPY_OUT }, { type: 'image_url', image_url: { url: small } }] }]]);
@@ -771,7 +771,7 @@ describe('a photo of a paper', () => {
   it('goes on to the next model when the first server turns pictures away, which is left out for photos and for nothing else', async () => {
     const away: string[] = [], deaf = await standIn('Porch', { ...SEES, how: 'model refused', models: ['qwen4-35b-a3b'] }), good = await standIn('Hall', { ...SEES, models: ['qwen4-35b-a3b'] });
     const s = site([deaf, good], [good.address], 300, (address) => void away.push(address)), o = { models: ['qwen4-35b-a3b'], nowMs: Date.now(), coolingUntil: () => 0, team: [good.address] };
-    assert.deepEqual([await read(s, picture(400)).then((r) => [r.text, r.name]), s.outcomes], [[PAGE.join(''), 'Porch and Hall'], ['refused', 'answered']]);
+    assert.deepEqual([await read(s, picture(400)).then((r) => [r.text, r.saw]), s.outcomes], [[PAGE.join(''), ['Porch', 'Hall']], ['refused', 'answered']]);
     assert.deepEqual(away, [deaf.address], 'and the site looks into it with a picture of its own');
     const names = async (more: object = {}) => (await sealable(s.d, s.tools, null, { ...o, ...more })).map((n) => n.name), blind = (a: string) => a === deaf.address;
     assert.deepEqual(await names({ bytes: PHOTO_BYTES }), ['Porch', 'Hall'], 'which alone decides: a visitor who seals a broken photo takes nothing off the page');
@@ -805,13 +805,26 @@ describe('a photo of a paper', () => {
   it('names every computer that saw it, the one that broke off too', async () => {
     const broke = await standIn('Porch', { ...SEES, how: 'stops early', models: ['qwen4-35b-a3b'] }), good = await standIn('Hall', { ...SEES, models: ['qwen4-35b-a3b'] }), s = site([broke, good], [good.address]);
     const r = await read(s, picture(400));
-    assert.deepEqual([r.error, r.text, r.name, s.outcomes], ['', PAGE.join(''), 'Porch and Hall', ['missed', 'answered']]);
-    const line = async (went?: true) => { const only = site([good], [good.address]); let first = true; return (await read(only, picture(400), undefined, async (url, init) => { const b = JSON.parse(init.body) as { sealed?: unknown }; if (!b.sealed) { const l = (await (await only.get(url, init)).json()) as { nodes: { name: string }[] }; return Response.json({ nodes: [{ ...l.nodes[0]!, name: 'Porch' }, l.nodes[0]!] }); } if (!first) return only.get(url, init); first = false; return new Response(`${JSON.stringify({ t: 'error', error: 'no', ...(went ? { went } : {}) })}\n`); })).name; };
-    assert.deepEqual([await line(), await line(true)], ['Hall', 'Porch and Hall'], 'and not one the photo never got to, because others were before it');
+    assert.deepEqual([r.error, r.text, r.saw, s.outcomes], ['', PAGE.join(''), ['Porch', 'Hall'], ['missed', 'answered']]);
+    const line = async (went?: true) => { const only = site([good], [good.address]); let first = true; return (await read(only, picture(400), undefined, async (url, init) => { const b = JSON.parse(init.body) as { sealed?: unknown }; if (!b.sealed) { const l = (await (await only.get(url, init)).json()) as { nodes: { name: string }[] }; return Response.json({ nodes: [{ ...l.nodes[0]!, name: 'Porch' }, l.nodes[0]!] }); } if (!first) return only.get(url, init); first = false; return new Response(`${JSON.stringify({ t: 'error', error: 'no', ...(went ? { went } : {}) })}\n`); })).saw; };
+    assert.deepEqual([await line(), await line(true)], [['Hall'], ['Porch', 'Hall']], 'and not one the photo never got to, because others were before it');
   });
 
   it('is not half a paper that passes for a whole one', async () => {
     for (const [finish, error] of [['stop', ''], ['length', 'There is more writing on that page than can be read at once. Take it in two photos, the upper half and the lower half, and add both together.']] as const) assert.equal((await read(site([await standIn('Porch', { ...SEES, finish, models: ['qwen4-35b-a3b'] })]), picture(400))).error, error);
+  });
+
+  it('names whoever got it in an earlier try that came to nothing, or was stopped halfway', async () => {
+    const quiet = await standIn('Porch', { ...SEES, how: 'goes silent', models: ['qwen4-35b-a3b'] }), good = await standIn('Hall', { ...SEES, models: ['qwen4-35b-a3b'] }), saw: string[] = [];
+    assert.equal((await read(site([quiet]), picture(400), undefined, undefined, saw)).error, 'The answer broke off.');
+    assert.deepEqual(saw, ['Porch']);
+    assert.deepEqual((await read(site([good], [good.address]), picture(400), undefined, undefined, saw)).saw, ['Porch', 'Hall']);
+    const only = site([good], [good.address]), stop = new AbortController(), half: string[] = [];
+    await read(only, picture(400), stop.signal, async (url, init) => { if (init.body.includes('"sealed"')) { stop.abort(); throw new DOMException('stopped', 'AbortError'); } return only.get(url, init); }, half);
+    assert.deepEqual(half, ['Hall'], 'it was on its way, and nobody can say that it did not arrive');
+    const none: string[] = [];
+    await read(only, picture(400), undefined, async (url, init) => (init.body.includes('"sealed"') ? Response.json({ error: 'Five questions in ten minutes.' }, { status: 429 }) : only.get(url, init)), none);
+    assert.deepEqual(none, [], 'what the site turned down went no further');
   });
 
   it('does not leave any more once somebody pressed stop, whichever computer was next', async () => {
@@ -826,7 +839,7 @@ describe('a photo of a paper', () => {
     assert.equal(two.asked.length, 0);
     const sheet = src('components/PhotoSheet.tsx');
     assert.match(sheet, /return \(\) => \{ there\.current = false; going\.current\?\.abort\(\); \};/);
-    assert.match(sheet, /\(url, init\) => fetch\(url, init\), signal\)/);
+    assert.match(sheet, /\(url, init\) => fetch\(url, init\), signal, saw\.current\)/);
   });
 
   it('is taken from the page and not from a program, which has a router for that', () => {

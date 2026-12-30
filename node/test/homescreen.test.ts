@@ -72,12 +72,16 @@ describe('the page', () => {
     assert.ok(page.indexOf('<HomeScreen />') < page.indexOf('appp__home') && page.indexOf('appp__home') < page.indexOf('<TryBox'));
   });
   it('says what the phone keeps and who reads the question', () => {
-    assert.match(page, /keeps no list of what you ask\. Close it, and the conversation is gone from your phone\. The computer that answers does read your question/);
+    assert.match(page, /keeps no list of what you ask\. Close it, and the conversation is gone from your phone\. Notes you wrote about yourself stay on it until you remove them\. The computer that answers does read your question/);
   });
-  it('is right about that: the box puts nothing in the browser’s storage but a holder’s passes', () => {
+  it('is right about that: the box puts nothing in the browser’s storage but a holder’s passes and the notes somebody wrote down', () => {
     const uses = ['components/useAsk.ts', 'components/TryBox.tsx', 'components/HomeScreen.tsx'].map(src).join('\n');
-    assert.equal((uses.match(/localStorage|sessionStorage|indexedDB|document\.cookie|caches\.open/g) ?? []).length, 1);
+    assert.equal((uses.match(/localStorage|sessionStorage|indexedDB|document\.cookie|caches\.open/g) ?? []).length, 2);
     assert.match(uses, /try \{ store = window\.localStorage; \} catch[^\n]*\n\s*book\.current = new PassBook\(store\);/);
+    assert.match(uses, /const storeHere = \(\): Storage \| null => \{ try \{ return window\.localStorage; \}/);
+    for (const line of uses.split('\n').filter((l) => l.includes('storeHere()'))) for (const [, by] of line.matchAll(/(\w+)\(storeHere\(\)/g)) assert.ok(['notesHere', 'keepNotes'].includes(by!), line.trim());
+    const kept = src('lib/notes.ts');
+    assert.deepEqual(kept.match(/store\??\.\w+Item\([^;]*/g), ["store?.getItem(KEPT) ?? '[]'))", 'store.setItem(KEPT, JSON.stringify(tidy(notes)))', 'store.removeItem(KEPT)'], 'and of those the lines alone');
   });
   it('is one press from both question boxes on a phone, and out of the way in the app and on a computer', () => {
     for (const f of ['components/AskBar.tsx', 'components/TryBox.tsx']) assert.match(src(f), /<Link href="\/app" className="onphone">/, f);

@@ -99,7 +99,7 @@ describe('the shortcut', () => {
   });
 
   it('is read by the box on each of those pages', () => {
-    for (const f of ['components/TryBox.tsx', 'components/AskSeveral.tsx']) assert.match(src(f), /fromAddress\(\(q, typed\) => \{\s+setOwn\(q\);\s+if \(typed\) (void )?ask\(q\);\s+\}\)/, f);
+    for (const f of ['components/TryBox.tsx', 'components/AskSeveral.tsx']) assert.match(src(f), /fromAddress\(\(q, typed\) => \{\s+setOwn\(q\);\s+if \(typed\) (void )?(ask|press)\(q\);\s+\}\)/, f);
     assert.match(src('app/try/page.tsx'), /<TryBox \/>/);
     assert.match(src('app/models/page.tsx'), /<AskSeveral /);
   });

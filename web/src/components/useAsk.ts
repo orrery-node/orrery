@@ -49,7 +49,7 @@ export function useAsk(start: /** An answer that is there already, to go on from
   /** A link from another device that was opened while there was something on the page already. */
   const [linked, setLinked] = useState<string | null>(null);
   const taken = useRef(false);
-  useEffect(() => { taken.current = !!run || busy || !!file; }, [run, busy, file]);
+  useEffect(() => { taken.current = !!run || busy || !!file || opening; }, [run, busy, file, opening]);
   const [pass, setPass] = useState<Kept | null>(null);
   const book = useRef<PassBook | null>(null);
   const look = () => fetch(about ? `/api/try?about=${encodeURIComponent(about)}` : '/api/try').then((r) => r.json()).then(setStatus);
@@ -73,9 +73,13 @@ export function useAsk(start: /** An answer that is there already, to go on from
   useEffect(() => { held.current = file; }, [file]);
   const take = async (coming: (note: (said: string) => void) => Promise<Attached> | Attached) => {
     setOpening(true);
+    // Whatever nobody answered is not what "Ask again" would ask with a file beside it.
+    setMissed(null);
     let said: string | null = null;
+    const mine = talkNow.current;
     try {
       const f = await coming((s) => { said = s; });
+      if (talkNow.current !== mine) return;
       setFile((await finder()).keepBack(f, f.pair ? held.current?.hidden : []));
       setError(said);
     } catch (e) {

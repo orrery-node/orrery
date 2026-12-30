@@ -169,7 +169,7 @@ describe('a model its node cannot answer with right now', () => {
     await new Promise((r) => router.close(r));
     assert.deepEqual(got[0]!.body.messages.at(-1)!.content, [{ type: 'text', text: PHOTO.say }, { type: 'image_url', image_url: { url: PHOTO.picture } }]);
     assert.equal(got[0]!.cost, '0.01');
-    assert.match(PHOTO.picture, /^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]+=*$/);
+    assert.match(PHOTO.picture, /^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+=*$/);
   });
 
   it('is remembered by its whole name when that has a space in it', async () => {

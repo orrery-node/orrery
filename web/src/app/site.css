@@ -664,6 +664,10 @@
 .saves .save1 {
   margin-top: 0;
 }
+/* At the start of a line it stands where the line does */
+.ask__opened .ask__retry {
+  margin-left: 0;
+}
 /* A link that was opened on a page with something on it already */
 .ask__linked {
   margin-bottom: 24px;
@@ -778,6 +782,13 @@ p.along {
   line-height: 20px;
   color: var(--fg-3);
 }
+.notes h3:focus {
+  outline: none;
+}
+.notes li > span {
+  color: var(--fg-3);
+}
+.notes li > span,
 .notes li label,
 .notes li button {
   flex: none;
