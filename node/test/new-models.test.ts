@@ -79,6 +79,7 @@ describe('the largest models', () => {
   });
 
   it('answer sealed questions only', () => {
+    assert.match(read('web/src/app/api/try/route.ts'), /\(address \? \[address\] : TEAM_NODES\)\.some/, 'and what another node asks for a model of that name is not looked at');
     assert.match(read('web/src/app/api/try/route.ts'), /if \(own && large\(d, wanted\)\) return json\(400, \{ error: `\$\{wanted\} answers sealed questions\./);
   });
 });

@@ -53,8 +53,9 @@ const later = (error: string, seconds: number) => json(429, { error }, { 'retry-
 const tillTomorrow = () => Math.ceil((nextDay(Date.now()) - Date.now()) / 1000);
 /** What programs have used up of today. */
 const programs = new Programs(), largest = new Largest();
-/** Whether a model is one whose answers cost more than a press, at what the node that serves it asks. */
-const large = (d: Demo, model: string, address?: string) => [...d.registry.entries.values()].some((e) => (!address || e.address === address) && e.manifest?.models.some((m) => m.id === model && isLarge(m)));
+/** Whether a model is one whose answers cost more than a press, at what this node asks, or the site's own when none is
+ * named. What somebody else asks for a model of the same name changes nothing about ours. */
+const large = (d: Demo, model: string, address?: string) => (address ? [address] : TEAM_NODES).some((a) => d.registry.entries.get(a)?.manifest?.models.some((m) => m.id === model && isLarge(m)));
 
 function allow(ip: string, cost = 1): string | null {
   const now = Date.now();
