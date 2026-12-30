@@ -9,6 +9,7 @@
 //   agent. The list says the longest question this site carries and the longest answer it pays for.
 //   A program whose free questions are used up is told a price instead (402, x402), and asks on by paying it (lib/paiddesk).
 //   With a "pass" that says it was paid for in advance (/api/key), a question goes to the same desk, and is not one of the five.
+//   An app on another website asks that way too (public/app.js), and only that way.
 //   {"to": model, "node": address} lists that node alone, or nothing: a follow-up goes to the computer that heard the rest.
 //   {"to": model, "not": [addresses]} lists the others: the same question goes to a computer that has not answered it.
 //   `set` beside a sealed question is a word the page made up for one question to several models: they count as two (lib/sets).
@@ -19,7 +20,7 @@
 import { askableModels, offered, theirModels } from '@/lib/askable';
 import { parsed, readUpTo } from '@/lib/body';
 import { DEMO_MODELS, DEMO_PORT, demo, demoWalletKey, sweepIfDue, warm, type Demo } from '@/lib/demo';
-import { fromElsewhere, notFromThere } from '@/lib/elsewhere';
+import { fromElsewhere, maySend, notFromThere, readable } from '@/lib/elsewhere';
 import { ASKS, Largest, limitsAt, nextDay, OnPages, Programs, waitSeconds } from '@/lib/free';
 import { holders } from '@/lib/holderpool';
 import { TEAM_NODES } from '@/lib/genesis-rows';
@@ -353,8 +354,17 @@ export async function GET(req: Request) {
   return json(200, { online: true, next, providers: d.registry.usable().length, newModels, models: [...DEMO_MODELS, ...newModels], waits: waitsOf(d.router.trips, [...DEMO_MODELS, ...newModels]), wallet: d.wallet, spentToday: usd(d.channels.todaySpent()), cap: '0.500000', limits: limitsAt(Date.now(), programs.spent()), recent, ...(charge ? { charge } : {}), ...(keys.length ? { keys } : {}) });
 }
 
+/** An app on another website (/apps). It is told who can answer, and a question goes on when it brings along an answer that
+ * was paid for. It never uses one of the visitor's five, nor anything this site pays for. */
+async function fromAnApp(req: Request): Promise<Response> {
+  const words = await readUpTo(req, MOST_BODY), body = (words === null ? null : parsed(words)) as { to?: unknown; bytes?: unknown; node?: unknown; not?: unknown; sealed?: unknown; pass?: unknown; more?: unknown } | null;
+  if (body && 'to' in body) return sealTargets(typeof body.to === 'string' ? body.to : null, typeof body.node === 'string' ? body.node : null, typeof body.bytes === 'number' ? body.bytes : 0, body.not, false);
+  return body && 'sealed' in body && inAdvance(body.pass) ? sealed(req, body.sealed, body.pass, body.more, undefined) : notFromThere();
+}
+export const OPTIONS = maySend;
+
 export async function POST(req: Request) {
-  if (fromElsewhere(req)) return notFromThere();
+  if (fromElsewhere(req)) return readable(await fromAnApp(req));
   const words = await readUpTo(req, MOST_BODY);
   if (words === null) return json(413, { error: 'That is more than one question holds.' });
   const body = parsed(words) as { prompt?: unknown; model?: unknown; live?: unknown; to?: unknown; node?: unknown; not?: unknown; bytes?: unknown; sealed?: unknown; pass?: unknown; more?: unknown; set?: unknown } | null;

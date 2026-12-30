@@ -64,7 +64,9 @@ describe('a key bought in the browser', () => {
     const all = s.heard.join(' ');
     assert.ok(!all.includes(k.line.split('-')[2]) && mine.passes.every((p) => !all.includes(p.i) && !all.includes(p.o)));
     // The page closed right after paying: the same key gets its list again, and the wallet is not asked.
-    assert.deepEqual(await buy(k, s.sale, s.page, null, undefined, MINT.toBase58()), { usd: null, transaction: null });
+    assert.deepEqual(await buy(k, s.sale, s.page, null, undefined, MINT.toBase58()), { usd: null, transaction: null, passes: got.passes });
+    // What it gives back is what the terminal has, one for each question.
+    assert.deepEqual(got.passes.map((p) => ({ ...p, paid: true })), mine.passes);
     assert.deepEqual([wallet.asked, s.sent.length], [1, 1]);
   });
 

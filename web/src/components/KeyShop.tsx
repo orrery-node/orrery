@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { buy, canBuy, dropKey, keepKey, KEPT, keptKeys, listOf, markOf, newKey, NotPaid, signOnly, type Kept, type OnSale, type Step } from '@/lib/keybuy';
+import { keepList } from '@/lib/allowance';
 import { connectWallet, discoverWallets, type StandardWallet } from '@/lib/walletpay';
 
 const SAYS: Record<Step, string> = { making: 'Making your key\u2026', signing: 'Your wallet is asking\u2026', paying: 'Paying on Solana\u2026', checking: 'Checking what came back\u2026' };
@@ -47,13 +48,14 @@ function Line({ text, label }: { text: string; label: string }) {
   );
 }
 
-/** Buys a key with the wallet in this browser. The key is kept here until its owner says they have it. */
-export default function KeyShop() {
+/** Buys a key with the wallet in this browser. The key is kept here until its owner says they have it. `onHave`: the shop
+ * stands in the window an app opened (/allow), which goes on by itself once there is a key. */
+export default function KeyShop({ onHave }: { onHave?: () => void }) {
   const [sale, setSale] = useState<OnSale | null | undefined>(undefined), [size, setSize] = useState(50), [wallets, setWallets] = useState<StandardWallet[]>([]), [looked, setLooked] = useState(false);
   const [mine, setMine] = useState<Kept | null>(null), [step, setStep] = useState<Step | null>(null), [said, setSaid] = useState<string | null>(null), [buying, setBuying] = useState(false), busy = useRef(false);
   useEffect(() => {
     // The first one written down here. Another tab may add one or put one away, so this one looks again then.
-    const look = () => { if (!busy.current) setMine(keptKeys(store())[0] ?? null); }, other = (e: StorageEvent) => { if (e.key === KEPT || e.key === null) look(); };
+    const look = () => { if (!busy.current) setMine(first()); }, other = (e: StorageEvent) => { if (e.key === KEPT || e.key === null) look(); };
     look();
     window.addEventListener('storage', other);
     fetch('/api/key').then(async (r) => setSale(r.ok ? ((await r.json()) as OnSale) : null)).catch(() => setSale(null));
@@ -61,8 +63,9 @@ export default function KeyShop() {
     return () => { stop(); clearTimeout(t); window.removeEventListener('storage', other); };
   }, []);
   const pack = sale?.packs.find((p) => p.answers === size), file = useMemo(() => (mine ? `data:text/plain;charset=utf-8,${encodeURIComponent(`${mine.line}\n`)}` : ''), [mine]);
+  const first = () => keptKeys(store()).find((k) => !onHave || !k.paid) ?? null;
   const hold = (k: Kept) => { keepKey(store(), k); setMine(k); };
-  const drop = (k: Kept) => { dropKey(store(), k.line); setMine(keptKeys(store())[0] ?? null); };
+  const drop = (k: Kept) => { dropKey(store(), k.line); setMine(first()); };
 
   const go = async (w: StandardWallet | null) => {
     if (!sale || busy.current) return;
@@ -76,7 +79,9 @@ export default function KeyShop() {
       // Written down before the wallet signs, so a page that closes right then loses nothing.
       if (!k) { k = { ...newKey(location.host, size), paid: false }; hold(k); }
       const bought = k, got = await buy(k, sale, (u, i) => fetch(u, i), w && account ? { address: account.address, sign: async (tx) => { const t = await signOnly(w, account, tx); signed = true; keepKey(store(), bought); return t; } } : null, setStep);
+      keepList(store(), k.line, got.passes);
       hold({ ...k, paid: true, ...(got.transaction ? { transaction: got.transaction } : {}) });
+      onHave?.();
     } catch (e) {
       // The wallet said no, or was never asked: nothing was bought, so there is nothing to finish.
       if (k && ((w && !signed) || e instanceof NotPaid)) drop(k);
@@ -88,7 +93,7 @@ export default function KeyShop() {
     }
   };
 
-  if (mine?.paid) {
+  if (mine?.paid && !onHave) {
     return (
       <div className="keys keys--have">
         <section className="keys__box" aria-label="Your key">
@@ -113,7 +118,7 @@ export default function KeyShop() {
   }
 
   return (
-    <div className="keys">
+    <div className={onHave ? 'keys keys--in' : 'keys'}>
       <section className="keys__box" aria-label="Buy a key">
         {mine && !buying ? (
           <>
@@ -151,7 +156,7 @@ export default function KeyShop() {
         )}
         {said && <p className="keys__said" role="alert">{said}</p>}
       </section>
-      <Numbers />
+      {!onHave && <Numbers />}
     </div>
   );
 }

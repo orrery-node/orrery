@@ -253,7 +253,8 @@ describe('what the site pays for answers on other websites', () => {
     let doors = 0;
     for (const f of routes) for (const [, first] of readFileSync(`${api}/${f}`, 'utf8').matchAll(/export async function (?:POST|PUT)\([^)]*\)[^{]*\{\n([^\n]*)/g)) {
       doors += 1;
-      if (!f.startsWith('actions/')) assert.equal(first!.trim(), 'if (fromElsewhere(req)) return notFromThere();', f);
+      // One door knows an app that brings its user's own paid answers (apps.test.ts holds it to those).
+      if (!f.startsWith('actions/')) assert.equal(first!.trim(), f === 'try/route.ts' ? 'if (fromElsewhere(req)) return readable(await fromAnApp(req));' : 'if (fromElsewhere(req)) return notFromThere();', f);
     }
     assert.ok(doors > 10, `${doors}`);
   });
