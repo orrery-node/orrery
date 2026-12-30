@@ -19,7 +19,7 @@ const Line = ({ i }: { i: Item }) => (
 );
 
 /** What on a medical bill is worth a question, as this browser found it, then every charge, and then all that ever goes of it. */
-export default function Charges({ b, stays, goes, open }: { b: Bill; /** Names and numbers that were found in its other lines. */ stays: string; /** The words the computer that answers reads, with each question. */ goes: string; open?: boolean }) {
+export default function Charges({ b, stays, goes, photo, open }: { /** Read off a photo, by a computer that saw every line of it. */ photo?: boolean; b: Bill; /** Names and numbers that were found in its other lines. */ stays: string; /** The words the computer that answers reads, with each question. */ goes: string; open?: boolean }) {
   const n = b.ask.length, isOf = (a: Ask) => b.items.find((i) => i.name === a.name && i.code === a.code)?.is;
   return (
     <div className="kept">
@@ -33,7 +33,7 @@ export default function Charges({ b, stays, goes, open }: { b: Bill; /** Names a
         </details>
         <p>Your browser went through it by dates, codes and sums, with no AI. That something is here doesn&apos;t make it wrong: two scans in a day can be right. It can miss a line too.</p>
       </div>
-      <p><b>Only charges go, whatever you ask.</b> Each question below takes along what was found for it. One you write takes the list of charges, with day 1 and day 2 for the dates. Every other line stays in this browser{stays && `, with ${stays} your browser found there`}. This site can&apos;t read any of it.</p>
+      <p><b>Only charges go, whatever you ask.</b> Each question below takes along what was found for it. One you write takes the list of charges, with day 1 and day 2 for the dates. Every other line {photo ? 'goes no further' : 'stays in this browser'}{stays && `, with ${stays} your browser found there`}. This site can&apos;t read any of it.</p>
       <details open={open}>
         <summary>See what it reads</summary>
         <pre>{goes}</pre>

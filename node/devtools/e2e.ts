@@ -17144,7 +17144,7 @@ const quietSince = Date.now();
   // Several questions at one node: a router started with --at-once 3 asks a node behind vLLM three at the same time, each
   // over a payment channel of its own, and a router started without it asks them one after another. The node has no
   // "slots" in its provider.json: it says how many it answers from what its model server says it is.
-  const wdUp = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/devtools/mock-upstream.ts'), '19138', '1200', 'wide'], { stdio: 'ignore', env: { ...process.env, MOCK_OWNED_BY: 'vllm' } });
+  const wdUp = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/devtools/mock-upstream.ts'), '19138', '1200', 'wide'], { stdio: 'ignore', env: { ...process.env, MOCK_OWNED_BY: 'vllm', MOCK_SEES: '1' } });
   procs.push(wdUp);
   const wdWallet = Keypair.generate(), wdDir = join(WORK, 'providers', 'wide');
   mkdirSync(wdDir, { recursive: true });
@@ -17152,7 +17152,7 @@ const quietSince = Date.now();
   const wdNode = new ProviderNode({
     name: 'Wide Gate', region: 'eu-west', listen: 17398, host: '127.0.0.1', publicUrl: 'http://127.0.0.1:17398', rpcUrl: RPC, settleMint: usdc.toBase58(),
     wallet: join(wdDir, 'wallet.json'), dataDir: wdDir, upstream: { baseUrl: 'http://127.0.0.1:19138/v1' },
-    models: [{ id: 'side-by-side-7b', context: 32_768, maxOutput: 1_024, price: { input: 100_000, output: 400_000 } }], redeem: { everySecs: 3_600, minUnits: 1 },
+    models: [{ id: 'side-by-side-7b', context: 32_768, maxOutput: 1_024, price: { input: 100_000, output: 400_000 } }, { id: 'qwen4-35b-a3b', context: 262_144, maxOutput: 16_384, price: { input: 50_000, output: 350_000 } }], redeem: { everySecs: 3_600, minUnits: 1 },
   } as ConstructorParameters<typeof ProviderNode>[0]);
   wdNode.log = (l) => console.log(`    [Wide Gate] ${l}`);
   await fund(wdWallet.publicKey);
@@ -17206,6 +17206,50 @@ const quietSince = Date.now();
     Object.values(wdConds).every(Boolean),
     `not met: ${Object.entries(wdConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 three questions: ${Math.round(wdWide.ms)} ms over ${wdWide.channels} channels, ${Math.round(wdLine.ms)} ms over ${wdLine.channels} \u00b7 salts ${wdSalts.length} (${new Set(wdSalts).size} askers) \u00b7 /health ${JSON.stringify(wdSays)}`);
   writeFileSync(join(WORK, 'at-once.json'), JSON.stringify({ at: new Date().toISOString(), conds: wdConds, says: wdSays, wide: { ...wdWide, said: undefined }, line: { ...wdLine, said: undefined } }, null, 1));
+
+  // A photo of a paper on the site: the browser seals it to a node with a model that reads pictures, and what comes back is
+  // its words. The site hands over a box, pays the node over its own channel, and has seen neither.
+  const phLib = await import(`../../web/src/lib/${'photo'}.ts`).catch(() => null) as { readOff(picture: string, on: (e: { name: string; text: string }) => void, get: (url: string, init: { body: string }) => Promise<Response>): Promise<{ text: string; model: string; name: string }>; COPY_OUT: string } | null;
+  const phSite = await import(`../../web/src/lib/${'passon'}.ts`) as { sealable(d: unknown, t: unknown, m: string | null, o: Record<string, unknown>): Promise<{ name: string; model: string }[]>; readSealed(v: unknown): unknown; passOn(d: unknown, t: unknown, s: unknown, say: (e: unknown) => void, o: Record<string, unknown>): Promise<string> };
+  const [phSeal, { costOf: phCost }, { fetchNode: phFetch }, phReading] = await Promise.all([import('../src/seal.ts'), import('../src/pricing.ts'), import('../src/proxy.ts'), import('../src/reading.ts')]);
+  const phWallet = Keypair.generate(), phHeld: string[] = [], phHow: string[] = [], phOn: string[] = [];
+  await fund(phWallet.publicKey, 2);
+  await mintTo(conn, admin, usdc, (await getOrCreateAssociatedTokenAccount(conn, admin, usdc, phWallet.publicKey)).address, admin, USD);
+  const phBook = new Channels(conn, phWallet, Keypair.generate(), usdc, join(WORK, 'home/photo.json'), { deposit: USD / 10n, topUpBelow: 0n, dailyCap: USD }), phSeen = new Registry(conn, { allowDev: true, measurements: [] });
+  const phRouter = new Router({ port: 17398 + 3, route: 'auto', minReputation: 0, registry: phSeen, channels: phBook, conn, refreshSecs: 3_600, log: () => undefined } as unknown as ConstructorParameters<typeof Router>[0]);
+  await phRouter.start();
+  await phSeen.checkHealth();
+  const phD = { router: phRouter, channels: phBook, registry: phSeen }, phTools = { sealRequest: (k: Uint8Array, b: Uint8Array, tag: 'wire') => phSeal.sealRequest(Buffer.from(k), Buffer.from(b), tag), padRequest: (b: Uint8Array) => phSeal.padRequest(Buffer.from(b)), costOf: phCost, firstWordMs: phReading.firstWordMs, whileItReads: phReading.whileItReads, fetchNode: phFetch, log: (l: string) => void phHeld.push(l) };
+  const phShot = `data:image/jpeg;base64,${Buffer.from('a hospital bill of 28 lines '.repeat(11_000)).toString('base64')}`;
+  let phOffered: string[] = [], phError = '';
+  const phRead = phLib && await phLib.readOff(phShot, (e) => void phOn.push(e.text), async (_, init) => {
+    phHeld.push(init.body);
+    const b = JSON.parse(init.body) as { bytes?: number; sealed?: unknown };
+    if ('to' in b) {
+      const named = await phSite.sealable(phD, phTools, null, { team: [], models: [], nowMs: Date.now(), coolingUntil: () => 0, bytes: b.bytes });
+      phOffered = named.map((n) => `${n.name} ${n.model}`);
+      return Response.json({ nodes: named });
+    }
+    return new Response(new ReadableStream<Uint8Array>({
+      async start(out) {
+        phHow.push(await phSite.passOn(phD, phTools, phSite.readSealed(b.sealed), (e) => { phHeld.push(JSON.stringify(e)); out.enqueue(new TextEncoder().encode(`${JSON.stringify(e)}\n`)); }, { team: [] }));
+        out.close();
+      },
+    }));
+  }).catch((e: Error) => { phError = e.message; return null; });
+  await sleep(400);
+  const phDrawn = (await (await fetch('http://127.0.0.1:19138/pictures')).json().catch(() => [])) as { model: string; url: string; said: string; words: number }[], phTrip = phRouter.trips.at(-1), phLedger = (wdNode as unknown as { ledger: Map<string, { owed: bigint; best: { cumulative: bigint } | null }> }).ledger.get(phBook.list()[0]?.channel ?? '');
+  const phConds = {
+    offered: phOffered.join() === 'Wide Gate qwen4-35b-a3b',
+    read: !!phRead && phRead.text.startsWith('Requests travel from your computer') && phRead.name === 'Wide Gate' && phOn.at(-1) === phRead.text && phHow.join() === 'answered',
+    drawn: phDrawn.length === 1 && phDrawn[0]!.url === phShot && phDrawn[0]!.model === 'qwen4-35b-a3b' && phDrawn[0]!.said === phLib?.COPY_OUT,
+    paid: !!phTrip && !!phLedger && phTrip.inputTokens > 1_500 && phTrip.inputTokens < 2_500 && phLedger.owed > 0n && phLedger.best?.cumulative === phLedger.owed && phBook.list()[0]?.cumulative === phLedger.owed && phLedger.owed === phCost({ input: 50_000n, output: 350_000n } as never, phTrip.inputTokens, phTrip.outputTokens),
+    unseen: phHeld.length > 3 && !/YSBob3Nw|hospital|Requests travel/.test(phHeld.join('\n')),
+  };
+  check('a photo of a paper on the site: the browser seals it to a node whose model reads pictures, its words come back, the node is paid what it lists, and the site has seen neither the photo nor the words',
+    Object.values(phConds).every(Boolean),
+    `not met: ${Object.entries(phConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 offered to ${phOffered.join(', ') || 'nobody'} \u00b7 ${phShot.length.toLocaleString('en-US')} characters of picture, ${phDrawn.length} at the model \u00b7 ${phTrip?.inputTokens ?? 0}+${phTrip?.outputTokens ?? 0} tokens for ${phLedger?.owed ?? 0n} units${phError && ` \u00b7 ${phError}`}`);
+  await phRouter.close();
   await wdNode.close();
   wdUp.kill();
 }

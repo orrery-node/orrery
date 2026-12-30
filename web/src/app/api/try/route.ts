@@ -25,8 +25,8 @@ import { ORRERY_FACTS } from '@/lib/facts';
 import { eachLine, wordsIn, type LiveEvent } from '@/lib/live';
 import { newcomerHeaders, pickOutside, PRESS_OUT, pressHeaders, thinksLong, waitsOf } from '@/lib/newcomers';
 import { signCard } from '@/lib/card';
-import { capFor, DAY_CAP, dueFor, isFile, isLarge, LONGEST, passOn, readSealed, sealable, type Passer, type Tools } from '@/lib/passon';
-import { QUESTION_BYTES } from '@/lib/sealbox';
+import { capFor, DAY_CAP, dueFor, isFile, isLarge, isPicture, LONGEST, passOn, readSealed, sealable, type Passer, type Tools } from '@/lib/passon';
+import { PHOTO_BYTES, QUESTION_BYTES } from '@/lib/sealbox';
 import { askNewcomerFirst, cappedHeaders, pickNewcomer } from '@/lib/newcomers';
 import { MOST, Sets } from '@/lib/sets';
 import { shortestLine, Turns, type Away } from '@/lib/turns';
@@ -110,10 +110,10 @@ async function sealTargets(model: string | null, only: string | null, bytes: num
   if (only === null && model !== null && file && takesIt(false) && !takesIt(true)) return json(400, { error: 'Nobody who serves that model takes a question this long right now. Pick another one.' });
   // Only addresses that are listed count, so what a request names cannot grow the list kept here.
   const not = Array.isArray(answered) ? d.registry.usable().map((n) => n.address).filter((a) => answered.includes(a)).sort() : [];
-  const key = [only, model, file ? 'file' : '', ...not].join(' ');
+  const photo = bytes === PHOTO_BYTES, key = [only, model, photo ? 'photo' : file ? 'file' : '', ...not].join(' ');
   for (const [k, v] of listed) if (now - v.at > 10_000) listed.delete(k);
   let l = listed.get(key);
-  if (!l) listed.set(key, (l = { at: now, nodes: sealable({ ...d, registry: { usable: () => offered(d, file) } } as unknown as Passer, await toolsFor(), model, { team: TEAM_NODES, models: DEMO_MODELS, nowMs: now, coolingUntil: only ? cooling(d) : notThereYet(d, model), ...(only ? { only } : {}), not, ...(file ? { bytes: LONGEST.question } : {}) }) }));
+  if (!l) listed.set(key, (l = { at: now, nodes: sealable({ ...d, registry: { usable: () => offered(d, file && !photo) } } as unknown as Passer, await toolsFor(), model, { team: TEAM_NODES, models: DEMO_MODELS, nowMs: now, coolingUntil: only ? cooling(d) : notThereYet(d, model), ...(only ? { only } : {}), not, ...(file ? { bytes: photo ? PHOTO_BYTES : LONGEST.question } : {}) }) }));
   return json(200, { nodes: shortestLine(await l.nodes, (a) => turns.ahead(a)), longest: LONGEST });
 }
 
@@ -132,6 +132,8 @@ async function sealed(req: Request, given: unknown, pass: unknown, more: unknown
   }
   const desk = page(req) ? null : paidDesk(), payment = desk && paymentIn(req.headers), who = { visitor: visitorOf(req.headers), at: ASKED_AT };
   if (desk && payment) return (await handOver(desk, given, { ...who, payment })) ?? json(503, { error: 'Payments are not taken here right now. Nothing was charged.' });
+  // A program has a router of its own for pictures, which any OpenAI library hands them to.
+  if (isPicture(s) && !page(req)) return json(400, { error: 'Photos are read on orrerynode.com/try. A program sends them through its own router: npx -y orrery-node router.' });
   const file = isFile(s);
   if (file && files >= FILES_AT_ONCE) return json(503, { error: 'Other people\u2019s files are being read right now. Try again in a minute.' });
   const ip = who.visitor, cost = pass !== undefined ? 0 : page(req) ? sets.cost(ip, set, s.model) : 1, missed = (misses.get(ip) ?? []).filter((t) => Date.now() - t < WINDOW_MS);

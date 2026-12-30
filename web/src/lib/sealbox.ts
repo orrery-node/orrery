@@ -17,6 +17,8 @@ export type Box = { epk: string; box: string; kem?: string };
 export const QUESTION_BYTES = 4096;
 /** And one with a file in it as this many. */
 export const LONG_BYTES = 16_384;
+/** And a photo of a paper as this many, whatever is on it. */
+export const PHOTO_BYTES = 524_288;
 /** The length of `box` for so many bytes: 12 of nonce and 16 of tag around them, in base64. */
 export const charsOf = (bytes: number): number => Math.ceil((bytes + 28) / 3) * 4;
 export const BOX_CHARS = charsOf(QUESTION_BYTES);

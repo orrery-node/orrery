@@ -68,6 +68,7 @@ export default function HospitalBillPage() {
           <h2><span className="lead">The AI gets the charges.</span> Whose they are stays with you.</h2>
           <div>
             <p>What leaves this page is a list of charges, codes and sums, sealed to the computer that answers. Dates go as day 1 and day 2. No other line of the bill goes with any question, so your name, your date of birth, your account number, the hospital and your doctor stay in this browser.</p>
+            <p>A photo has to be read by a computer on the network before your browser can go through it, and that computer sees all of it. So the page shows you the photo first, and you draw over what is nobody’s business.</p>
             <p>The letter it writes has blanks where those belong. Fill them in after you copied it.</p>
             <p>Then your browser looks up every amount in the letter. One that isn’t on the bill, such as a total the AI added up itself, is named under it, with how to get to it.</p>
             <p><Link href="/private">Who can read what</Link></p>

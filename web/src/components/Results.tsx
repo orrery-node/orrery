@@ -17,7 +17,7 @@ function Row({ t }: { t: Test }) {
 }
 
 /** What of a lab report is outside its range, as this browser found it, then the rest, and then all that ever goes of it. */
-export default function Results({ l, stays, goes, open }: { l: Labs; /** Names and numbers that were found in its other lines. */ stays: string; /** The words the computer that answers reads. */ goes: string; open?: boolean }) {
+export default function Results({ l, stays, goes, photo, open }: { /** Read off a photo, by a computer that saw every line of it. */ photo?: boolean; l: Labs; /** Names and numbers that were found in its other lines. */ stays: string; /** The words the computer that answers reads. */ goes: string; open?: boolean }) {
   const rest = l.tests.filter((t) => !t.side), n = l.out.length;
   return (
     <div className="kept">
@@ -32,7 +32,7 @@ export default function Results({ l, stays, goes, open }: { l: Labs; /** Names a
         )}
         <p>Your browser held each number against the range printed beside it, with no AI. It doesn&apos;t know how much any of it matters, and it can miss a test.</p>
       </div>
-      <p><b>Only these tests, numbers and ranges go, whatever you ask.</b> Every other line of it stays in this browser{stays && `, with ${stays} your browser found there`}. This site can&apos;t read any of it.</p>
+      <p><b>Only these tests, numbers and ranges go, whatever you ask.</b> Every other line of it {photo ? 'goes no further' : 'stays in this browser'}{stays && `, with ${stays} your browser found there`}. This site can&apos;t read any of it.</p>
       <details open={open}>
         <summary>See what it reads</summary>
         <pre>{goes}</pre>

@@ -67,7 +67,8 @@ export default function TranslatePage() {
           <h2><span className="lead">Good enough to know what it wants.</span> For a court, take a sworn translator.</h2>
           <div>
             <p>The translation comes from an open model. Your browser can say that every number is there again, and not that a sentence means the same. Before you sign or cancel anything over it, have somebody read it who knows the language.</p>
-            <p>A number written out as a word is not looked up, and neither is a name your browser didn&apos;t know for one. It finds names in Latin letters. A photo or a scan has no words in it to translate.</p>
+            <p>A number written out as a word is not looked up, and neither is a name your browser didn&apos;t know for one. It finds names in Latin letters. A scan inside a PDF has no words in it to translate, so take a photo of the page.</p>
+            <p>A photo has to be read by a computer on the network first, and that computer sees all of it, the names too. The page shows you the photo before it goes, and you draw over what should stay with you.</p>
           </div>
         </section>
 

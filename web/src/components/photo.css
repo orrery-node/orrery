@@ -1,0 +1,159 @@
+/* A photo before it goes: the picture to draw over, and what happens to it */
+.photo {
+  width: min(1120px, 100vw - 48px);
+  max-width: none;
+  height: min(840px, 100dvh - 48px);
+  max-height: none;
+  padding: 0;
+  overflow: hidden;
+  color: var(--fg);
+  background: var(--ground-2);
+  border: 1px solid var(--line-2);
+  border-radius: 20px;
+}
+.photo::backdrop {
+  background: rgb(0 0 0 / 0.76);
+}
+.photo__in {
+  display: grid;
+  grid-template: 'pic head' minmax(0, 1fr) 'pic do' auto / minmax(0, 1fr) 368px;
+  height: 100%;
+}
+.photo__pic {
+  position: relative;
+  grid-area: pic;
+  min-height: 0;
+  background: var(--well);
+  border-right: 1px solid var(--line);
+}
+.photo__pic canvas {
+  position: absolute;
+  inset: 0;
+  max-width: calc(100% - 48px);
+  max-height: calc(100% - 48px);
+  margin: auto;
+  border-radius: 4px;
+  cursor: crosshair;
+  /* One finger draws, two still zoom. */
+  touch-action: pinch-zoom;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.photo__pic[data-busy] canvas {
+  cursor: default;
+  opacity: 0.56;
+}
+.photo__head {
+  grid-area: head;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 32px 32px 0;
+}
+.photo__head h2 {
+  font-size: 28px;
+  font-weight: 500;
+  line-height: 1.14;
+  letter-spacing: -0.022em;
+  text-wrap: balance;
+}
+.photo__head h2:focus {
+  outline: none;
+}
+@media (pointer: fine) {
+  .photo__head p span {
+    display: none;
+  }
+}
+.photo__head p {
+  margin-top: 16px;
+  font-size: 16px;
+  line-height: 25px;
+  color: var(--fg-2);
+}
+.photo__head .photo__n {
+  margin: 0 0 8px;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--fg-3);
+}
+.photo__head pre {
+  flex: 0 1 auto;
+  min-height: 0;
+  margin-top: 16px;
+  overflow: auto;
+  font: 13px/20px var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--fg-2);
+}
+.photo__head .photo__no {
+  color: var(--fg);
+}
+.photo__do {
+  grid-area: do;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 20px;
+  padding: 24px 32px 32px;
+}
+.photo__do .pill {
+  flex: 1 0 100%;
+  justify-content: center;
+  height: 48px;
+  font-size: 16px;
+}
+.photo__do .ghost {
+  min-height: 40px;
+  padding: 0;
+  font: 15px/20px var(--sans);
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.photo__do .ghost:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.photo button:focus-visible {
+  outline: 2px solid var(--purple);
+  outline-offset: 2px;
+}
+
+@media (max-width: 859px) {
+  .photo {
+    width: 100vw;
+    height: 100dvh;
+    border: 0;
+    border-radius: 0;
+  }
+  .photo__in {
+    grid-template: 'head' auto 'pic' minmax(0, 1fr) 'do' auto / minmax(0, 1fr);
+  }
+  .photo__in[data-busy] {
+    grid-template: 'head' minmax(0, 1fr) 'pic' 112px 'do' auto / minmax(0, 1fr);
+  }
+  .photo__pic {
+    border: 0;
+  }
+  .photo__pic canvas {
+    max-width: 100%;
+    max-height: 100%;
+    border-radius: 0;
+  }
+  .photo__head {
+    padding: 20px 16px 16px;
+  }
+  .photo__head h2 {
+    font-size: 24px;
+  }
+  .photo__head p {
+    margin-top: 8px;
+    font-size: 15px;
+    line-height: 22px;
+  }
+  .photo__do {
+    padding: 16px 16px calc(16px + env(safe-area-inset-bottom, 0px));
+  }
+}

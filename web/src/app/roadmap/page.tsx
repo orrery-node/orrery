@@ -11,7 +11,7 @@ import './roadmap.css';
 
 export const metadata: Metadata = {
   title: `Roadmap: where private AI on Solana goes — ${NAME}`,
-  description: `What ${NAME} runs today, what the next release brings and what is built after that: sealed photos and voice, one private memory on all your devices, computers nobody can look into.`,
+  description: `What ${NAME} runs today, what the next release brings and what is built after that: your voice in the same sealed box, one private memory on all your devices, computers nobody can look into.`,
 };
 
 const MARKS = climb(), LAST = MARKS[MARKS.length - 1];

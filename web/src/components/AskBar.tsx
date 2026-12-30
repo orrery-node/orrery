@@ -151,7 +151,7 @@ export default function AskBar() {
           {!talking && <Link href="/try">Pick a model</Link>}
           <Link href="/app" className="onphone">Keep it on your phone</Link>
         </span>
-        <span className="bar__sky">Sealed in this browser to the computer that answers, which reads it without seeing who asked. This site can&apos;t read it. <span>{!file ? 'The sky replays a test run.' : labs ? 'Only the tests and their numbers go.' : bill ? 'Only its charges go.' : `${staying(file.hidden).length ? 'Names and numbers found in the file stay here.' : 'No names or numbers were found in the file.'}${isLong(leaving(file)) && !statementOf(file) ? ' The parts closest to your question go along.' : ''}`}</span></span>
+        <span className="bar__sky">Sealed in this browser to the computer that answers, which reads it without seeing who asked. This site can&apos;t read it. <span>{!file ? 'The sky replays a test run.' : labs ? 'Only the tests and their numbers go.' : bill ? 'Only its charges go.' : `${staying(file.hidden).length ? `Names and numbers found in ${file.photo ? 'your photo go no further' : 'the file stay here'}.` : 'No names or numbers were found in the file.'}${isLong(leaving(file)) && !statementOf(file) ? ' The parts closest to your question go along.' : ''}`}</span></span>
       </p>
     </div>
   );

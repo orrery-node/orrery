@@ -30,8 +30,11 @@ export default function KeptBack({ file, onChange, onOther, onMonths, onTurn, op
   const lines = useMemo(() => (statement || labs || bill || sums || file.chat || file.mail || file.page || file.twice ? 0 : rowsIn(file.text).length), [file, statement, labs, bill, sums]);
   const shown = useMemo(() => pieces(some(statement ? [...STATEMENT_QUESTIONS.map((q, i) => `\u201c${q}\u201d takes along:\n${statementText(statement, STATEMENT_ABOUT[i])}`), `A question of your own takes along:\n${statementText(statement)}`, `and the lines closest to it:\n${file.text}`].join('\n\n') : file.text), staying(file.hidden)), [file, statement]);
 
-  if (labs) return <Results l={labs} stays={listOf(here)} goes={leaving(file).text} open={open} />;
-  if (bill) return <Charges b={bill} stays={listOf(here)} goes={[`\u201c${BILL_QUESTIONS[0]}\u201d and \u201c${BILL_QUESTIONS[1]}\u201d take along:\n${wentWith(file, BILL_QUESTIONS[0])}`, `\u201c${BILL_QUESTIONS[2]}\u201d takes along:\n${wentWith(file, BILL_QUESTIONS[2])}`, `A question of your own takes along:\n${leaving(file).text}`].join('\n\n')} open={open} />;
+  /** A photo has been read by somebody's computer already, before anything could be kept back from it. */
+  const read = file.photo && <p className="kept__photo"><b>{file.photo} read this off your photo, and saw what you left uncovered.</b> It can misread a number, so compare it with the paper.</p>;
+
+  if (labs) return <>{read}<Results l={labs} photo={!!file.photo} stays={listOf(here)} goes={leaving(file).text} open={open} /></>;
+  if (bill) return <>{read}<Charges b={bill} photo={!!file.photo} stays={listOf(here)} goes={[`\u201c${BILL_QUESTIONS[0]}\u201d and \u201c${BILL_QUESTIONS[1]}\u201d take along:\n${wentWith(file, BILL_QUESTIONS[0])}`, `\u201c${BILL_QUESTIONS[2]}\u201d takes along:\n${wentWith(file, BILL_QUESTIONS[2])}`, `A question of your own takes along:\n${leaving(file).text}`].join('\n\n')} open={open} /></>;
 
   const flip = (h: Hidden) => onChange(hidden.map((x) => {
     if (x !== h) return x;
@@ -50,6 +53,7 @@ export default function KeptBack({ file, onChange, onOther, onMonths, onTurn, op
 
   return (
     <div className="kept">
+      {read}
       {file.pair && <Changes pair={file.pair} onTurn={onTurn} />}
       {statement && <GoesOut s={statement} between={file.between} more={onMonths && <MoreMonths onFiles={onMonths}>Add more months, or another account</MoreMonths>} />}
       {lines > 0 && !clauses.length && (
@@ -66,7 +70,7 @@ export default function KeptBack({ file, onChange, onOther, onMonths, onTurn, op
       )}
       <p>
         {say
-          ? <><b>{listOf(here).replace(/^a/, 'A')} {stay(here)} in this browser.</b> The computer that answers reads {say.as} instead of {say.show}, and the real {say.kind === 'name' ? 'name' : 'one'} goes back into its answer here.</>
+          ? <><b>{file.photo ? `From here on, ${listOf(here)} ${stay(here)}` : `${listOf(here).replace(/^a/, 'A')} ${stay(here)}`} in this browser.</b> The computer that answers reads {say.as} instead of {say.show}, and the real {say.kind === 'name' ? 'name' : 'one'} goes back into its answer here.</>
           : <><b>No names or numbers {hidden.length ? 'are kept back' : 'were found in it'}.</b> The computer that answers reads it as it is.</>}
         {others ? (file.chat ? ' In these letters your browser only knows who is speaking, and other names are still in it. Look before you ask.' : ' Your browser knows names in Latin letters only, and the others are still in it. Look before you ask.') : ' Your browser can miss a name, so look before you ask.'}{statement ? ' Each question below takes along what was found on it, and none of the lines. One you write takes all that was found and the lines closest to it.' : long && ' It sends the parts closest to your question.'} This site can&apos;t read any of it.
       </p>

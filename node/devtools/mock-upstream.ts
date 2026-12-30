@@ -19,6 +19,8 @@ const seenPrefixes = new Set<string>();
 const cacheLog: { salt: string | null; first: string; cached: number }[] = [];
 // Which fields that identify an end user this server was ever sent (the rehearsal expects none).
 const seenIdentity = new Set<string>();
+/** MOCK_SEES=1: a model that reads pictures. It counts one as 1,500 tokens, and /pictures lists the ones it was handed. */
+const pictures: { model: string; url: string; said: string; words: number }[] = [];
 const noteIdentity = (body: Record<string, unknown>) => { for (const k of ['user', 'metadata', 'safety_identifier', 'prompt_cache_key']) if (body[k] !== undefined) seenIdentity.add(k); };
 
 createServer(async (req, res) => {
@@ -52,6 +54,10 @@ createServer(async (req, res) => {
   }
   if (req.method === 'GET' && req.url?.endsWith('/cache-log')) {
     res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ label, requests: cacheLog }));
+    return;
+  }
+  if (req.method === 'GET' && req.url?.endsWith('/pictures')) {
+    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(pictures));
     return;
   }
   if (req.method === 'GET' && req.url?.endsWith('/seen-identity')) {
@@ -143,8 +149,9 @@ createServer(async (req, res) => {
     res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: { message: `"${body.model}" does not support thinking` } }));
     return;
   }
-  const prompt = JSON.stringify(body.messages ?? '');
-  const promptTokens = Math.max(1, Math.ceil(prompt.length / 4));
+  const prompt = JSON.stringify(body.messages ?? ''), drawn = process.env.MOCK_SEES === '1' ? prompt.match(/data:image\/[^"]+/g) ?? [] : [];
+  for (const url of drawn) pictures.push({ model: body.model, url, said: String((body.messages as { content: { text?: string }[] }[])[0]?.content[0]?.text ?? ''), words: Number(body.max_tokens ?? 0) });
+  const promptTokens = Math.max(1, Math.ceil((prompt.length - drawn.join('').length) / 4) + 1_500 * drawn.length);
   // With MOCK_MAX_MODEL_LEN a prompt and its max_tokens beyond that are refused the way vLLM refuses them.
   const limit = Number(process.env.MOCK_MAX_MODEL_LEN ?? 0), asked = Number(body.max_tokens ?? 64);
   if (limit > 0 && promptTokens + asked > limit) {

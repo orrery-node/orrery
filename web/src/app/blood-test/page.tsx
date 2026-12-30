@@ -46,7 +46,7 @@ export default function BloodTestPage() {
         <h1>
           <span className="lead">What does your blood test say?</span> Ask without telling anybody whose it is.
         </h1>
-        <p className="d-lead">Drop the PDF from your clinic or your laboratory. Your browser finds what is outside its range and says what each test measures. Ask about it, and only the tests and their numbers go. No account, and this site can&apos;t read any of it.</p>
+        <p className="d-lead">Drop the PDF from your clinic or your laboratory, or take a photo of the paper. Your browser finds what is outside its range and says what each test measures. Ask about it, and only the tests and their numbers go. No account, and this site can&apos;t read any of it.</p>
 
         <TryBox labs />
 
@@ -54,6 +54,7 @@ export default function BloodTestPage() {
           <h2><span className="lead">The AI gets the numbers.</span> Whose they are stays with you.</h2>
           <div>
             <p>What leaves this page is a list of tests, numbers and ranges, sealed to the computer that answers. No other line of the report goes with any question, so your name, your date of birth, your doctor and the day it was taken stay in this browser.</p>
+            <p>A photo has to be read by a computer on the network before your browser can go through it, and that computer sees all of it. So the page shows you the photo first, and you draw over your name.</p>
             <p>Age, sex and medicines can change what a result means, and they aren’t on that list. Write them into your question when you want them counted.</p>
             <p><Link href="/private">Who can read what</Link></p>
           </div>

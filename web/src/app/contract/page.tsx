@@ -75,7 +75,7 @@ export default function Contract() {
         <section className="scam__how" aria-label="What it cannot do">
           <h2><span className="lead">It’s a second pair of eyes.</span> It isn’t a lawyer.</h2>
           <div>
-            <p>Your browser goes by the words such lines are usually written with, in English, so it can miss one that is put some other way. A scan has no text in it to read. The answer is an opinion from an open model, and it can be wrong, so look up the clause it names. For a house, a job or a company, have a lawyer read it too.</p>
+            <p>Your browser goes by the words such lines are usually written with, in English, so it can miss one that is put some other way. A scan inside a PDF has no text in it, so take photos of its pages. A computer on the network reads those first and sees all of them, unless you draw over a part. The answer is an opinion from an open model, and it can be wrong, so look up the clause it names. For a house, a job or a company, have a lawyer read it too.</p>
             <p>When the answer quotes the contract, your browser looks the quote up in it, word for word. One that is a word off stands beside what the contract says, and a clause number the contract doesn’t have is named.</p>
             <p>Dates get counted again. When the answer says to give notice by December 1, your browser counts from the dates in the contract and tells you if sixty days before the end is another day.</p>
             <p>Asked another AI already? <Link href="/check">Hold its answer against the contract</Link>, and your browser looks it up the same way.</p>

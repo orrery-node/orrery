@@ -904,6 +904,9 @@ OpenAI Chat Completions (`/v1/chat/completions`, streaming or not), the OpenAI R
 - [ ] Buyback and burn: a share of what Orrery earns buys $OREY on the market and burns it. It runs outside the settlement program, which keeps no fee; a smaller supply moves every holder toward the next tier
 - [ ] Independent audit
 - [ ] The program's upgrade key behind a multisig with a timelock: no single key can change the settlement program, and an upgrade waits in the open on chain before it takes effect
+- [ ] A question said out loud on orrerynode.com, sealed like a typed one
+- [ ] One private memory on all your devices: a talk begun on the phone goes on at the laptop, and what the site holds in between is a box it has no key for
+- [ ] Private AI inside other people's apps with one line of code, paid by each user's own wallet or key
 - [x] Anthropic Messages API (`/v1/messages`) on the router, tool use included (orrery-node 0.1.3)
 - [x] OpenAI Responses API, MCP server, model aliases, resumed streams, `orrery provider init` (orrery-node 0.1.4)
 - [x] Codex CLI and Claude Code through the router, checked in the rehearsal; `orrery connect` writes their settings (0.1.4)

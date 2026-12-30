@@ -3,12 +3,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { Alone, askSealed, Said, type Lines, type Past } from '@/lib/asksealed';
 import { PassBook, type Kept } from '@/lib/holderpass';
-import { attach, attachWords, PASTE_CHARS, PASTED, type Attached } from '@/lib/attach';
+import { attachWords, PASTE_CHARS, PASTED, type Attached } from '@/lib/attach';
 import type { Page } from '@/lib/itself';
 import type { Paid, Sealing } from '@/lib/live';
+import { openFile, openPages } from '@/lib/openfile';
 import type { Signature } from '@/lib/signed';
 import type { Vouch } from '@/lib/signedtalk';
 import type { Hidden } from '@/lib/veil';
+import { showPhoto } from './showPhoto';
 
 type Node = { name: string; address: string; outside: boolean };
 /** What a computer said to a question that another one was asked after it. */
@@ -69,13 +71,13 @@ export function useAsk(start: /** An answer that is there already, to go on from
       setFile((await finder()).keepBack(f, f.pair ? held.current?.hidden : []));
       setError(null);
     } catch (e) {
-      setError((e as Error).message);
+      // Somebody who closed a photo has nothing to be told.
+      setError((e as Error).message || null);
     } finally {
       setOpening(false);
     }
   };
-  const open = async (f: File) => attach(f.name, new Uint8Array(await f.arrayBuffer().catch(() => { throw new Error(`${f.name} could not be opened.`); })));
-  const opened = (fs: File[]) => Promise.all(fs.map(open));
+  const opened = async (fs: File[]) => { const all: Attached[] = []; for (const f of fs) all.push(await openFile(f, showPhoto)); return all; };
   /** A second version of the contract that is there already is held against it, and another month of a statement goes with the
    * one before. Anything else takes its place. */
   const beside = async (was: Attached | null, now: Attached) => {
@@ -83,14 +85,17 @@ export function useAsk(start: /** An answer that is there already, to go on from
     const { isStatement, monthsOf } = await import('@/lib/months');
     return (isStatement(now) ? monthsOf([now], was) : (await import('@/lib/twice')).versionsOf(was, now)) || now;
   };
-  const addFile = (f: File) => void openTalk(f).then((was) => { if (!was) void take(async () => beside(held.current, await open(f))); });
-  /** Several at once: the months of a statement, or two versions of a contract, of which the one that was saved first is the older. */
+  const addFile = (f: File) => void openTalk(f).then((was) => { if (!was) void take(async () => beside(held.current, await openFile(f, showPhoto))); });
+  /** Several at once: photos of one paper, page by page, the months of a statement, or two versions of a contract, of which the
+   * one that was saved first is the older. */
   const addFiles = (fs: File[]) => {
     const [a, b, ...more] = [...fs].sort((x, y) => x.lastModified - y.lastModified);
     if (!b) return void (a && addFile(a));
     void take(async () => {
       const { isStatement, monthsOf, MOST_FILES } = await import('@/lib/months');
       if (fs.length > MOST_FILES) throw new Error(`That is more than can be opened at once. Add up to ${MOST_FILES} files.`);
+      const pages = await openPages([a!, b, ...more], showPhoto);
+      if (pages) return pages;
       const all = await opened([a!, b, ...more]);
       const both = (!more.length && !all.every(isStatement) && (await import('@/lib/twice')).versionsOf(all[0]!, all[1]!)) || monthsOf(all, held.current);
       if (!both) throw new Error(more.length ? 'Several files go together when they are months of a bank statement, or two versions of one contract. Add the one you want to ask about.' : `${a!.name} and ${b.name} do not read as two versions of one contract. Add the one you want to ask about.`);

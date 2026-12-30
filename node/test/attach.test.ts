@@ -142,7 +142,7 @@ describe('the two boxes that take a file', () => {
       assert.match(page, /<KeptBack file=\{file\} onChange=\{keepBack\}/);
       assert.equal(page.match(/<WhatItRead file=/g)?.length, 2, 'with the question on the page and with the ones before it');
     }
-    assert.match(bar, /Names and numbers found in the file stay here\./);
+    assert.match(bar, /Names and numbers found in \$\{file\.photo \? 'your photo go no further' : 'the file stay here'\}\./);
     assert.match(bar, /The parts closest to your question go along\./);
   });
 

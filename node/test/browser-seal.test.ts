@@ -16,9 +16,10 @@ import { keepBack } from '../../web/src/lib/findprivate.ts';
 import { ORRERY_FACTS } from '../../web/src/lib/facts.ts';
 import type { LiveEvent } from '../../web/src/lib/live.ts';
 import { shareSealed } from '../../web/src/lib/live.ts';
-import { PRESS_OUT } from '../../web/src/lib/newcomers.ts';
-import { dueFor, isFile, LONGEST, passOn, OURS_CAP_UNITS, readSealed, sealable, SEALED_CAP_UNITS, type Passer, type Tools } from '../../web/src/lib/passon.ts';
-import { BOX_CHARS, charsOf, LONG_BYTES, QUESTION_BYTES, sealTo, signedByNode } from '../../web/src/lib/sealbox.ts';
+import { PHOTO_OUT, PRESS_OUT } from '../../web/src/lib/newcomers.ts';
+import { COPY_OUT, readOff } from '../../web/src/lib/photo.ts';
+import { dueFor, isFile, isPicture, LONGEST, passOn, OURS_CAP_UNITS, readSealed, sealable, SEALED_CAP_UNITS, type Passer, type Tools } from '../../web/src/lib/passon.ts';
+import { BOX_CHARS, charsOf, LONG_BYTES, PHOTO_BYTES, QUESTION_BYTES, sealTo, signedByNode } from '../../web/src/lib/sealbox.ts';
 
 // A question typed on the site is sealed in the visitor's browser to the node that answers. The site carries the box,
 // pays for the answer and cannot open either. The node here is a stand-in that opens and seals with a node's own code.
@@ -33,7 +34,7 @@ type How = 'busy' | 'answers' | 'model refused' | 'in the clear' | 'goes silent'
 type Owes = { requestId: string; model: string; inputTokens: number; outputTokens: number; cost: bigint; owedAfter: bigint };
 
 /** A node on this computer: signed wire key, a running total per channel, sealed frames, a bill. */
-async function standIn(name: string, o: { how?: How; tokensOut?: number; charge?: (listed: bigint) => bigint; price?: typeof PRICE; maxOutput?: number; context?: number; readsMs?: number; older?: boolean; words?: string[] } = {}) {
+async function standIn(name: string, o: { how?: How; tokensOut?: number; charge?: (listed: bigint) => bigint; price?: typeof PRICE; maxOutput?: number; context?: number; readsMs?: number; older?: boolean; words?: string[]; models?: string[] } = {}) {
   const nodeKey = Keypair.generate(), wire = { ...newEnclaveKey(), mlkem: o.older ? undefined : mlkemKey() }, address = Keypair.generate().publicKey.toBase58();
   const n = { name, address, how: o.how ?? 'answers' as How, owed: 0n, paid: 0n, open: [] as Owes[], asked: [] as Record<string, unknown>[], raw: [] as string[], keysRead: 0, looks: 0, channels: new Set<string>() };
   const price = o.price ?? PRICE;
@@ -79,13 +80,13 @@ async function standIn(name: string, o: { how?: How; tokensOut?: number; charge?
     res.write(rest.slice(40));
     const inputTokens = 671, outputTokens = o.tokensOut ?? 27, listed = costOf(price, inputTokens, outputTokens), cost = o.charge?.(listed) ?? listed;
     n.owed += cost;
-    if (cost > 0n) n.open.push({ requestId: `r${n.asked.length}`, model: 'muse', inputTokens, outputTokens, cost, owedAfter: n.owed });
+    if (cost > 0n) n.open.push({ requestId: `r${n.asked.length}`, model: String(asked.model), inputTokens, outputTokens, cost, owedAfter: n.owed });
     res.end(`event: orrery\ndata: ${box({ inputTokens, outputTokens, cost: String(cost) })}\n\ndata: [DONE]\n\n`);
   });
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', () => done()));
   servers.push(server);
   const endpoint = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  const entry = { address, wire: new Uint8Array(wire.publicKey), account: { registeredAt: BigInt(Math.floor(Date.now() / 1000) - 86_400), endpoint, nodeKey: { toBytes: () => nodeKey.publicKey.toBytes() } }, manifest: { name, models: [{ id: 'muse', price, maxOutput: o.maxOutput ?? 2048, ...(o.context ? { context: o.context } : {}) }] } };
+  const entry = { address, wire: new Uint8Array(wire.publicKey), account: { registeredAt: BigInt(Math.floor(Date.now() / 1000) - 86_400), endpoint, nodeKey: { toBytes: () => nodeKey.publicKey.toBytes() } }, manifest: { name, models: (o.models ?? ['muse']).map((id) => ({ id, price, maxOutput: o.maxOutput ?? 2048, ...(o.context ? { context: o.context } : {}) })) } };
   return Object.assign(n, { entry, wireKey: wire, nodeKey, off: () => { server.closeAllConnections(); server.close(); } });
 }
 type StandIn = Awaited<ReturnType<typeof standIn>>;
@@ -171,15 +172,16 @@ describe('a box sealed in a browser', () => {
     }
   });
 
-  it('is taken by the site at its two sizes only, a question and a question with a file', () => {
+  it('is taken by the site at its three sizes only, a question, a question with a file and a photo', () => {
     const of = (bytes: number) => ({ to: 'node', model: 'muse', epk: Buffer.alloc(32, 1).toString('base64'), box: Buffer.alloc(bytes + 28, 7).toString('base64') });
-    const ok = of(QUESTION_BYTES), file = of(LONGEST.question);
+    const ok = of(QUESTION_BYTES), file = of(LONGEST.question), photo = of(PHOTO_BYTES);
     assert.deepEqual(readSealed({ ...ok, prompt: 'read me' }), ok, 'and nothing beside it is kept');
     const kem = Buffer.alloc(1088, 5).toString('base64');
     assert.deepEqual(readSealed({ ...ok, kem }), { ...ok, kem }, 'with what was sent to the second key');
     for (const bad of ['', null, 5, kem.slice(4), `${kem}AAAA`, `!${kem.slice(1)}`]) assert.equal(readSealed({ ...ok, kem: bad }), null);
     assert.deepEqual([readSealed(file), isFile(file), isFile(ok), file.box.length], [file, true, false, charsOf(16_384)]);
-    for (const bytes of [1_024, 8_192, 16_383 + 3, 65_536]) assert.equal(readSealed(of(bytes)), null, `${bytes} bytes`);
+    assert.deepEqual([readSealed(photo), isFile(photo), isPicture(photo), isPicture(file), photo.box.length], [photo, true, true, false, charsOf(524_288)]);
+    for (const bytes of [1_024, 8_192, 16_383 + 3, 65_536, 262_144, 524_291]) assert.equal(readSealed(of(bytes)), null, `${bytes} bytes`);
     for (const bad of [null, 'x', {}, { ...ok, box: ok.box.slice(4) }, { ...ok, box: `${ok.box}AAAA` }, { ...ok, box: `${ok.box.slice(1)}!` }, { ...ok, epk: 'AAAA' }, { ...ok, to: 4 }, { ...ok, model: undefined }]) assert.equal(readSealed(bad), null);
   });
 
@@ -727,4 +729,73 @@ it('a node\u2019s reply under a browser\u2019s seal is the reply under a router\
   const node = newEnclaveKey(), r = sealRequest(node.publicKey, padRequest(Buffer.from('{}')), 'wire');
   const opened = openRequest(node, JSON.parse(r.body) as { epk: string; box: string });
   assert.equal(decrypt(r.key, encrypt(opened.key, Buffer.from('x'))).toString(), 'x');
+});
+
+describe('a photo of a paper', () => {
+  const PAGE = ['Riverside Hospital\n', 'CT scan, head   $2,140.00\n', 'CT scan, head   $2,140.00'];
+  const SEES = { price: { input: 50_000, output: 350_000 }, words: PAGE };
+  const picture = (n: number) => `data:image/jpeg;base64,${'QUJD'.repeat(n)}`;
+  const read = (s: ReturnType<typeof site>, p: string) => { const on: string[] = []; return readOff(p, (e) => void on.push(`${e.name}: ${e.text}`), s.get).then((r) => ({ ...r, on, error: '' }), (e: Error) => ({ text: '', on, error: e.message, name: '', model: '', outside: false })); };
+
+  it('is read by one computer, paid for by the site, and never seen by it', async () => {
+    const node = await standIn('Porch', { ...SEES, models: ['qwen4-35b-a3b'] }), s = site([node]), small = picture(400), large = picture(120_000);
+    const r = await read(s, small);
+    assert.deepEqual([r.error, r.text, r.model, r.name, r.outside], ['', PAGE.join(''), 'qwen4-35b-a3b', 'Porch', true]);
+    assert.deepEqual([r.on[0], r.on.at(-1)], ['Porch: ', `Porch: ${PAGE.join('')}`], 'and the words are there as they come');
+    const [asked] = node.asked as { model: string; max_tokens: number; messages: { role: string; content: { type: string; text?: string; image_url?: { url: string } }[] }[] }[];
+    assert.deepEqual([asked!.model, asked!.max_tokens, asked!.messages], ['qwen4-35b-a3b', PHOTO_OUT, [{ role: 'user', content: [{ type: 'text', text: COPY_OUT }, { type: 'image_url', image_url: { url: small } }] }]]);
+    assert.equal((await read(s, large)).error, '');
+    const boxes = s.seen.map((b) => JSON.parse(b) as { sealed?: { box: string } }).flatMap((b) => (b.sealed ? [b.sealed.box.length] : []));
+    assert.deepEqual(boxes, [charsOf(PHOTO_BYTES), charsOf(PHOTO_BYTES)], 'a small photo and a large one are the same to whoever carries them');
+    for (const said of [...s.seen, ...s.sent, ...s.logged, JSON.stringify(s.told)]) assert.ok(!said.includes('QUJDQUJD') && !said.includes('Riverside') && !said.includes('2,140'), said.slice(0, 80));
+    assert.deepEqual(s.outcomes, ['answered', 'answered']);
+    assert.ok(node.paid > 0n);
+  });
+
+  it('goes only to a model that can see, and to the cheaper of two on one computer first', async () => {
+    const blind = await standIn('Attic', { ...SEES, models: ['gpt-oss-120b', 'llama-3.3-70b'] }), both = await standIn('Porch', { ...SEES, models: ['deepseek-v4.1-flash', 'gpt-oss-120b', 'qwen4-35b-a3b'] });
+    both.entry.manifest.models[0]!.price = { input: 170_000, output: 550_000 };
+    const s = site([blind, both]), o = { models: [], nowMs: Date.now(), coolingUntil: () => 0, team: [] as string[] };
+    assert.deepEqual((await sealable(s.d, s.tools, null, { ...o, bytes: PHOTO_BYTES })).map((n) => [n.name, n.model]), [['Porch', 'qwen4-35b-a3b'], ['Porch', 'deepseek-v4.1-flash']]);
+    assert.deepEqual((await sealable(s.d, s.tools, null, { ...o, bytes: PHOTO_BYTES - 1 })).map((n) => n.name).sort(), ['Attic', 'Porch'], 'any other long question goes where it always did');
+    const none = await read(site([blind]), picture(400));
+    assert.match(none.error, /^No computer that can read a photo is up right now\./);
+    assert.equal(blind.asked.length, 0);
+  });
+
+  it('is not sent to a model that would cost more than this site pays for one answer', async () => {
+    const large = await standIn('Hall', { price: { input: 1_750_000, output: 5_500_000 }, models: ['glm-5.4'] }), s = site([large], [large.address]);
+    assert.deepEqual(await sealable(s.d, s.tools, null, { models: [], nowMs: Date.now(), coolingUntil: () => 0, team: [large.address], bytes: PHOTO_BYTES }), []);
+  });
+
+  it('goes on to the next model when the first server turns pictures away, which is left out for photos and for nothing else', async () => {
+    const away: string[] = [], deaf = await standIn('Porch', { ...SEES, how: 'model refused', models: ['qwen4-35b-a3b'] }), good = await standIn('Hall', { ...SEES, models: ['qwen4-35b-a3b'] });
+    const s = site([deaf, good], [good.address], 300, (address) => void away.push(address)), o = { models: ['qwen4-35b-a3b'], nowMs: Date.now(), coolingUntil: () => 0, team: [good.address] };
+    assert.deepEqual([await read(s, picture(400)).then((r) => [r.text, r.name]), s.outcomes], [[PAGE.join(''), 'Hall'], ['refused', 'answered']]);
+    const names = async (nowMs: number, more: object = {}) => (await sealable(s.d, s.tools, null, { ...o, nowMs, ...more })).map((n) => n.name);
+    assert.deepEqual(await names(Date.now(), { bytes: PHOTO_BYTES }), ['Hall']);
+    assert.deepEqual(await names(Date.now()), ['Porch', 'Hall'], 'a typed question still goes there first');
+    assert.deepEqual(await names(Date.now() + 11 * 60_000, { bytes: PHOTO_BYTES }), ['Porch', 'Hall'], 'and ten minutes later so does a photo');
+    assert.deepEqual(away, [], 'the site does not ask that model a typed question over it');
+  });
+
+  it('says so when there was nothing on it, or nobody answered', async () => {
+    const node = await standIn('Porch', { ...SEES, words: ['NOTHING'], models: ['qwen4-35b-a3b'] }), slow = await standIn('Porch', { ...SEES, how: 'goes silent', models: ['qwen4-35b-a3b'] });
+    assert.match((await read(site([node]), picture(400))).error, /^No writing was found in that photo\./);
+    assert.equal((await read(site([slow]), picture(400))).error, 'The answer broke off.');
+  });
+
+  it('may be answered at more length than a question, and at no more than that', async () => {
+    for (const [tokensOut, how] of [[PRESS_OUT + 900, 'answered'], [PHOTO_OUT + 51, 'over']] as const) {
+      const node = await standIn('Porch', { ...SEES, tokensOut, models: ['qwen4-35b-a3b'] }), s = site([node]);
+      await read(s, picture(400));
+      assert.deepEqual(s.outcomes, [how]);
+    }
+  });
+
+  it('is taken from the page and not from a program, which has a router for that', () => {
+    const route = src('app/api/try/route.ts');
+    assert.match(route, /if \(isPicture\(s\) && !page\(req\)\) return json\(400, /);
+    assert.ok(route.indexOf('if (isPicture(s) && !page(req))') < route.indexOf('allow(ip, cost)'), 'before anything is counted');
+  });
 });

@@ -1,14 +1,18 @@
 'use client';
 
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import { attach, attachWords, PASTED, wentWith } from '@/lib/attach';
+import { attachWords, PASTED, wentWith } from '@/lib/attach';
 import { LETTER, LETTER_NAME } from '@/data/letter';
 import type { Paid } from '@/lib/live';
+import { openFile } from '@/lib/openfile';
 import { asksInto, ENGLISH, LANGUAGES, lookedAt, MOST_PARTS, readersOwn, UNNUMBERED, type To } from '@/lib/translate';
 import { fillPaper, paperFrom, partOf, textOf, type Heard, type Paper } from '@/lib/translated';
 import { inOtherLetters, listOf, pieces, staying } from '@/lib/veil';
+import { showPhoto } from './showPhoto';
 
-const KINDS = '.pdf,.docx,.eml,.txt,.md,application/pdf,message/rfc822,text/plain';
+/** `photo`: the computer that read it off one. */
+type Read = { name: string; text: string; photo?: string };
+const KINDS = '.pdf,.docx,.eml,.txt,.md,application/pdf,message/rfc822,text/plain,image/*';
 const NOT_LATIN = 'It knows names in Latin letters only, and any other name goes along as it is written. Look before you send.';
 /** This site pays for so many in ten minutes. */
 const AT_ONCE = 5;
@@ -22,13 +26,13 @@ export default function TranslateBox() {
   const [paper, setPaper] = useState<Paper | null>(null), [sample, setSample] = useState(true);
   const [to, setTo] = useState<To>(ENGLISH), [made, setMade] = useState<To>(ENGLISH);
   const [said, setSaid] = useState<ReadonlyMap<number, string>>(new Map()), [parts, setParts] = useState<Record<number, Heard>>({}), [paid, setPaid] = useState<Paid[]>([]), [bare, setBare] = useState<ReadonlySet<number>>(new Set());
-  const [words, setWords] = useState(''), [busy, setBusy] = useState(false), [opening, setOpening] = useState(false), [over, setOver] = useState(false), [copied, setCopied] = useState(false);
+  const [readBy, setReadBy] = useState<string | null>(null), [words, setWords] = useState(''), [busy, setBusy] = useState(false), [opening, setOpening] = useState(false), [over, setOver] = useState(false), [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null), [note, setNote] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null), own = useRef<To>(ENGLISH), chose = useRef(false), latest = useRef(0);
 
   const empty = () => { setSaid(new Map()); setParts({}); setPaid([]); setBare(new Set()); setNote(null); setError(null); };
   /** Opens a paper. Until it is there nothing is sent: what is on the page is the one before. */
-  const take = async (reads: () => { name: string; text: string } | Promise<{ name: string; text: string }>, made_up = false) => {
+  const take = async (reads: () => Read | Promise<Read>, made_up = false) => {
     const mine = ++latest.current;
     setOpening(true);
     try {
@@ -37,6 +41,7 @@ export default function TranslateBox() {
       const next = paperFrom(f, (text) => alsoFound(text, text, []));
       empty();
       setPaper(next);
+      setReadBy(f.photo ?? null);
       setSample(made_up);
       setWords('');
       if (!chose.current) setTo(made_up && own.current.code === 'de' ? ENGLISH : own.current);
@@ -53,7 +58,7 @@ export default function TranslateBox() {
     // Once, when the page opens.
   }, []);
 
-  const add = (f: File) => take(async () => attach(f.name, new Uint8Array(await f.arrayBuffer().catch(() => { throw new Error(`${f.name} could not be opened.`); }))));
+  const add = (f: File) => take(() => openFile(f, showPhoto));
   const paste = (text: string) => void take(async () => attachWords(PASTED, text));
 
   // Anywhere on the page: a file let go beside the box would otherwise open in place of the page.
@@ -131,6 +136,7 @@ export default function TranslateBox() {
         )}
       </div>
 
+      {paper && readBy && <p className="trl__note">{readBy} read this off your photo, and saw what you left uncovered. It can misread a number, so compare it with the paper.</p>}
       {error && <p className="trl__error" role="alert">{error}</p>}
       {note && <p className="trl__note" role="status">{note}</p>}
       {whole && (
@@ -159,7 +165,7 @@ export default function TranslateBox() {
         <div className="trl__add">
           <button type="button" className="trl__drop" onClick={() => input.current?.click()}>
             <b>Add the paper</b>
-            <span>Drop a PDF, a Word file, an email or text here, or choose one</span>
+            <span>Drop a PDF, a Word file, a photo, an email or text here, or choose one</span>
           </button>
           <div>
             <textarea value={words} aria-label="The words of the paper" placeholder="Or paste its words" onChange={(e) => setWords(e.target.value)} onPaste={(e) => { const p = e.clipboardData.getData('text/plain'); if (words.trim() || !p.trim()) return; e.preventDefault(); paste(p); }} />
@@ -173,7 +179,7 @@ export default function TranslateBox() {
         {waits > 0 && !whole && <p>It goes in {paper!.parts.length} parts, and this site pays for {COUNT[AT_ONCE]} of them every ten minutes. Press once more for the rest.</p>}
         {paper && (
           <p>
-            {here.length ? <><b>{cap(listOf(here))} {here.length === 1 ? 'stays' : 'stay'} in this browser.</b> The computer that translates reads stand-ins such as {such!.as}, and your browser puts the real ones back. {others ? NOT_LATIN : 'It can miss one, so look before you send.'}</> : <><b>Your browser found no names or account numbers to keep back.</b> {others ? NOT_LATIN : 'It can miss one, so look before you send.'}</>}
+            {here.length ? <><b>{readBy ? `From here on, ${listOf(here)}` : cap(listOf(here))} {here.length === 1 ? 'stays' : 'stay'} in this browser.</b> The computer that translates reads stand-ins such as {such!.as}, and your browser puts the real ones back. {others ? NOT_LATIN : 'It can miss one, so look before you send.'}</> : <><b>Your browser found no names or account numbers to keep back.</b> {others ? NOT_LATIN : 'It can miss one, so look before you send.'}</>}
             {whole && paid.length > 0 && <> This site paid ${cost} for the translation.</>}
           </p>
         )}
