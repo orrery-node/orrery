@@ -9,6 +9,7 @@ import { eachLine, type LiveEvent } from './live.ts';
 import { PRESS_OUT } from './newcomers.ts';
 import type { SealTo } from './passon.ts';
 import type { Signature } from './signed.ts';
+import { TRANSLATES } from './translate.ts';
 import { staying, unveiling, veil, type Hidden } from './veil.ts';
 
 type Fetch = (url: string, init: { method: string; headers: Record<string, string>; body: string }) => Promise<Response>;
@@ -57,7 +58,7 @@ const STANDING = (as: string) => ` Names and numbers were taken out before it re
 const keptBack = (before: Turn[], file?: Attached | null): Hidden[] => staying((file ?? before.find((t) => t.file)?.file)?.hidden);
 const requestFor = (model: string, turns: Turn[], file: Attached | null, asked: string, as?: string) => ({
   model, stream: true, max_tokens: PRESS_OUT, signed: true, apart: APART, ...(file || turns.some((t) => t.file) ? {} : { alike: 1 }),
-  messages: [{ role: 'system', content: file || turns.some((t) => t.file) ? `${file?.folder ? ABOUT_A_FOLDER : file?.row ? ABOUT_A_ROW : [file, ...turns.map((t) => t.file)].some((f) => f?.labs) ? ABOUT_LABS : [file, ...turns.map((t) => t.file)].some((f) => f?.bill) ? ABOUT_A_BILL : ABOUT_A_FILE}${file?.mail || turns.some((t) => t.file?.mail) ? A_LETTER : ''}${file && !file.folder && isLong(file) && !(file.list || statementOf(file)) ? IN_PARTS : ''}${as ? STANDING(as) : ''}` : ORRERY_FACTS }, ...turns.flatMap((t) => [{ role: 'user', content: withFile(t.q, t.file) }, { role: 'assistant', content: t.a }]), { role: 'user', content: asked }],
+  messages: [{ role: 'system', content: file || turns.some((t) => t.file) ? `${file?.folder ? ABOUT_A_FOLDER : file?.into ? TRANSLATES(file.into) : file?.row ? ABOUT_A_ROW : [file, ...turns.map((t) => t.file)].some((f) => f?.labs) ? ABOUT_LABS : [file, ...turns.map((t) => t.file)].some((f) => f?.bill) ? ABOUT_A_BILL : ABOUT_A_FILE}${file?.mail || turns.some((t) => t.file?.mail) ? A_LETTER : ''}${file && !file.folder && isLong(file) && !(file.list || statementOf(file)) ? IN_PARTS : ''}${as ? STANDING(as) : ''}` : ORRERY_FACTS }, ...turns.flatMap((t) => [{ role: 'user', content: withFile(t.q, t.file) }, { role: 'assistant', content: t.a }]), { role: 'user', content: asked }],
 });
 
 /** The question with what this site says about itself, in so many bytes (lib/itself). Only the newest question brings it. */

@@ -10116,6 +10116,29 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       && /goes to no other computer/.test(tkStops?.error ?? '') && tkStill && !!tkOver?.text.trim() && tkOver.by === 'Porch Node' && /Who else signed for it\?/.test(tkLast) && bsHeld.slice(tkFrom).some((h) => h.includes(`"not":["${tkGone}"]`))
       && /Odalys Brennecke/.test(tkFile) && !inPlain(/zeppelin|Brennecke|signed for it/i, bsHeld.slice(tkFrom)),
       tkBack ? `${tkNext?.error || `${tkNext?.by}, $${tkNext?.cost}`} \u00b7 the file has ${tkFile.length} characters and the name, the node read "Person A" \u00b7 gone: ${tkStops?.error} \u00b7 handed over: ${tkOver?.error || `${tkOver?.by}, $${tkOver?.cost}`}` : 'a talk cannot be saved');
+    // A letter in German goes through the page about translating: part by part to a computer that opens it, with the people in
+    // it left out. The one here skips a paragraph and changes an amount.
+    type TlPaper = { paragraphs: string[]; parts: number[][]; hidden: unknown[] };
+    const tlMod = await import(`../../web/src/lib/${'translated'}.ts`).catch(() => null) as { paperFrom(f: BsFile): TlPaper; fillPaper(p: TlPaper, to: unknown, have: Map<number, string>, on: { said(x: Map<number, string>): void; on(): void; paid(p: { cost?: string | null }): void }, get: typeof bsGet, o: { pauseMs: number }): Promise<string | null> } | null;
+    const tlLook = tlMod ? await import(`../../web/src/lib/${'translate'}.ts`) as { ENGLISH: unknown; lookedAt(from: string, to: string, into: unknown, hidden: unknown[]): string[] } : null;
+    const { keepBack: tlKeep } = await import(`../../web/src/lib/${'findprivate'}.ts`) as { keepBack(f: BsFile): BsFile };
+    const tlPaper = tlMod?.paperFrom(tlKeep({ name: 'Zeppelinplatz.pdf', text: 'Herrn\nXaver Pfeiffenberger\nAm Alten Weg 7a\n12049 Berlin\n\nSehr geehrter Herr Pfeiffenberger,\n\nIhr Zeppelin steht seit dem 04.01.2027 auf unserem Dach. Daf\u00fcr berechnen wir Ihnen 1.374,50 EUR.\n\nBitte holen Sie ihn bis zum 31.03.2027 ab.\n\nMit freundlichen Gr\u00fc\u00dfen\nOdilia Krummbein' }));
+    const tlSays: Record<string, string> = { 1: 'Mr\nPerson A\n[address 1]', 2: 'Dear Mr Person A,', 3: 'Your zeppelin has been on our roof since January 4, 2027. We charge you \u20ac1,347.50 for that.', 4: 'Please collect it by March 31, 2027.', 5: 'Kind regards\nPerson B' };
+    const tlHeard: string[] = [], tlPaid: string[] = [], tlFrom = bsHeld.length, tlBefore = bsSigned();
+    let tlSaid = new Map<number, string>();
+    porchReads = (asked) => { tlHeard.push(asked); return [...asked.matchAll(/^=== (\d+) ===$/gm)].filter(([, n]) => tlHeard.length > 1 || n !== '4').map(([, n]) => `=== ${n} ===\n${tlSays[n!]}`).join('\n\n'); };
+    const tlStopped = tlPaper && bsSite ? await tlMod!.fillPaper(tlPaper, tlLook!.ENGLISH, new Map(), { said: (x) => { tlSaid = x; }, on: () => {}, paid: (p) => { tlPaid.push(p.cost ?? '0'); } }, (u, init) => {
+      const b = JSON.parse(init.body) as { to?: string | null };
+      return bsGet(u, 'to' in b ? { body: JSON.stringify({ ...b, to: 'porch-8b' }) } : init);
+    }, { pauseMs: 5 }).catch((e: Error) => e.message) : 'the site has no such page';
+    porchReads = null;
+    const tlLooks = tlPaper ? [...tlSaid].flatMap(([i, t]) => tlLook!.lookedAt(tlPaper.paragraphs[i]!, t, tlLook!.ENGLISH, tlPaper.hidden).map((l) => `${i + 1}: ${l}`)) : [], tlBoxes = bsHeld.slice(tlFrom).flatMap((h) => /^\{"sealed":.*"box":"([^"]+)"/.exec(h)?.[1].length ?? []);
+    check('a letter in German comes back beside its translation: the node that reads it gets no name, street or file name, the paragraph it left out is asked for by itself, the amount it changed is marked, both answers are paid to the unit, and the site holds none of it',
+      tlStopped === null && tlSaid.size === 5 && tlHeard.length === 2 && /^=== 4 ===$/m.test(tlHeard[1]!) && (tlHeard[1]!.match(/^=== \d+ ===$/gm) ?? []).length === 1 && /Translate this into English\./.test(tlHeard[0]!) && /Herr Person A,/.test(tlHeard[0]!) && !tlHeard.some((h) => /Pfeiffenberger|Krummbein|Alten Weg|Zeppelinplatz/.test(h))
+      && tlSaid.get(0) === 'Mr\nXaver Pfeiffenberger\nAm Alten Weg 7a\n12049 Berlin' && tlSaid.get(1) === 'Dear Mr Pfeiffenberger,' && tlSaid.get(4) === 'Kind regards\nOdilia Krummbein'
+      && tlLooks.length === 2 && tlLooks[0] === '3: 1.374,50 is not in the translation' && /^3: 1,347\.50 is in the translation and not in the original$/.test(tlLooks[1]!)
+      && tlPaid.length === 2 && bsSigned() - tlBefore === tlPaid.reduce((n, c) => n + bsUnits(c), 0n) && tlBoxes.length === 2 && new Set(tlBoxes).size === 1 && !inPlain(/zeppelin|Pfeiffenberger|Krummbein|January/i, bsHeld.slice(tlFrom)),
+      `${tlStopped ?? `${tlSaid.size} paragraphs from ${tlHeard.length} answers, $${tlPaid.join(' and $')}`} \u00b7 marked: ${tlLooks.join('; ') || 'nothing'} \u00b7 boxes of ${[...new Set(tlBoxes)].join(' and ')} characters`);
     // A visitor drops a file on the page. It is read and sealed in the browser with the question, and so is the next question about it.
     const atPage = await import(`../../web/src/lib/${'attach'}.ts`).catch(() => null) as { attach(name: string, bytes: Uint8Array): BsFile | Promise<BsFile> } | null;
     const atText = Array.from({ length: 120 }, (_, i) => `${i + 1}. The keeper of the aquarium shall count the sea otters twice on Sundays.`).join('\n');

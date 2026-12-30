@@ -28,7 +28,6 @@ What it does not do: it has open models only (gpt-oss, Llama, DeepSeek, Qwen and
 Free, with no account, no wallet and no API key. ${SITE} pays for ${ASKS.questions} questions every ${ASKS.minutes} minutes from one address, each up to ${LONGEST.question / 1024} KB, and answers of up to ${LONGEST.answer.toLocaleString('en-US')} tokens. Programs may ask too: ${SITE}/docs#free
 
 In a browser: ${SITE}/try
-One question to up to four models, side by side: ${SITE}/models
 A link with a question already filled in, for somebody to press: ${SITE}/try#q=Your%20question. The site is never sent what follows the #.
 About the page somebody is reading: a bookmark from ${SITE}/try#this-page hands its words to a tab of theirs, where they are sealed with the question.
 About a file: add it at ${SITE}/try. The browser swaps names and numbers it finds for stand-ins such as Person A, and puts them back in the answer. It can miss one.

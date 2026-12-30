@@ -20,6 +20,17 @@ const MONTH = '(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\\.
 const DATE = `(?:\\d{1,4}[./-]\\d{1,2}[./-]\\d{1,4}|${MONTH}\\s+\\d{1,2}(?:st|nd|rd|th)?,?\\s+\\d{4}|\\d{1,2}(?:st|nd|rd|th)?\\s+${MONTH},?\\s+\\d{4})`;
 const WAY = '(?:street|st|avenue|ave|road|rd|lane|ln|drive|dr|boulevard|blvd|court|ct|way|place|pl|terrace|ter|circle|cir|parkway|pkwy|highway|hwy|square|sq|close|crescent|row|walk)';
 
+/** How a letter in German, French, Spanish, Italian, Portuguese or Dutch says that a number leads to somebody. */
+const THEIR_NUMBER = /(?<!\p{L})(?:(?:kunden|vertrags|versicherungs|versicherten|versichertens|mitglieds|konto|rechnungs|steuer|steuer-?identifikations|personal|patienten|vorgangs|referenz|mandats|buchungs|z\u00e4hler|auftrags|bestell|ausweis|sozialversicherungs|klant|polis|contract|factuur|lid)[- ]?(?:nummer|nr|id|zeichen)|aktenzeichen|gesch\u00e4ftszeichen|(?:n[\u00b0\u00ba]|n[ro]?\.\s?[\u00b0\u00ba]?|num[e\u00e9]ro|n\u00famero)\s*(?:(?:de\s+(?:la\s+)?|di\s+|del\s+|do\s+|da\s+)|d['\u2019])?(?:client[e]?|contrat[o]?|contratto|compte|cuenta|conta|conto|dossier|expediente|pratica|facture|factura|fattura|p[\u00f3o]liza|polizza|police|adh\u00e9rent|socio|s\u00e9curit\u00e9 sociale|seguridad social|commande|pedido|ordine|r\u00e9f\u00e9rence|referencia|riferimento)|codice (?:fiscale|cliente)|(?:contrat|contrato|contratto|expediente|dossier|p[\u00f3o]liza)\s+n(?:[\u00b0\u00ba]|\.\s?[\u00b0\u00ba]?)|nif|nie|dni|cpf|bsn)\.?\s*[:#]?\s*([A-Z]{0,6}[ /-]?\d[\dA-Z]{0,30}(?:[ ./-]\d[\dA-Z]{0,30}){0,7}(?:-[A-Z]{1,2}(?!\p{L}))?)(?![\p{L}\p{N}]|[.,]\d)/giu;
+/** A postcode and a town under a street, as most of Europe writes them. */
+const TOWN = String.raw`(?:,?[^\S\n]*\n?[^\S\n]*(?:[A-Z]{1,2}-)?\d{4,5}(?: [A-Z]{2})? \p{Lu}[\p{L}'\u2019-]{1,30}(?: (?:am|an der|aan|sur|sous|de|del|di|la|le) \p{Lu}[\p{L}'\u2019-]{1,30}| \p{Lu}[\p{L}'\u2019-]{1,30})?)?`;
+/** "Ahornweg 7", with the number behind. "Spring 2027" ends like a street in German and is none. */
+const STREET = new RegExp(String.raw`(?<![\p{L}\p{N}])(?:\p{Lu}[\p{L}-]{0,40}(?:stra(?:\u00df|ss)e|str\.|weg|platz|allee|gasse|damm|ufer|chaussee|straat|laan|gracht|gatan|v\u00e4gen|vej)|\p{Lu}[\p{L}.-]{1,30}(?: \p{Lu}[\p{L}.-]{1,30})? (?:Stra(?:\u00df|ss)e|Str\.|Weg|Platz|Allee|Gasse|Damm|Ufer)) \d{1,4}(?: ?[a-z](?!\p{L}))?(?:[-/]\d{1,4})?(?![\d.,]\d|\p{L})${TOWN}`, 'gu');
+/** "12 rue des Tilleuls", with the number in front. */
+const RUE = new RegExp(String.raw`(?<![\p{L}\p{N}.,])\d{1,4}(?: ?(?:bis|ter)| ?[A-Za-z](?= |,))?,? (?:rue|avenue|av\.|boulevard|bd|place|impasse|chemin|all\u00e9e|quai|route|cours|passage)(?: (?:de la|de|du|des))?(?: de)?(?: l['\u2019]| d['\u2019]| )\p{Lu}[\p{L}'\u2019-]{1,30}(?: (?:de|du|des|la|le|et) \p{Lu}[\p{L}'\u2019-]{1,30}| \p{Lu}[\p{L}'\u2019-]{1,30}){0,3}${TOWN}`, 'gu');
+/** "Calle Mayor 21": the kind of street first, and the number at the end of the line or before a comma. */
+const CALLE = new RegExp(String.raw`(?<![\p{L}\p{N}])((?:Calle|C/|Avenida|Avda\.|Plaza|Paseo|Carrer|Via|Viale|Piazza|Corso|Vicolo|Rua|Pra\u00e7a|Travessa) ?(?:(?:de|del|della|dei|delle|do|da|dos|das|la|las|los|el) ){0,2}\p{Lu}[\p{L}'\u2019.-]{1,30}(?: (?:(?:de|del|della|do|da|e|y) )?\p{Lu}[\p{L}'\u2019.-]{1,30}){0,3},? (?:n\.?[\u00ba\u00b0o]\.? ?)?\d{1,4}(?:[/-]?[A-Za-z](?!\p{L}))?(?=[^\S\n]*(?:\n|$|,))${TOWN})`, 'gu');
+
 type Rule = { kind: Kind; re: RegExp; /** Which bracket of the expression is the thing itself; all of it when left out. */ at?: number; is?: (s: string) => boolean };
 /** In the order they are looked for: what one of them takes, the ones after it do not see. */
 const RULES: Rule[] = [
@@ -33,22 +44,41 @@ const RULES: Rule[] = [
   { kind: 'card', re: /(?<![\d.,-])\d(?:[ -]?\d){12,18}(?![\d-]|[.,]\d)/g, is: (s) => luhn(digits(s)) },
   { kind: 'number', re: /(?<![\d-])\d{3}-\d{2}-\d{4}(?![\d-])/g },
   { kind: 'date', re: new RegExp(`\\b(?:date of birth|birth ?date|d\\.?o\\.?b\\.?|born(?: on)?)\\s*:?\\s*(${DATE})`, 'gi'), at: 1 },
+  { kind: 'date', re: new RegExp(`(?<!\\p{L})(?:geboren(?: am| op)?|geb\\.(?: am)?|geburtsdatum|n\u00e9(?:e|\\(e\\))? le|date de naissance|nacid[oa] el|fecha de nacimiento|nat[oa] il|data di nascita|nascid[oa] em|data de nascimento|geboortedatum)\\s*:?\\s*(${DATE}|\\d{1,2}(?:\\.|er)?\\s+(?:de\\s+)?\\p{L}{3,10}\\.?\\s+(?:de\\s+)?\\d{4})`, 'giu'), at: 1 },
+  { kind: 'number', re: THEIR_NUMBER, at: 1, is: (s) => digits(s).length > 3 },
   { kind: 'number', re: /\b(?:account|acct|routing|sort code|policy|member(?:ship)?|patient|medical record|mrn|case|claim|passport|licen[cs]e|employee|customer|client|reference|ref|invoice|loan|tax|ssn|ein|nino|vin|iban|booking|confirmation|order|tracking|card)(?:\s*(?:number|no|num|id|code))?\.?\s*(?:is\s*)?[:#]?\s*#?\s*([A-Z]{0,4}[ -]?\d[A-Z0-9]*(?:[ -]\d[A-Z0-9]*){0,5})(?![\p{L}\p{N}]|[.,]\d)/giu, at: 1, is: (s) => digits(s).length >= 5 },
   { kind: 'phone', re: /(?<![\p{L}\p{N}.$€£#/-])(?<!\d,)(?:\+\d{1,3}[ .-]?)?(?:\(\d{2,4}\)[ .-]?)?\d{2,6}(?:[ .-]\d{2,6}){1,4}(?![\p{L}\p{N}/%-]|[.,]\d)/gu, is: (s) => { const n = digits(s).length; return /^[+(]/.test(s) ? n >= 8 && n <= 15 : /^(?:1[ .-])?\d{3}([ .-])\d{3}\1\d{4}$/.test(s) || (/^0[1-9]/.test(s) && n > 8 && n < 12 && !/^\d\d[.-]\d\d[.-]\d{4}/.test(s)); } },
   { kind: 'phone', re: /(?<!\d)\+\d{8,15}(?!\d)/g },
+  { kind: 'phone', re: /\b(?:tel|fon|telefon|telefax|fax|mobil|handy|t[\u00e9e]l[\u00e9e]phone|tel[\u00e9e]fono|telefoon|mobiel|m[\u00f3o]vil)\b\.?(?: ?(?:nr|n[\u00b0\u00ba])\.?)?\s*:?\s*(\(?\d{2,5}\)?\s?[/ .-]\s?\d[\d .-]{3,12}\d)(?!\d)/gi, at: 1 },
   { kind: 'phone', re: /\b(?:phone|tel|telephone|call|cell|mobile|fax|text)(?: me)?(?: at| on)?\.?\s*:?\s*(\d{3}[ .-]?\d{4,8})(?!\d)/gi, at: 1 },
   { kind: 'ip', re: /(?<![\d.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?!\d|\.\d)/g, is: (s) => !/^(?:127\.|0\.|255\.|10\.0\.0\.0)/.test(s) },
+  { kind: 'address', re: STREET },
+  { kind: 'address', re: RUE },
+  { kind: 'address', re: CALLE, at: 1 },
   { kind: 'address', re: new RegExp(`(?<![\\p{N}$€£.,])\\d{1,5}[A-Za-z]? (?:[NSEW]\\.? )?(?:\\p{Lu}[\\p{L}'’.-]{0,30} |\\d{1,3}(?:st|nd|rd|th) ){1,4}(?:${WAY.slice(3, -1).split('|').flatMap((w) => [w[0].toUpperCase() + w.slice(1), w.toUpperCase()]).join('|')})\\b\\.?(?:,?\\s*(?:Apartment|Apt|Unit|Suite|Ste|Floor|Fl|#)\\.?\\s*#?[\\w-]{1,6})?`, 'gu') },
   { kind: 'address', re: /\b\p{Lu}[\p{L}'’.-]{1,30}(?: \p{Lu}[\p{L}'’.-]{1,30}){0,2},? [A-Z]{2} \d{5}(?:-\d{4})?\b/gu },
   { kind: 'address', re: /\b[A-Z]{1,2}\d[A-Z\d]? \d[A-Z]{2}\b/g },
 ];
 
-const FIRM = list('inc llc ltd limited gmbh corp corporation co company plc llp lp ag sa bv oy ab clinic hospital bank university college school properties realty partners group holdings associates insurance labs studios');
-const TITLE = list('mr mrs ms miss mx dr prof professor judge herr frau mme');
+const FIRM = list('inc llc ltd limited gmbh corp corporation co company plc llp lp ag sa bv oy ab clinic hospital bank university college school properties realty partners group holdings associates insurance labs studios mbh kg ug sarl sas srl nv oyj kft');
+const TITLE = list('mr mrs ms miss mx dr prof professor judge herr herrn frau mme monsieur madame mademoiselle mlle se\u00f1or se\u00f1ora srta sra senhor senhora signor signora dhr mevr mevrouw meneer');
+/** Those of them that are written small in the middle of a sentence. */
+const POLITE = list('monsieur madame mademoiselle se\u00f1or se\u00f1ora senhor senhora signor signora mevrouw meneer');
 /** Family names that come first where they come from. */
 const EAST = list('nguyen tran pham kim choi jung kang chung wang zhang liu chen huang zhao zhou zhu');
 const MONTHS = list('jan feb mar apr april may jun june jul july aug august sep sept oct nov dec');
 const HELLO = list('dear hi hello hey thanks cheers'), BYE = list('regards sincerely yours truly best love');
+/** How a letter begins in other languages, with a capital. "Liebe Kollegen" is nobody by name. */
+const HALLO = list('liebe lieber hallo cher ch\u00e8re bonjour querido querida estimado estimada hola caro cara ciao beste geachte k\u00e6re k\u00e4ra hej ol\u00e1'), ALL_OF_US = list('kollegen kolleginnen kollege kollegin kunden kundin kunde kundinnen eltern freunde freunde mieter mieterin mieterinnen mitglieder mitglied nachbarn familie g\u00e4ste leser leserinnen damen herren patientin patient patienten versicherte versicherter cliente clienta clientes client cliente familia se\u00f1ores amigos amigo equipo vecinos vecino colleghi collega colegas tutti todos alle');
+/** The line above the name at the end of one. */
+const GREETING = /(?<!\p{L})(?:gr(?:\u00fc|ue)(?:\u00df|ss)en?|hochachtungsvoll|cordialement|salutations(?: distingu\u00e9es| les meilleures| cordiales)?|atentamente|saludos?(?: cordiales)?|saluti|groet(?:en)?|atenciosamente|cumprimentos|h\u00e4lsning(?:ar)?|hilsen|powa\u017caniem|pozdravem)[^\S\n]*[,.!]?$/iu;
+/** Whether the line above this place says goodbye. Somebody may sign for somebody else, "i. A." in German. */
+function signedAt(text: string, at: number): boolean {
+  const above = text.slice(Math.max(0, at - 90), at).replace(/(?:i\. ?[AV]\.|gez\.|p\. ?[ao]\.)[^\S\n]*$/, ''), line = above.trimEnd();
+  return above.slice(line.length).includes('\n') && GREETING.test(line.slice(line.lastIndexOf('\n') + 1));
+}
+/** What a form in one of them calls the person on that line. */
+const THEIR_LABEL = /(?:^|\n|[;|])[^\S\n]*(?:(?:name|vorname|nachname|(?:ver)?mieter(?:in)?|versicherter?|patient(?:in)?|kontoinhaber(?:in)?|kunde|kundin|empf\u00e4nger(?:in)?|absender(?:in)?|ansprechpartner(?:in)?|arbeitnehmer(?:in)?|sachbearbeiter(?:in)?|nom|pr\u00e9nom|locataire|bailleur|titulaire|destinataire|salari\u00e9e?|nombre|apellidos?|titular|inquilin[oa]|arrendatari[oa]|arrendadora?|destinatari[oa]|trabajador|trabajadora|cognome|nome|intestatari[oa]|conduttore|locatore|naam|(?:ver)?huurder|namn|navn)(?: (?:und|et|y|e|en) \p{L}+)?)[^\S\n]*:[^\S\n]*$/iu;
 const JOIN = list('de del della da dos di du van von der den la le bin ibn al el ter ten st mc mac');
 /** Words that stand in no firm's name: "INCLUDING BUT NOT LIMITED TO". */
 const PLAIN = list('a an any as at but by for from if in including is it its no not on or that the this to with without');
@@ -102,6 +132,12 @@ function named(text: string, speaks: Map<number, number>): { kind: 'name' | 'com
   const put = (kind: 'name' | 'company', i: number, j: number) => { out.push({ kind, at: ws[i].at, end: ws[j].end, ws: ws.slice(i, j + 1) }); return j; };
   for (let i = 0; i < ws.length; i++) {
     const w = ws[i], prev = ws[i - 1], next = ws[i + 1];
+    if (TITLE.has(w.low) && (w.cap || POLITE.has(w.low))) {
+      // "Frau von der Heide" and "Mr. Van Buren".
+      let k = i + 1;
+      while (ws[k] && JOIN.has(ws[k].low) && /^\.? $/.test(gap(ws[k - 1], ws[k]))) k++;
+      if (k > i + 1 && ws[k]?.cap && !nobody(ws[k]) && gap(ws[k - 1], ws[k]) === ' ') { i = put('name', i + 1, run(k, 2)); continue; }
+    }
     if (!w.cap && !(w.initial && next)) continue;
     // A firm: capitals up to one of the words firms end in. "This Company" and "The Bank" are nobody in particular.
     if (w.cap && !nobody(w)) {
@@ -139,8 +175,10 @@ function named(text: string, speaks: Map<number, number>): { kind: 'name' | 'com
     if (MONTHS.has(w.low) && (/(?<!\d)\d{1,2}(?:st|nd|rd|th)?[ -]$/.test(text.slice(Math.max(0, w.at - 6), w.at)) || /^\.?[ -]\d{1,2}(?!\d)/.test(text.slice(w.end, w.end + 5)))) continue;
     const before = prev ? gap(prev, w) : '', line = text.slice(Math.max(0, w.at - 60), w.at);
     if (prev && SAINT.has(prev.low) && prev.cap && /^\.? $/.test(before)) continue;
-    const titled = prev && TITLE.has(prev.low) && prev.cap && /^\.? $/.test(before), greeted = prev && ((HELLO.has(prev.low) && /^,?\s{1,3}$/.test(before)) || (BYE.has(prev.low) && /^,\s{1,3}$/.test(before))) && !nobody(w);
-    if (titled || greeted || ((LABEL.test(line) || PAID_TO.test(line)) && !nobody(w))) { i = put('name', i, run(i, titled || greeted ? 3 : 4)); continue; }
+    const titled = prev && TITLE.has(prev.low) && (prev.cap || POLITE.has(prev.low)) && (/^\.? $/.test(before) || (before === '\n' && /(?:^|\n)[^\S\n]*$/.test(text.slice(Math.max(0, prev.at - 8), prev.at)))), greeted = prev && ((HELLO.has(prev.low) && /^,?\s{1,3}$/.test(before)) || (BYE.has(prev.low) && /^,\s{1,3}$/.test(before)) || (HALLO.has(prev.low) && prev.cap && before === ' ' && !ALL_OF_US.has(w.low) && !TITLE.has(w.low))) && !nobody(w);
+    // One word under a greeting is as often what the office is called.
+    if (next && !nobody(w) && next.cap && /^ $/.test(gap(w, next)) && (before.includes('\n') || prev?.initial) && signedAt(text, w.at)) { i = put('name', i, run(i, 4)); continue; }
+    if (titled || greeted || ((LABEL.test(line) || THEIR_LABEL.test(line) || PAID_TO.test(line)) && !nobody(w))) { i = put('name', i, run(i, titled || greeted ? 3 : 4)); continue; }
     if (next?.cap && !nobody(w)) {
       const j = run(i, 4);
       if (j > i && PARTY.test(text.slice(ws[j].end, ws[j].end + 200))) { i = put('name', i, j); continue; }

@@ -1,0 +1,297 @@
+/* /translate: a paper and its translation, paragraph beside paragraph */
+.trlp {
+  --look: #ffbd7a;
+}
+.trlp .tryp__main {
+  max-width: 1160px;
+  padding-top: 88px;
+}
+.trlp .tryp__main > section,
+.trlp .tryp__main > .d-lead {
+  max-width: 760px;
+}
+.trl {
+  margin-top: 40px;
+  border: 1px solid var(--line-2);
+  border-radius: 16px;
+  background: var(--ground-2);
+}
+.trl[data-over] {
+  border-color: var(--green);
+}
+.trl button:focus-visible,
+.trl select:focus-visible,
+.trl summary:focus-visible {
+  outline: 2px solid var(--violet);
+  outline-offset: 2px;
+}
+.trl__top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 24px;
+  padding: 16px 24px;
+}
+.trl__top:empty {
+  display: none;
+}
+.trl__have {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.trl__have b {
+  font-weight: 500;
+}
+.trl__have span {
+  color: var(--fg-3);
+}
+.trl__go {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.trl__go select {
+  height: 40px;
+  max-width: 220px;
+  padding: 0 36px 0 16px;
+  border: 1px solid var(--line-2);
+  border-radius: 999px;
+  background: var(--well) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%239c9c9c' stroke-width='1.4'/%3E%3C/svg%3E") no-repeat right 16px center;
+  color: var(--fg);
+  font: inherit;
+  font-size: 15px;
+  appearance: none;
+  cursor: pointer;
+}
+.trl__error,
+.trl__note,
+.trl__said {
+  padding: 16px 24px;
+  border-top: 1px solid var(--line-2);
+  color: var(--fg-2);
+}
+.trl__error {
+  color: var(--look);
+}
+.trl__said b {
+  font-weight: 500;
+  color: var(--fg);
+}
+.trl__rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line-2);
+}
+.trl__rows li {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.trl__rows li > * {
+  padding: 12px 24px;
+}
+.trl__rows li:first-child > * {
+  padding-top: 24px;
+}
+.trl__rows li:last-child > * {
+  padding-bottom: 28px;
+}
+.trl__rows p {
+  margin: 0;
+  font-size: 17px;
+  line-height: 28px;
+  white-space: pre-line;
+  overflow-wrap: break-word;
+}
+.trl__rows .trl__from {
+  color: var(--fg-3);
+}
+.trl__from mark {
+  color: inherit;
+  background: none;
+  text-decoration: underline;
+  text-decoration-color: rgba(20, 241, 149, 0.5);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 5px;
+}
+.trl__to {
+  border-left: 1px solid var(--line-2);
+}
+.trl__rows .trl__is {
+  color: var(--dim);
+}
+.trl__to small {
+  display: block;
+  margin-top: 8px;
+  font-size: 15px;
+  line-height: 24px;
+  color: var(--look);
+}
+.trl__rows li[data-look] .trl__to {
+  box-shadow: inset 2px 0 0 var(--look);
+}
+.trl__add {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  padding: 24px;
+}
+.trl__drop,
+.trl__add textarea {
+  min-height: 200px;
+  padding: 24px;
+  text-align: left;
+  color: var(--fg);
+  background: var(--well);
+  border: 1px solid var(--line-2);
+  border-radius: 12px;
+}
+.trl__drop {
+  font: inherit;
+  border-style: dashed;
+  cursor: pointer;
+}
+.trl__drop:hover {
+  border-color: var(--fg-3);
+}
+.trl__drop b {
+  display: block;
+  font-size: 20px;
+  font-weight: 500;
+}
+.trl__drop span {
+  display: block;
+  margin-top: 8px;
+  color: var(--fg-3);
+}
+.trl__add textarea {
+  display: block;
+  width: 100%;
+  font: inherit;
+  resize: vertical;
+  outline: none;
+}
+.trl__add textarea:focus {
+  border-color: var(--fg-3);
+}
+.trl__add textarea::placeholder {
+  color: var(--dim);
+}
+.trl__add textarea + button {
+  margin-top: 12px;
+}
+.trl__foot {
+  display: grid;
+  gap: 12px;
+  padding: 20px 24px;
+  border-top: 1px solid var(--line-2);
+}
+.trl__foot p {
+  max-width: 88ch;
+  font-size: 15px;
+  line-height: 24px;
+  color: var(--fg-2);
+}
+.trl__foot b {
+  font-weight: 500;
+  color: var(--fg);
+}
+.trl__acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+}
+.trl__acts button {
+  padding: 4px 0;
+  font: inherit;
+  font-size: 15px;
+  color: var(--fg-2);
+  background: none;
+  border: 0;
+  text-decoration: underline;
+  text-decoration-color: var(--line-2);
+  text-underline-offset: 4px;
+  cursor: pointer;
+}
+.trl__acts button:hover {
+  color: var(--fg);
+  text-decoration-color: currentColor;
+}
+.trl summary {
+  width: fit-content;
+  font-size: 15px;
+  color: var(--fg-3);
+  cursor: pointer;
+}
+.trl summary:hover {
+  color: var(--fg);
+}
+.trl details pre {
+  max-height: 420px;
+  margin-top: 12px;
+  padding: 16px;
+  overflow: auto;
+  font: 14px/22px var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--fg-2);
+  background: var(--well);
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+}
+@media (max-width: 720px) {
+  .trl__top,
+  .trl__error,
+  .trl__note,
+  .trl__said,
+  .trl__foot {
+    padding-inline: 16px;
+  }
+  .trl__go {
+    width: 100%;
+  }
+  .trl__go label {
+    flex: 1;
+  }
+  .trl__go select {
+    width: 100%;
+    max-width: none;
+    height: 44px;
+    font-size: 16px;
+  }
+  .trl__rows li {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 16px 0;
+    border-top: 1px solid var(--line);
+  }
+  .trl__rows li:first-child {
+    border-top: 0;
+  }
+  .trl__rows li > *,
+  .trl__rows li:first-child > *,
+  .trl__rows li:last-child > * {
+    padding: 0 16px;
+  }
+  .trl__rows .trl__from {
+    order: 2;
+    margin-top: 8px;
+    font-size: 15px;
+    line-height: 24px;
+  }
+  .trl__to {
+    border-left: 0;
+  }
+  .trl__add {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 16px;
+  }
+  .trl__drop,
+  .trl__add textarea {
+    min-height: 132px;
+    font-size: 16px;
+  }
+}
