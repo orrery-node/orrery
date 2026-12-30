@@ -92,7 +92,7 @@ import { traveled, traveledLine, weightsSpend, weightsSpendLine, privateJobsLine
 import { DESK_ANSWER_TOKENS, DESK_PORT, PER_PAYER, PER_VISITOR, originFrom, serveDesk, slipIn, startDesk } from './desk/desk.ts';
 import { Purse } from './x402.ts';
 import { holdingAt } from './desk/holding.ts';
-import { KeyBook, KeyShelf, keyFrom, keyLine, keysAt, newKey, PACKS, signedFor, siteOf, type PaidKey } from './desk/key.ts';
+import { KeyBook, KeyShelf, markOf, keyFrom, keyLine, keysAt, newKey, PACKS, signedFor, siteOf, type PaidKey } from './desk/key.ts';
 import { inviteFor, inviteFrom, keepInvite, keptInvite, membersFrom } from './desk/invites.ts';
 import { billLines, billsIn, checkBill, nodeOf, parseBillFile, readBill as readBillOf, totalOf, type BillFile, type BillLine } from './bill.ts';
 import { paymentInsideStartLine, readsInside } from './router/payment-ask.ts';
@@ -401,15 +401,17 @@ const inviteTo = (site: URL) => {
 const holdingTo = (site: URL) => holdingAt(site, has('holder') ? loadKeypair(expand(flag('holder') ?? '')) : null, fetchPeer, home('passes.json'));
 
 const keysHere = () => new KeyShelf(home('keys.json'));
+/** The keys kept here. A line that is none is passed over, so it does not keep the others from being used. */
+const keptKeys = (shelf: KeyShelf) => Object.values(shelf.all()).flatMap((k) => { try { return [{ ...k, key: keyFrom(k.line) }]; } catch { return []; } }).sort((a, b) => a.at.localeCompare(b.at));
 /** The key of somebody who paid in advance: typed after --key, the one kept on this computer when nothing is, or the one in
  * ORRERY_KEY when a site is named. */
 function keyTyped(): PaidKey | null {
   const typed = flag('key'), at = has('paid-by') ? deskAt(flag('paid-by')).host : null;
   if (!has('key')) return at && process.env.ORRERY_KEY?.trim() ? keyFrom(process.env.ORRERY_KEY, 'ORRERY_KEY') : null;
   if (typed && !typed.startsWith('--')) return keyFrom(typed);
-  const kept = Object.values(keysHere().all()).map((k) => ({ ...k, key: keyFrom(k.line) })).filter((k) => (!at || k.key.host === at) && k.passes?.length);
+  const kept = keptKeys(keysHere()).filter((k) => (!at || k.key.host === at) && k.passes?.length);
   if (!kept.length) throw new Error(`no key with answers left is kept on this computer${at ? ` for ${at}` : ''}. ${CLI} key buy 50 --at ${at ?? '<site>'} --pay <keypair.json> makes one`);
-  return kept.sort((a, b) => a.at.localeCompare(b.at))[0].key;
+  return kept[0].key;
 }
 /** The answers somebody paid this site for in advance, one of which goes with each question. */
 function bookTo(site: URL): KeyBook | null {
@@ -426,7 +428,7 @@ async function keys() {
   const shelf = keysHere(), json = has('json'), sub = argv[1];
   if (sub !== 'buy') {
     if (sub && !sub.startsWith('--')) throw new Error(`${CLI} key lists the keys kept on this computer, and ${CLI} key buy <50, 250 or 1000> --at <site> --pay <keypair.json> buys one`);
-    const all = Object.values(shelf.all()).sort((a, b) => a.at.localeCompare(b.at)).map((k) => ({ ...k, key: keyFrom(k.line) }));
+    const all = keptKeys(shelf);
     if (json) return console.log(JSON.stringify(all.map((k) => ({ at: k.key.host, answers: k.key.answers, left: k.passes?.length ?? null, bought: k.at, key: k.line })), null, 2));
     if (!all.length) return console.log(`no keys on this computer. ${CLI} key buy 50 --at <site> --pay <keypair.json> buys 50 answers`);
     return console.log(all.map((k) => `${k.key.host}  ${k.passes ? `${k.passes.length.toLocaleString('en-US')} of ${answersOf(k.key.answers)} left` : 'not paid for yet, or its payment is on its way'}  since ${k.at.slice(0, 10)}\n  ${k.line}`).join('\n'));
@@ -445,22 +447,27 @@ async function keys() {
   const conn = rpcConnection(rpc()), wallet = file && !file.startsWith('--') ? loadKeypair(expand(file)) : null;
   const pay = wallet ? new Purse({ wallet, mint: mint(), most: units, blockhash: async () => (await conn.getLatestBlockhash('confirmed')).blockhash }).forOne() : undefined;
   const key = again ?? newKey(site.host, answers), line = keyLine(key), at = shelf.get(key)?.at ?? new Date().toISOString();
+  // The line names its site and nothing else, and is all there is to go by later.
+  const finds = (() => { try { return deskAt(siteOf(keyFrom(line))).href; } catch { return null; } })();
+  if (finds !== site.href) throw new Error(`a key says where it is good for with a name alone, and ${site.host} takes questions at ${site.href}, which that name does not lead to. Nothing was bought`);
   // Kept before it is paid for: whatever happens on the way, the line that was bought is not lost.
-  if (!again) shelf.keep(key, { line, at, passes: null });
+  if (!again && !shelf.keep(key, { line, at, passes: null })) throw new Error(`${home('keys.json')} cannot be written, and a key is written down before it is paid for. Nothing was bought`);
   if (!json) process.stderr.write(again ? `asking ${site.host} for the ${answersOf(answers)} of this key\n` : `buying ${answersOf(answers)} from ${site.host} for $${pack.usd}, paid by ${wallet!.publicKey.toBase58()}\n`);
   let got: Awaited<ReturnType<typeof signedFor>>;
   try {
     got = await signedFor(key, site, said, fetchPeer, pay);
   } catch (e) {
-    if (!again && !pay?.signed()) shelf.drop(key);
+    if (!again && !pay?.signed()) try { shelf.drop(key); } catch { /* a key that was never paid for stays in the list */ }
     throw new Error(`${(e as Error).message}${pay?.signed() ? `\nThe key is kept on this computer. When the payment has arrived, this gets its answers and pays nothing more:\n  ${CLI} key buy --key ${line}` : ''}`);
   }
-  shelf.keep(key, { line, at, passes: got.passes, ...(again && !got.charged ? { step: 1 } : {}) });
-  if (json) return console.log(JSON.stringify({ key: line, at: site.host, answers, ...(got.charged ? { paid: got.charged.usd, transaction: got.charged.transaction } : {}) }));
+  const written = shelf.keep(key, { line, at, passes: got.passes, ...(again && !got.charged ? { step: 1 } : {}) });
+  if (!written) process.stderr.write(`${home('keys.json')} cannot be written any more, so keep the line below somewhere else: it is all you need\n`);
+  if (json) return console.log(JSON.stringify({ key: line, at: site.host, answers, signedWith: markOf(said), ...(got.charged ? { paid: got.charged.usd, transaction: got.charged.transaction } : {}) }));
   process.stderr.write(`${got.charged ? `paid $${got.charged.usd} (${got.charged.transaction})\n` : ''}\nYour key:\n`);
   console.log(line);
   process.stderr.write(`
 Keep it like a password: whoever has this line can use its answers. ${site.host} never sees it.
+It signed your answers with ${markOf(said)}, the same for everybody who buys there. If somebody else got another one, the site can tell the two of you apart.
 
   ${CLI} ask --key ${line.slice(0, 14)}\u2026 "What is a payment channel?"
   ${CLI} router --key ${line.slice(0, 14)}\u2026     # an API on this computer for the tools you have

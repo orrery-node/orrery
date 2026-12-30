@@ -52,15 +52,15 @@ export default function Key() {
             </div>
             <div>
               <dt>The site signs what it can&apos;t read</dt>
-              <dd>For your payment it signs the whole scrambled list (<a href="https://www.rfc-editor.org/rfc/rfc9497" rel="noopener noreferrer" target="_blank">RFC 9497</a>), with the one key it names to everybody. Your browser checks that it did.</dd>
+              <dd>For your payment it signs the whole scrambled list (<a href="https://www.rfc-editor.org/rfc/rfc9497" rel="noopener noreferrer" target="_blank">RFC 9497</a>), with the one key it shows to everybody. Your browser checks that it was that one, and you can compare it with what somebody else sees.</dd>
             </div>
             <div>
               <dt>Each question brings one back</dt>
               <dd>Your computer takes the scrambling off, and the signature still holds. The site strikes that number off and passes your question on in a box it can&apos;t open.</dd>
             </div>
             <div>
-              <dt>No answer, nothing used</dt>
-              <dd>A number counts once its answer came. On another computer the key alone is enough.</dd>
+              <dt>Nobody answers, nothing used</dt>
+              <dd>A number counts once the model has answered, also when it only thought until its room was gone. On another computer the key alone is enough.</dd>
             </div>
           </dl>
         </section>
@@ -69,6 +69,7 @@ export default function Key() {
           <h2><span className="lead">What it can&apos;t hide.</span> So you know before you pay.</h2>
           <div>
             <p>The purchase is a transfer on Solana, so anybody can see that your wallet paid this site. Like any website, this one sees your internet address when you buy and when you ask. And the computer that answers reads the question. It isn&apos;t told who paid for it.</p>
+            <p>The first time a key is used on a new computer, its scrambled list is signed once more. This site sees the list come back, so it can tell that whoever asks from there is the one who bought it. It still can&apos;t read a question. A key bought in a terminal and used on the same computer skips that. And a key used on two computers at once finds its place by trying numbers, which shows that they belong together.</p>
             <p>Lose the key and nobody can bring it back. We can&apos;t tell which one was yours, so there is no refund either. In a terminal, <Link href="/docs#paid"><code>orrery key buy</code></Link> does the same with a wallet file.</p>
           </div>
         </section>

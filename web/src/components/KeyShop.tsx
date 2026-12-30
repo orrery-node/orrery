@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { buy, canBuy, keepKey, keptKey, listOf, newKey, NotPaid, signOnly, type Kept, type OnSale, type Step } from '@/lib/keybuy';
+import { buy, canBuy, dropKey, keepKey, KEPT, keptKeys, listOf, markOf, newKey, NotPaid, signOnly, type Kept, type OnSale, type Step } from '@/lib/keybuy';
 import { connectWallet, discoverWallets, type StandardWallet } from '@/lib/walletpay';
 
 const SAYS: Record<Step, string> = { making: 'Making your key\u2026', signing: 'Your wallet is asking\u2026', paying: 'Paying on Solana\u2026', checking: 'Checking what came back\u2026' };
@@ -50,18 +50,23 @@ function Line({ text, label }: { text: string; label: string }) {
 /** Buys a key with the wallet in this browser. The key is kept here until its owner says they have it. */
 export default function KeyShop() {
   const [sale, setSale] = useState<OnSale | null | undefined>(undefined), [size, setSize] = useState(50), [wallets, setWallets] = useState<StandardWallet[]>([]), [looked, setLooked] = useState(false);
-  const [mine, setMine] = useState<Kept | null>(null), [step, setStep] = useState<Step | null>(null), [said, setSaid] = useState<string | null>(null), [buying, setBuying] = useState(false);
+  const [mine, setMine] = useState<Kept | null>(null), [step, setStep] = useState<Step | null>(null), [said, setSaid] = useState<string | null>(null), [buying, setBuying] = useState(false), busy = useRef(false);
   useEffect(() => {
-    setMine(keptKey(store()));
+    // The first one written down here. Another tab may add one or put one away, so this one looks again then.
+    const look = () => { if (!busy.current) setMine(keptKeys(store())[0] ?? null); }, other = (e: StorageEvent) => { if (e.key === KEPT || e.key === null) look(); };
+    look();
+    window.addEventListener('storage', other);
     fetch('/api/key').then(async (r) => setSale(r.ok ? ((await r.json()) as OnSale) : null)).catch(() => setSale(null));
     const stop = discoverWallets(window, (w) => setWallets(w.filter(canBuy))), t = setTimeout(() => setLooked(true), 900);
-    return () => { stop(); clearTimeout(t); };
+    return () => { stop(); clearTimeout(t); window.removeEventListener('storage', other); };
   }, []);
   const pack = sale?.packs.find((p) => p.answers === size), file = useMemo(() => (mine ? `data:text/plain;charset=utf-8,${encodeURIComponent(`${mine.line}\n`)}` : ''), [mine]);
-  const hold = (k: Kept | null) => { keepKey(store(), k); setMine(k); };
+  const hold = (k: Kept) => { keepKey(store(), k); setMine(k); };
+  const drop = (k: Kept) => { dropKey(store(), k.line); setMine(keptKeys(store())[0] ?? null); };
 
   const go = async (w: StandardWallet | null) => {
-    if (!sale) return;
+    if (!sale || busy.current) return;
+    busy.current = true;
     setSaid(null);
     setBuying(w !== null);
     let k = mine, signed = false;
@@ -70,13 +75,14 @@ export default function KeyShop() {
       if (w && !account) return;
       // Written down before the wallet signs, so a page that closes right then loses nothing.
       if (!k) { k = { ...newKey(location.host, size), paid: false }; hold(k); }
-      const got = await buy(k, sale, (u, i) => fetch(u, i), w && account ? { address: account.address, sign: async (tx) => { const t = await signOnly(w, account, tx); signed = true; return t; } } : null, setStep);
+      const bought = k, got = await buy(k, sale, (u, i) => fetch(u, i), w && account ? { address: account.address, sign: async (tx) => { const t = await signOnly(w, account, tx); signed = true; keepKey(store(), bought); return t; } } : null, setStep);
       hold({ ...k, paid: true, ...(got.transaction ? { transaction: got.transaction } : {}) });
     } catch (e) {
       // The wallet said no, or was never asked: nothing was bought, so there is nothing to finish.
-      if ((w && !signed) || e instanceof NotPaid) hold(null);
+      if (k && ((w && !signed) || e instanceof NotPaid)) drop(k);
       setSaid(e instanceof Error && e.message ? e.message.slice(0, 300) : 'The wallet did not sign.');
     } finally {
+      busy.current = false;
       setStep(null);
       setBuying(false);
     }
@@ -91,7 +97,7 @@ export default function KeyShop() {
           <p>Keep it like a password. This site can&rsquo;t show it to you again, because it never had it.{mine.transaction && <> <a href={`https://solscan.io/tx/${mine.transaction}`} rel="noopener noreferrer" target="_blank">The payment</a> is on Solana.</>}</p>
           <div className="keys__go">
             <a className="pill" href={file} download="orrery-key.txt">Save as a file</a>
-            <button type="button" className="pill pill--gray" onClick={() => hold(null)}>I have it, forget it here</button>
+            <button type="button" className="pill pill--gray" onClick={() => drop(mine)}>I have it, forget it here</button>
           </div>
         </section>
         <section className="keys__use" aria-label="How to use it">
@@ -139,7 +145,8 @@ export default function KeyShop() {
                 ))}
               </div>
             ) : looked && <p className="keys__none">No Solana wallet found in this browser. On a phone, open this page inside your wallet&rsquo;s own browser.</p>}
-            <p className="keys__fine">One transfer of USDC on Solana. Your wallet needs no SOL, and there is nothing to sign up for.</p>
+            <p className="keys__fine">One transfer of USDC on Solana. Your wallet needs no SOL, and there is nothing to sign up for. This site pays for a limited number of answers a day. When they are gone, a key waits for the next day and loses nothing.</p>
+            {sale && <p className="keys__fine">Every key bought here is signed with <code>{markOf(sale)}</code>. It is the same for everybody. If you and somebody else see two different ones, this site is telling buyers apart.</p>}
           </>
         )}
         {said && <p className="keys__said" role="alert">{said}</p>}

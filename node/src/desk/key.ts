@@ -5,9 +5,11 @@
 // site sign them for one payment. Each question then travels with one of them, the blinding taken off. The site can tell
 // that the answer was paid for. It cannot tell by whom, nor which other questions came with the same key.
 //   All of it follows from the key, so on another computer the line is enough: it makes the same list again, and a site
-// signs a list it was paid for whenever it is asked to.
+// signs a list it was paid for whenever it is asked to. That it sees: whoever has a list signed again is the one who bought
+// it. And one key signs for everybody. A site that signed each buyer's list with another one could tell them apart, so what
+// it signs with is shown (`markOf`), for buyers to compare.
 import { createHash, createHmac, hkdfSync, randomBytes } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import bs58 from 'bs58';
 import type { Get } from '../ask.ts';
 import { writePrivate } from '../keys.ts';
@@ -39,6 +41,8 @@ export function keyFrom(typed: string | undefined, from = '--key'): PaidKey {
 }
 /** Where the site of a key is. One on this computer or in this house has no certificate, so it is asked without https. */
 export const siteOf = (k: Pick<PaidKey, 'host'>): string => (privateAddress(`http://${k.host}`) ? `http://${k.host}` : k.host);
+/** What a site signs with, short enough to read out: the same for everybody who buys there. */
+export const markOf = (said: Pick<KeysSaid, 'key'>): string => Buffer.from(said.key, 'base64').toString('hex').slice(0, 16).replace(/(.{4})(?=.)/g, '$1 ');
 /** What a key is filed under. It says nothing about the key. */
 export const nameOf = (k: PaidKey): string => createHash('sha256').update('orrery/key-name/1').update(k.seed).update(k.host).digest('hex').slice(0, 16);
 
@@ -99,22 +103,33 @@ export type KeptKey = { line: string; at: string; passes: SentPass[] | null; ste
 export class KeyShelf {
   constructor(private readonly path: string | null) {}
   private here: Record<string, KeptKey> = {};
+  /** The file did not take the last change, so what is in memory is newer than what is in it. */
+  private ahead = false;
 
+  /** A file that is there and can't be read is said, and never taken for an empty one: the next change would write over
+   * keys that were paid for. */
   all(): Record<string, KeptKey> {
-    if (this.path === null) return this.here;
-    try {
-      const j = JSON.parse(readFileSync(this.path, 'utf8')) as unknown;
-      return j && typeof j === 'object' && !Array.isArray(j) ? (j as Record<string, KeptKey>) : {};
-    } catch {
-      return this.here;
+    if (this.path === null || this.ahead) return this.here;
+    let text: string;
+    try { text = readFileSync(this.path, 'utf8'); } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code;
+      try { if (code !== 'ENOENT') statSync(this.path); else return this.here; } catch { return this.here; }
+      throw new Error(`${this.path} keeps the keys you paid for, and it cannot be read (${code}). Make it yours again, or move it aside`);
     }
+    try {
+      const j = JSON.parse(text) as unknown;
+      if (j && typeof j === 'object' && !Array.isArray(j)) return j as Record<string, KeptKey>;
+    } catch { /* said below */ }
+    throw new Error(`${this.path} keeps the keys you paid for, and it is not whole any more. Move it aside to begin a new one`);
   }
   get(k: PaidKey): KeptKey | null { return this.all()[nameOf(k)] ?? null; }
-  keep(k: PaidKey, kept: KeptKey): void {
+  /** Whether it is written down. A server with no disk goes on with what it has in memory, and asks the site again after a
+   * restart. */
+  keep(k: PaidKey, kept: KeptKey): boolean {
     this.here = { ...this.all(), [nameOf(k)]: kept };
-    // A server with no disk goes on with what it has in memory, and asks the site again after a restart.
-    if (this.path === null) return;
-    try { writePrivate(this.path, `${JSON.stringify(this.here)}\n`); } catch { /* it is in memory */ }
+    if (this.path === null) return false;
+    try { writePrivate(this.path, `${JSON.stringify(this.here)}\n`); this.ahead = false; } catch { this.ahead = true; }
+    return !this.ahead;
   }
   drop(k: PaidKey): void {
     const { [nameOf(k)]: _, ...rest } = this.all();
@@ -147,7 +162,7 @@ export class KeyBook {
     this.without(p, false);
   }
   /** The site says it was used before, on another computer or by a server that has forgotten. Answers are used from the
-   * front, so while nobody here knows how far that got, a growing part of the list is put behind the rest. */
+   * front, and nobody here knows how far that got, so until one is good a growing part of the list is put behind the rest. */
   gone(p: SentPass): void {
     this.wrong += 1;
     this.without(p, true);
@@ -156,9 +171,8 @@ export class KeyBook {
     this.out.delete(p.i);
     const k = this.shelf.get(this.key);
     if (!k?.passes) return;
-    let passes = k.passes.filter((x) => x.i !== p.i), { step, behind = 0 } = k;
-    if (!gone) step = undefined;
-    else if (step) {
+    let passes = k.passes.filter((x) => x.i !== p.i), step = gone ? (k.step ?? 1) : undefined, behind = k.step ? (k.behind ?? 0) : 0;
+    if (step) {
       const ahead = passes.slice(0, Math.max(0, passes.length - behind)), over = ahead.splice(0, step).reverse();
       // The ones skipped last come first when the rest is used: the last answer that is still good is among them.
       passes = [...ahead, ...over, ...passes.slice(passes.length - behind)];

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
@@ -222,10 +222,57 @@ describe('the answers of a key on the computer that uses it', () => {
     const s = shop(), { key, passes } = await bought(s), one = bookOf(key, s.get), two = bookOf(key, s.get);
     for (const x of [one, two]) x.shelf.keep(key, { line: keyLine(key), at: '2026-12-28T00:00:00.000Z', passes });
     await uses(one.book, s, 5);
-    assert.equal(await uses(two.book, s, 1), 6);
+    const tries = await uses(two.book, s, 1);
+    assert.ok(tries <= 4, `${tries} tries`);
     await uses(one.book, s, 10);
     await uses(two.book, s, 34);
     await assert.rejects(uses(one.book, s, 1), /are used/);
+  });
+
+  it('are all given, however far apart two computers got and however they take turns', async () => {
+    const s = shop(), key = newKey(SITE.host, 250), { passes } = await bought(s, key), one = bookOf(key, s.get), two = bookOf(key, s.get);
+    for (const x of [one, two]) x.shelf.keep(key, { line: keyLine(key), at: '2026-12-28T00:00:00.000Z', passes });
+    await uses(one.book, s, 10);
+    await uses(two.book, s, 110);
+    // More of them are gone in a row than it tries before it gives up, and it was half way through the list itself.
+    const tries = await uses(one.book, s, 1);
+    assert.ok(tries <= 10, `${tries} tries`);
+    let turns = 0;
+    for (let i = 0; i < 50; i++) turns += (await uses(one.book, s, 1)) + (await uses(two.book, s, 1));
+    assert.ok(turns <= 300, `${turns} tries for 100 answers`);
+    await uses(one.book, s, 29);
+    for (const x of [one, two]) await assert.rejects(uses(x.book, s, 1), /the 250 answers of this key are used/);
+  });
+
+  it('are not lost to a file that cannot be read or written', async () => {
+    const s = shop(), { key, passes } = await bought(s), kept = { line: keyLine(key), at: '2026-12-28T00:00:00.000Z', passes }, dir = room(), path = join(dir, 'keys.json');
+    // No such file, or no such folder yet: there are no keys.
+    assert.deepEqual([new KeyShelf(path).all(), new KeyShelf(join(dir, 'none', 'keys.json')).all()], [{}, {}]);
+    assert.equal(new KeyShelf(path).keep(key, kept), true);
+    const whole = readFileSync(path, 'utf8');
+    for (const odd of [whole.slice(0, -20), '', '[]']) {
+      writeFileSync(path, odd);
+      const { book, shelf } = bookOf(key, s.get, path);
+      assert.throws(() => book.next(), /keeps the keys you paid for, and it is not whole any more\. Move it aside/);
+      assert.throws(() => shelf.keep(newKey(SITE.host, 50), kept), /not whole/);
+      assert.equal(readFileSync(path, 'utf8'), odd, 'and nothing is written over it');
+    }
+    writeFileSync(path, whole);
+    chmodSync(path, 0o000);
+    assert.throws(() => new KeyShelf(path).all(), /it cannot be read \(EACCES\)/);
+    chmodSync(path, 0o600);
+    // A folder that lets nothing be written: what is known in memory counts, so no number goes along twice.
+    const shut = join(room(), 'shut');
+    mkdirSync(shut);
+    const { shelf, book } = bookOf(key, s.get, join(shut, 'keys.json'));
+    shelf.keep(key, kept);
+    chmodSync(shut, 0o500);
+    assert.equal(await uses(book, s, 3), 3);
+    assert.equal(shelf.keep(key, shelf.get(key)!), false);
+    assert.equal(book.left(), 47);
+    chmodSync(shut, 0o700);
+    assert.equal(await uses(book, s, 1), 1);
+    assert.equal(new KeyShelf(join(shut, 'keys.json')).get(key)!.passes!.length, 46, 'and is written down when that works again');
   });
 
   it('do not let a question go unpaid while all that are left are on their way', async () => {

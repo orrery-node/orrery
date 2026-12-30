@@ -274,7 +274,7 @@ export function paidHandler(o: PaidBy): (req: IncomingMessage, res: ServerRespon
           return null;
         });
         if (!answered) continue;
-        const { paid, broke, charged } = answered, given = reply.given;
+        const { paid, broke, charged, ofKey } = answered, given = reply.given;
         if (o.record && given) void o.record.add({ by: { name: n.name, address: n.address }, node: n.node, model: n.model, messages: body.messages, tools: body.tools, ...given, paid: paid ? charged?.usd ?? costOfBill(paid) : null, paidBy: charged ? 'this wallet' : host, ...(broke || !paid ? { cut: true } : {}) });
         if (paid && !broke && (!reply.empty || (reply.allThinking && want !== null))) {
           heard.set(want ?? '', n.address);
@@ -290,6 +290,8 @@ export function paidHandler(o: PaidBy): (req: IncomingMessage, res: ServerRespon
         if (paid && !broke && reply.allThinking) keep(reply.kept(n, tokensOf(paid.inputTokens), tokensOf(paid.outputTokens), charged?.usd ?? costOfBill(paid), charged?.transaction));
         if (reply.begun) return reply.broke(why);
         failed = new No(502, 'upstream_error', `${n.name}: ${why}`);
+        // The next node would take another answer of the key, so whoever paid for it decides.
+        if (ofKey) throw new No(502, 'upstream_error', `${n.name}: ${why}. It counts as one answer of your key`);
       }
     }
     throw failed;

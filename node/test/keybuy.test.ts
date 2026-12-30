@@ -1,17 +1,17 @@
 // A key bought on the site with the wallet in the browser (web/src/lib/keybuy.ts). It has to be the very key the terminal
 // makes, the desk has to take what the wallet signed, and the page may never have a wallet sign for more than it showed.
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { Keypair, VersionedTransaction } from '@solana/web3.js';
 import { deskAt, type Get } from '../src/ask.ts';
 import { pda, TOKEN_PROGRAM } from '../src/chain/program.ts';
-import { keyFrom, keyLine, keysAt, listOf as terminalList, signedFor } from '../src/desk/key.ts';
+import { keyFrom, keyLine, keysAt, listOf as terminalList, markOf as markThere, signedFor } from '../src/desk/key.ts';
 import { Prepaid } from '../src/desk/prepaid.ts';
 import { Charge, readPayment, toHeader } from '../src/x402.ts';
-import { buy, canBuy, keepKey, keptKey, listOf, newKey, NotPaid, type OnSale, signOnly, termsIn, tokenAccount, transferFor } from '../../web/src/lib/keybuy.ts';
+import { buy, canBuy, dropKey, keepKey, keptKeys, listOf, markOf, newKey, NotPaid, type OnSale, signOnly, termsIn, tokenAccount, transferFor } from '../../web/src/lib/keybuy.ts';
 
 const MINT = Keypair.generate().publicKey, NET = 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp', SELLER = Keypair.generate(), HOST = 'desk.example.com', SITE = deskAt(HOST);
 
@@ -108,16 +108,36 @@ describe('a key bought in the browser', () => {
 
   it('stays in this browser until its owner says they have it', () => {
     const box = new Map<string, string>(), store = { getItem: (k: string) => box.get(k) ?? null, setItem: (k: string, v: string) => void box.set(k, v), removeItem: (k: string) => void box.delete(k) }, k = { ...newKey(HOST, 50), paid: false };
-    assert.equal(keptKey(store), null);
+    assert.deepEqual(keptKeys(store), []);
     keepKey(store, k);
-    assert.deepEqual(keptKey(store), k);
-    keepKey(store, null);
-    assert.equal(keptKey(store), null);
-    box.set('orrery.key/1', '{"line":"sk-x"}');
-    assert.equal(keptKey(store), null);
+    assert.deepEqual(keptKeys(store), [k]);
+    keepKey(store, { ...k, paid: true });
+    assert.deepEqual(keptKeys(store), [{ ...k, paid: true }]);
+    dropKey(store, k.line);
+    assert.deepEqual([keptKeys(store), box.size], [[], 0]);
+    for (const odd of ['[{"line":"sk-x"},null]', '{"line":"ork-50-x"}', 'oops']) { box.set('orrery.keys/1', odd); assert.deepEqual(keptKeys(store), []); }
     const full = { getItem: () => { throw new Error('blocked'); }, setItem: () => { throw new Error('full'); }, removeItem: () => { throw new Error('blocked'); } };
-    keepKey(full, k); keepKey(full, null);
-    assert.equal(keptKey(full), null);
+    keepKey(full, k); dropKey(full, k.line);
+    assert.deepEqual(keptKeys(full), []);
+  });
+
+  it('stays when another tab of the page buys one too, and lets go of its own', () => {
+    const box = new Map<string, string>(), store = { getItem: (k: string) => box.get(k) ?? null, setItem: (k: string, v: string) => void box.set(k, v), removeItem: (k: string) => void box.delete(k) };
+    const [a, b] = [50, 250].map((n) => ({ ...newKey(HOST, n), paid: false }));
+    keepKey(store, a);
+    keepKey(store, b);
+    // The wallet of the second tab says no.
+    dropKey(store, b.line);
+    keepKey(store, { ...a, paid: true });
+    assert.deepEqual(keptKeys(store), [{ ...a, paid: true }]);
+    const shop = readFileSync(new URL('../../web/src/components/KeyShop.tsx', import.meta.url), 'utf8');
+    assert.match(shop, /signed = true; keepKey\(store\(\), bought\)/, 'and is written down again before the payment is sent');
+  });
+
+  it('shows what it was signed with the way a terminal does', async () => {
+    const s = await shop();
+    assert.match(markOf(s.sale), /^[0-9a-f]{4}( [0-9a-f]{4}){3}$/);
+    assert.equal(markOf(s.sale), markThere(s.sale));
   });
 
   it('needs a wallet that signs without sending', async () => {

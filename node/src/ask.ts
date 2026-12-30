@@ -337,7 +337,7 @@ export async function keyFor(o: Through, n: Target): Promise<{ key: Buffer; mlke
 
 /** Seals one request to a node, has the site carry it there, and hands on every frame of the answer as it opens. Gives back
  * the bill, and what went wrong when something did. */
-export async function askSealed(o: Through, n: Target, to: { key: Buffer; mlkem?: Buffer | null }, text: Buffer, hear: (opened: string) => void, more = false): Promise<{ paid: Bill | null; broke: string; charged: Charged | null; unsure: boolean }> {
+export async function askSealed(o: Through, n: Target, to: { key: Buffer; mlkem?: Buffer | null }, text: Buffer, hear: (opened: string) => void, more = false): Promise<{ paid: Bill | null; broke: string; charged: Charged | null; unsure: boolean; ofKey: boolean }> {
   const host = o.site.host, sealed = sealRequest(to.key, text, 'wire', to.mlkem), { epk, kem, box } = JSON.parse(sealed.body) as SealedBox;
   const { r, used } = await carried(o, { to: n.address, model: n.model, epk, ...(kem ? { kem } : {}), box }, more);
   const charged = chargedIn(r.headers.get(RECEIPT_HEADER));
@@ -362,7 +362,8 @@ export async function askSealed(o: Through, n: Target, to: { key: Buffer; mlkem?
     else if (e.t === 'error') broke = plain(String(e.error ?? '')).slice(0, 200).replace(/\.$/, '') || 'the answer broke off';
   }
   if (used && !paid) o.pass!.back?.(used);
-  return { paid, broke, charged, unsure };
+  // The node was paid, so one answer of a key that was bought is gone, whatever was in it.
+  return { paid, broke, charged, unsure, ofKey: !!paid && used?.paid === true };
 }
 
 export type Picks = (bytes: number) => string;
@@ -428,12 +429,14 @@ export async function askSite(o: SiteAsk): Promise<Answer> {
       failed = e.message.replace(/\.$/, '');
       continue;
     }
-    const { paid, broke, charged, unsure } = asked;
+    const { paid, broke, charged, unsure, ofKey } = asked;
     if (paid && answer.trim()) {
       const outputTokens = tokensOf(paid.outputTokens), signed = mark ? await signatureOf(mark, n, raw, (JSON.parse(fits.text.toString('utf8')) as { messages: Said[] }).messages, ed25519Verify) : null;
       return { ...(signed ? { signed } : {}), answer, model: n.model, node: { name: n.name, address: n.address }, outside: n.outside, onChain: to.onChain, cost: costOfBill(paid), inputTokens: tokensOf(paid.inputTokens), outputTokens, cut: finish === 'length' || outputTokens >= longest.answer, answerTokens: longest.answer, dropped: fits.dropped, ...(fits.parts ? { parts: fits.parts } : {}), ...(charged ? { charged } : {}), ...(unsure ? { unsure: true as const } : {}) };
     }
     failed = broke || (paid ? 'the model spent its whole answer thinking and said nothing. Ask again with --effort low, or name another with --model' : 'the answer broke off');
+    // The next node would take another answer of the key, so whoever paid for it decides.
+    if (ofKey) throw new Error(`${failed}. It counts as one answer of your key`);
   }
   throw new Error(o.past?.node ? `${failed}. A follow-up goes to no other computer, so nothing else was asked` : failed);
 }

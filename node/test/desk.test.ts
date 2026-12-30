@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { after, describe, it } from 'node:test';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -22,7 +22,7 @@ import { cameFrom, createDesk, originFrom, pythonFor, serveDesk, startDesk, usua
 import { HolderDay } from '../src/desk/holders.ts';
 import { holdingAt, passesFor } from '../src/desk/holding.ts';
 import { inviteFor, memberBy } from '../src/desk/invites.ts';
-import { KeyBook, keyLine, keysAt, KeyShelf, newKey, signedFor } from '../src/desk/key.ts';
+import { KeyBook, keyLine, keysAt, KeyShelf, markOf, newKey, signedFor } from '../src/desk/key.ts';
 import { Prepaid } from '../src/desk/prepaid.ts';
 import { holdersAt, PassBook, takePasses, type Kept } from '../src/desk/pass.js';
 import { fetchThrough } from '../src/sealed-fetch.ts';
@@ -824,8 +824,63 @@ describe('a desk that charges for an answer', () => {
     assert.deepEqual(JSON.parse(again.stdout), []);
     const renewed = await run('buy', '--key', line, '--json');
     assert.equal(renewed.code, 0, renewed.err);
-    assert.deepEqual(JSON.parse(renewed.out), { key: line, at: new URL(d.at).host, answers: 50 });
+    const mark = markOf((await keysAt(deskAt(d.at), (u, i) => fetch(u, i)))!);
+    assert.deepEqual(JSON.parse(renewed.out), { key: line, at: new URL(d.at).host, answers: 50, signedWith: mark });
     assert.equal(b.landed.size, 1);
+    assert.ok(bought.err.includes(`It signed your answers with ${mark}, the same for everybody`));
+  });
+
+  it('is not paid for where it could not be kept, or could not say where it is good', async () => {
+    const b = bank(), prepaid = new Prepaid({ secret: new Uint8Array(32).fill(3), dir: mkdtempSync(join(tmpdir(), 'orrery-keys-')), charge: b.charge, log: () => undefined }), d = await open([await node('Attic Mac')], { charge: b.charge, prepaid });
+    const here = mkdtempSync(join(tmpdir(), 'orrery-key-home-')), shut = mkdtempSync(join(tmpdir(), 'orrery-key-shut-')), broken = mkdtempSync(join(tmpdir(), 'orrery-key-broken-')), file = join(here, 'wallet.json');
+    writeFileSync(file, JSON.stringify([...Keypair.generate().secretKey]), { mode: 0o600 });
+    writeFileSync(join(broken, 'keys.json'), '{"half');
+    chmodSync(shut, 0o500);
+    const buy = (home: string, at: string) => new Promise<{ code: number | null; err: string }>((done) => {
+      const p = spawn(process.execPath, ['--import', 'tsx', fileURLToPath(new URL('../src/cli.ts', import.meta.url)), 'key', 'buy', '50', '--at', at, '--pay', file, '--mint', MINT.toBase58(), '--rpc', 'http://127.0.0.1:1'], { env: { ...process.env, ORRERY_HOME: home } });
+      let err = '';
+      p.stderr.on('data', (c) => (err += c));
+      p.on('close', (code) => done({ code, err }));
+    });
+    // A desk that answers under a folder of another site: a key could only name the site.
+    const under = await listen(createServer(async (req, res) => { const r = await fetch(d.at + req.url!.replace('/shop', '')); res.writeHead(r.status, { 'content-type': 'application/json' }).end(await r.text()); }));
+    const [folder, disk, file2] = await Promise.all([buy(here, `${under}/shop/api/try`), buy(shut, d.at), buy(broken, d.at)]);
+    chmodSync(shut, 0o700);
+    assert.match(folder.err, /Nothing was bought/);
+    assert.match(disk.err, /cannot be written, and a key is written down before it is paid for\. Nothing was bought/);
+    assert.match(file2.err, /is not whole any more/);
+    assert.deepEqual([folder.code, disk.code, file2.code, b.landed.size, readFileSync(join(broken, 'keys.json'), 'utf8')], [1, 1, 1, 0, '{"half']);
+  });
+
+  it('counts a model that thought until its room was gone as one answer of a key, and asks nobody else with the next', async () => {
+    const two = [await node('Attic Mac', { how: 'only thinks' }), await node('Cellar Box', { how: 'only thinks' })], asked = () => two[0].asked.length + two[1].asked.length, b = bank(), prepaid = new Prepaid({ secret: new Uint8Array(32).fill(3), dir: mkdtempSync(join(tmpdir(), 'orrery-keys-')), charge: b.charge, log: () => undefined });
+    const d = await open(two, { charge: b.charge, prepaid }), site = deskAt(d.at), get: Get = (u, i) => fetch(u, i), key = newKey(site.host, 50), shelf = new KeyShelf(null);
+    const { passes } = await signedFor(key, site, (await keysAt(site, get))!, get, purseOf(Keypair.generate(), { most: 500_000n }).forOne());
+    shelf.keep(key, { line: keyLine(key), at: '2026-12-28T00:00:00.000Z', passes });
+    const book = new KeyBook(key, site, get, shelf);
+    await assert.rejects(askSite({ site, question: QUESTION, listedKey: chain(two), get, pass: book }), /said nothing.*It counts as one answer of your key/);
+    assert.deepEqual([book.left(), asked()], [49, 1]);
+    const at = await listen(paidRouter({ site, listedKey: chain(two), get, models: async () => ['muse'], pass: book, log: () => undefined }));
+    const r = await fetch(`${at}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'muse', messages: [{ role: 'user', content: QUESTION }] }) });
+    assert.match(await r.text(), /It counts as one answer of your key|"finish_reason":"length"/);
+    assert.deepEqual([book.left(), asked()], [48, 2]);
+  });
+
+  it('stops looking at numbers from one visitor who keeps sending used ones', async () => {
+    const n = await node('Attic Mac'), b = bank(), prepaid = new Prepaid({ secret: new Uint8Array(32).fill(3), dir: mkdtempSync(join(tmpdir(), 'orrery-keys-')), charge: b.charge, log: () => undefined });
+    const d = await open([n], { charge: b.charge, prepaid }), site = deskAt(d.at), get: Get = (u, i) => fetch(u, i), key = newKey(site.host, 50);
+    const { passes } = await signedFor(key, site, (await keysAt(site, get))!, get, purseOf(Keypair.generate(), { most: 500_000n }).forOne()), sealed = { to: n.address, model: 'muse', ...(await sealedTo(n)) };
+    const looked: unknown[] = [], take = prepaid.take.bind(prepaid);
+    prepaid.take = async (v) => { looked.push(v); return take(v); };
+    assert.equal((await post(d.at, { sealed, pass: { ...passes[0], paid: true } })).status, 200);
+    const again = async (k: number) => (await Promise.all(Array.from({ length: k }, () => post(d.at, { sealed, pass: { ...passes[0], paid: true } })))).map((r) => r.status);
+    const all: number[] = [];
+    for (let i = 0; i < 20; i++) all.push(...(await again(10)));
+    assert.deepEqual([...new Set(all)], [409]);
+    const no = await post(d.at, { sealed, pass: { ...passes[1], paid: true } });
+    assert.deepEqual([no.status, looked.length], [429, 201]);
+    assert.match(await no.text(), /Too many used answers of keys from this address/);
+    assert.equal(await prepaid.take({ ...passes[1], paid: true } as never), true, 'and the one it did not look at is still good');
   });
 
   it('shows on its page what a key costs, and starts selling only with --charge and a folder that stays', async () => {

@@ -9875,10 +9875,12 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   // Stopped and typed again, with nothing after it: the same node, no money asked for, nothing sent.
   await porch.stop();
   const porchSaid = porch.said;
-  const sent = porchWallet ? (await conn.getSignaturesForAddress(porchWallet)).length : 0;
+  // Counted from the last one: a local chain lets go of its oldest transactions while the rehearsal runs.
+  const lastOf = async (w: PublicKey) => (await conn.getSignaturesForAddress(w, { limit: 1 }))[0]?.signature, sinceThen = async (w: PublicKey, until?: string) => (await conn.getSignaturesForAddress(w, { until })).length;
+  const sent = porchWallet ? await lastOf(porchWallet) : undefined;
   porch = joinRun([]);
   const readyAgain = await saysBy(porch, /ready to earn/);
-  const sentSince = porchWallet ? (await conn.getSignaturesForAddress(porchWallet)).length - sent : 0;
+  const sentSince = porchWallet ? await sinceThen(porchWallet, sent) : 0;
   await registry.refresh();
   const porchAgain = await porchAsk('Say hi again.');
   check('what it earns lands in the wallet it made, and typing the command again starts the same node and asks for nothing',
@@ -11456,6 +11458,8 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
         elsewhere: kyThere.code === 0 && kyThere.out.trim().length > 0,
         once: kyTwice?.status === 409 && kyTwice.text.includes('That answer was given already.'),
         stays: kyBack && kyTwiceLater?.status === 409 && kyThird.code === 0 && !kyThird.out.includes('"paid"'),
+        // The same mark after a restart and on another computer, and whoever runs the desk hears that a day pays for less than a key.
+        marked: /signed your answers with ([0-9a-f]{4} ){3}[0-9a-f]{4}/.test(kyBuy.err.replace(/\s+/g, ' ')) && kyThird.out.includes(`"signedWith":"${/signed your answers with ((?:[0-9a-f]{4} ){3}[0-9a-f]{4})/.exec(kyBuy.err.replace(/\s+/g, ' '))?.[1]}"`) && ky.desk.said.includes('a day pays for 100 answers'),
         noMore: kyMoney === 0 && (await x4Has(kyPayer.publicKey)) === 0 && kyPaid > 0,
         noSol: (await conn.getBalance(kyPayer.publicKey, 'confirmed')) === 0,
         // Neither the key nor, on the day it is sold, anything a question comes back with.
@@ -11916,8 +11920,8 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
   const nxStill = await porchAsk('Are you still here?');
   await porch.stop();
   nxBring();
-  const nxSent = porchWallet ? (await conn.getSignaturesForAddress(porchWallet)).length : 0;
-  const nx = nxStart(), nxReady = await saysBy(nx, /ready to earn/), nxSince = porchWallet ? (await conn.getSignaturesForAddress(porchWallet)).length - nxSent : -1;
+  const nxSent = porchWallet ? await lastOf(porchWallet) : undefined;
+  const nx = nxStart(), nxReady = await saysBy(nx, /ready to earn/), nxSince = porchWallet ? await sinceThen(porchWallet, nxSent) : -1;
   const nxAsked = await porchAsk('And on the new computer?');
   await nx.stop();
   const nxBooks = Object.values(JSON.parse(readFileSync(join(nxFolder, 'provider', 'ledger.json'), 'utf8')) as Record<string, { owed: string; best?: string }>).filter((e) => BigInt(e.best?.split('.')[0] ?? 0) < BigInt(e.owed)).length;

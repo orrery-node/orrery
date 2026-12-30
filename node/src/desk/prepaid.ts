@@ -148,10 +148,9 @@ export class Prepaid {
 
   /** Whether an answer was paid for with this. It is held until `answered` or `back`. */
   async take(v: unknown): Promise<boolean> {
-    const p = Prepaid.read(v);
-    if (!p || !(await good(await this.key, p))) return false;
-    const mark = Prepaid.mark(p);
-    if (this.used.has(mark) || this.out.has(mark)) return false;
+    const p = Prepaid.read(v), mark = p && Prepaid.mark(p), had = () => this.used.has(mark!) || this.out.has(mark!);
+    // Looked up before the signature is worked out, which takes far longer, and once more after: two may have come at once.
+    if (!p || !mark || had() || !(await good(await this.key, p)) || had()) return false;
     this.out.add(mark);
     return true;
   }

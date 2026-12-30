@@ -124,19 +124,26 @@ export async function buy(k: NewKey, sale: OnSale, get: Get, pay: { address: str
   }
 }
 
-const KEPT = 'orrery.key/1';
+/** What a site signs with, short enough to read out: the same for everybody who buys there, so two buyers can compare. */
+export const markOf = (sale: Pick<OnSale, 'key'>): string => Array.from(un(sale.key).slice(0, 8), (x) => x.toString(16).padStart(2, '0')).join('').replace(/(.{4})(?=.)/g, '$1 ');
+
+/** Where they are written down. The page listens to it, for what another tab does. */
+export const KEPT = 'orrery.keys/1';
 type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 /** A key is written down in this browser before its wallet signs, and stays until its owner says they have it: closing the
- * page at the wrong moment loses nothing. */
+ * page at the wrong moment loses nothing. Each by its own line, so two tabs that buy at once keep both. */
 export type Kept = NewKey & { paid: boolean; transaction?: string | null };
-export const keptKey = (store: Store | null): Kept | null => {
+export const keptKeys = (store: Store | null): Kept[] => {
   try {
-    const k = JSON.parse(store?.getItem(KEPT) ?? 'null') as Kept | null;
-    return k && typeof k.line === 'string' && /^ork-\d+-/.test(k.line) && Number.isInteger(k.answers) ? k : null;
+    const all = JSON.parse(store?.getItem(KEPT) ?? '[]') as unknown;
+    return (Array.isArray(all) ? (all as Kept[]) : []).filter((k) => typeof k?.line === 'string' && /^ork-\d+-/.test(k.line) && Number.isInteger(k.answers));
   } catch {
-    return null;
+    return [];
   }
 };
-export const keepKey = (store: Store | null, k: Kept | null): void => {
-  try { if (k) store?.setItem(KEPT, JSON.stringify(k)); else store?.removeItem(KEPT); } catch { /* the page still shows it */ }
+const write = (store: Store | null, all: Kept[]) => { try { if (all.length) store?.setItem(KEPT, JSON.stringify(all)); else store?.removeItem(KEPT); } catch { /* the page still shows it */ } };
+export const keepKey = (store: Store | null, k: Kept): void => {
+  const all = keptKeys(store);
+  write(store, all.some((x) => x.line === k.line) ? all.map((x) => (x.line === k.line ? k : x)) : [...all, k]);
 };
+export const dropKey = (store: Store | null, line: string): void => write(store, keptKeys(store).filter((k) => k.line !== line));

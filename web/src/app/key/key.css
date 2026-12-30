@@ -93,6 +93,9 @@
 .keys__fine {
   margin-top: auto;
 }
+.keys__fine code {
+  white-space: nowrap;
+}
 .keys .keys__fine,
 .keyn p {
   font-size: 14px;

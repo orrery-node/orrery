@@ -24,7 +24,7 @@ import { HolderDay, secretOf, tiersFrom, USUAL_TIERS, type Tier } from './holder
 import { memberBy, membersFrom } from './invites.ts';
 import { Payout, purseOf, type PayoutState, type Purse } from './payout.ts';
 import { BurnShare, marketOf, networkToken, partOf, shareOf, type Market, type ShareState } from './share.ts';
-import type { KeysSaid } from './key.ts';
+import { PACKS, type KeysSaid } from './key.ts';
 import { Prepaid } from './prepaid.ts';
 import { Charge, NO_SOL, PAYMENT_HEADER, PRICE_HEADER, RECEIPT_HEADER, toHeader, USDC_DECIMALS, usdOf, type Payment } from '../x402.ts';
 
@@ -47,6 +47,9 @@ const PAID_FIRST_MS = 40_000;
 /** What one visitor may cost the desk in an hour without paying: payments that failed after a node had answered, and
  * questions that came to nothing. */
 const BOUNCED = 2, NOTHING = 40;
+/** Numbers from one visitor in an hour that turned out to be used or made up. A key that was used elsewhere tries at most
+ * twenty before it gives up, and to look at one costs this desk some work. */
+const STRANGE = 200;
 /** Signatures one visitor may show in an hour to get the day's questions as a holder, and how long the pass that comes with
  * each question is. */
 const SHOWN = 24, PASS_CHARS = 200;
@@ -174,7 +177,7 @@ const charging = (at: string, usd: string, share: ShareState | null, payout: Pay
 <p>Or from your own program, with any x402 client:</p>
 <pre>import { ask } from '${at.includes('://') ? at : `https://${at}`}/ask.js';
 const { answer } = await ask('Your question', { fetch: wrapFetchWithPayment(fetch, client) });</pre>
-<p>A question that gets no answer costs nothing.</p>
+<p>A question nobody answers costs nothing.</p>
 ${keys.length ? selling(at, keys) : ''}${share ? burning(share) : ''}${payout ? sharing(payout) : ''}`;
 
 /** The keys a desk sells, on its page. */
@@ -236,7 +239,7 @@ export function createDesk(till: Till, rules: DeskRules, now: () => number = Dat
   const mostBody = charsOf(longest.question) + AROUND + (holders || prepaid ? PASS_CHARS : 0), mostList = Math.max(holders ? holders.most * 48 + 1_000 : 0, prepaid ? prepaid.packs.at(-1)!.answers * 48 + 1_000 : 0), passing = holders ? script('pass.js') : '', shownBy = new Map<string, number[]>();
   let answering = 0;
 
-  const bounced = new Map<string, number[]>(), costs = rules.charge ? usdOf(rules.charge.amount) : null;
+  const bounced = new Map<string, number[]>(), strange = new Map<string, number[]>(), costs = rules.charge ? usdOf(rules.charge.amount) : null;
 
   const recent = (m: Map<string, number[]>, who: string) => {
     if (m.size > 2_000) for (const [k, v] of m) if (now() - v.at(-1)! >= HOUR) m.delete(k);
@@ -331,7 +334,11 @@ export function createDesk(till: Till, rules: DeskRules, now: () => number = Dat
       if (waiting.length >= WAITING) return json(503, { error: 'Many people are asking right now. Try again in a minute.' });
       const unpaid = async (error: string) => json(402, { error }, { [PRICE_HEADER]: toHeader(await rules.charge!.tag(url.href, error)) });
       // A pass is used up here and given back when no answer comes. The desk cannot tell whose it is.
-      if (inAdvance ? !(await prepaid.take(body.pass)) : holds && !(await holders!.take(body.pass))) return json(409, { error: inAdvance ? 'That answer was given already.' : 'That pass is used, or it is from another day.' });
+      if (holds && recent(strange, who).length >= STRANGE) return json(429, { error: `Too many ${inAdvance ? 'used answers of keys' : 'used passes'} from this address. Try again in an hour.` });
+      if (inAdvance ? !(await prepaid.take(body.pass)) : holds && !(await holders!.take(body.pass))) {
+        strange.set(who, [...recent(strange, who), now()]);
+        return json(409, { error: inAdvance ? 'That answer was given already.' : 'That pass is used, or it is from another day.' });
+      }
       let payment: Payment | null = null;
       if (rules.charge && !holds) {
         const given = req.headers.get(PAYMENT_HEADER);
@@ -591,6 +598,9 @@ export async function startDesk(o: DeskOptions): Promise<StartedDesk> {
     log(`${now.toLocaleString('en-US')} wallet${now === 1 ? '' : 's'} hold${now === 1 ? 's' : ''} ${name ?? of.toBase58()} now, and ${given / 100}% of every payment goes to such wallets in USDC`);
     return new Payout({ dir: home, bps: given, token: of.toBase58(), name, without, purse, log, ...(o.untilDivided ? { wait: o.untilDivided } : {}) });
   })();
+  // A key is sold for more answers than a day here may pay for, so whoever runs this knows it before a buyer finds out.
+  const aDay = Number(perDay / perAnswer);
+  if (o.prepaid && aDay < PACKS.at(-1)!) log(`$${usdOf(perDay)} a day pays for ${aDay.toLocaleString('en-US')} answers when each costs the most it may, and the largest key has ${PACKS.at(-1)!.toLocaleString('en-US')}. When a day's money is gone its owner waits for the next one. --per-day raises it`);
   const prepaid = o.prepaid && charge ? new Prepaid({ secret: secretOf(wallet), dir: home, charge, log, took: (units) => { share?.took(units); payout?.took(units); } }) : null;
   // What was due when the desk last stopped.
   void share?.work();
