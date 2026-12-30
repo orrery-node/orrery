@@ -2,6 +2,7 @@
 // POST /api/pass { proof, list? } — `proof` is a wallet's signature over orrery-holder-check|orrerynode.com|<time in ms>.
 //   Alone it says how many questions a day that wallet has. With `list`, blinded numbers from the visitor's browser, it
 //   gives today's passes, signed without seeing them (lib/holderday, lib/blindpass).
+import { fromElsewhere, notFromThere } from '@/lib/elsewhere';
 import { DEMO_PORT, demo, demoWalletKey } from '@/lib/demo';
 import { holders } from '@/lib/holderpool';
 import type { Check } from '@/lib/holderday';
@@ -25,6 +26,7 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
+  if (fromElsewhere(req)) return notFromThere();
   const club = holders(demoWalletKey());
   if (!club) return json(404, { error: 'There are no daily questions for holders right now.' });
   const text = await req.text();

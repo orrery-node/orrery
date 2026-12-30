@@ -27,6 +27,10 @@ body:has(.pbox) {
 .pbox[data-tall] .pbox__foot {
   margin-top: auto;
 }
+.pbox[data-tall] .pbox__asks {
+  min-height: 0;
+  overflow-y: auto;
+}
 .pbox[data-tone='light'] {
   --bg: #ffffff;
   --field: #f4f4f2;

@@ -41,6 +41,20 @@ export function heights(frame?: Pick<Frame, 'parent'>): { before(tall: number): 
   return { before: (tall) => { if (!open) tell(tall); }, asked: () => { if (!open) { open = true; tell(OPEN_TALL); } } };
 }
 
+/** What the box does next with the words of the page it is on. They stand beside the question until somebody asks; a page that
+ * has none any more takes the ones before it away; and what is being said (that five questions were asked, say) stays. */
+export function wordsNext(s: { /** The page's words, or null before the page spoke. */ words: string | null; /** They are the ones that were taken last. */ same: boolean; file: boolean; run: boolean; error: boolean }): 'take' | 'drop' | null {
+  if (s.run || s.words === null) return null;
+  if (!s.words.trim()) return s.file ? 'drop' : null;
+  return s.same && (s.file || s.error) ? null : 'take';
+}
+/** What a press does: a question about a page never goes without the page. */
+export function pressed(s: { off: boolean; run: boolean; busy: boolean; words: boolean; file: boolean }): 'nothing' | 'hold' | 'read and hold' | 'ask' {
+  if (s.off || (s.run && s.busy)) return 'nothing';
+  if (s.run || (!s.busy && (!s.words || s.file))) return 'ask';
+  return s.busy ? 'hold' : 'read and hold';
+}
+
 /** The header a question from such a box has, so that all of them together can't use up what the site pays in a day. */
 export const BOX_HEADER = 'x-orrery-box';
 /** The one line an owner puts on their page. */

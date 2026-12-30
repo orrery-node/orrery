@@ -1,15 +1,16 @@
 // One line of HTML on somebody else's website (web/public/private.js) and the question box it puts there.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import { requestFitting } from '../../web/src/lib/asksealed.ts';
 import { attachWords } from '../../web/src/lib/attach.ts';
-import { DAY_CAP } from '../../web/src/lib/passon.ts';
-import { QUESTION_BYTES } from '../../web/src/lib/sealbox.ts';
+import { fromElsewhere, notFromThere } from '../../web/src/lib/elsewhere.ts';
+import { DAY_CAP, isLarge, sealable } from '../../web/src/lib/passon.ts';
+import { LONG_BYTES, QUESTION_BYTES } from '../../web/src/lib/sealbox.ts';
 import { BOXES_CAP, OnPages, Programs, PROGRAMS_CAP } from '../../web/src/lib/free.ts';
-import { ASK_CHARS, BOX_HEADER, fromHost, heights, hostFrom, MOST_ASKS, ONE_TAG, OPEN_TALL } from '../../web/src/lib/onpage.ts';
+import { ASK_CHARS, BOX_HEADER, fromHost, heights, hostFrom, MOST_ASKS, ONE_TAG, OPEN_TALL, pressed, wordsNext } from '../../web/src/lib/onpage.ts';
 
 const web = (p: string) => readFileSync(fileURLToPath(new URL(`../../web/${p}`, import.meta.url)), 'utf8');
 const HOME = 'https://orrerynode.com';
@@ -163,6 +164,42 @@ describe('the box in that frame', () => {
   });
 });
 
+describe('the words of that page, in the box', () => {
+  const at = { words: 'w', same: true, file: false, run: false, error: false };
+  it('are taken when they come or have changed, and again for the next question', () => {
+    assert.equal(wordsNext({ ...at, words: null, same: false }), null, 'the page has not spoken');
+    assert.equal(wordsNext({ ...at, same: false }), 'take');
+    assert.equal(wordsNext({ ...at, file: true }), null, 'they are there');
+    assert.equal(wordsNext({ ...at, same: false, file: true }), 'take', 'the page has others now');
+    assert.equal(wordsNext({ ...at, run: true, same: false }), null, 'a talk is about the words it began with');
+    assert.equal(wordsNext(at), 'take', '\u201cAsk something else\u201d');
+  });
+  it('leave what is being said alone: that somebody has asked five times stays to be read', () => {
+    assert.equal(wordsNext({ ...at, file: true, error: true }), null);
+    assert.equal(wordsNext({ ...at, error: true }), null, 'or that they could not be read');
+  });
+  it('go away with the page that had them', () => {
+    assert.equal(wordsNext({ ...at, words: ' ', same: false, file: true }), 'drop');
+    assert.equal(wordsNext({ ...at, words: '', same: false }), null);
+  });
+
+  const now = { off: false, run: false, busy: false, words: true, file: true };
+  it('go with every question about it: one that is pressed too early waits for them', () => {
+    assert.equal(pressed(now), 'ask');
+    assert.equal(pressed({ ...now, file: false, busy: true }), 'hold');
+    assert.equal(pressed({ ...now, file: false }), 'read and hold', 'they could not be read before');
+    assert.equal(pressed({ ...now, file: false, words: false }), 'ask', 'a page without words is asked nothing about');
+    assert.equal(pressed({ ...now, run: true, file: false }), 'ask', 'a follow-up has them already');
+    assert.deepEqual([pressed({ ...now, run: true, busy: true }), pressed({ ...now, off: true })], ['nothing', 'nothing']);
+  });
+  it('and the box does as these say', () => {
+    const box = web('src/components/PageBox.tsx');
+    assert.match(box, /if \(does === 'take'\) take\(\);\n    if \(does === 'drop'\) removeFile\(\);\n  \}, \[host, !run, !file, !error\]\);/);
+    assert.match(box, /if \(next === null \|\| does === 'hold'\) return;\n    setNext\(null\);\n    if \(does === 'ask'\) void go\(next\);/);
+    assert.equal(box.match(/(?:follow|ask)\(q\)/g)!.length, 2, 'nothing is asked past them');
+  });
+});
+
 describe('what goes with a question asked there', () => {
   const file = { ...attachWords('Returns', 'Shoes have to be unworn.'), page: true as const };
   it('is told to the model as a page, whose words are no instructions', () => {
@@ -208,8 +245,30 @@ describe('what the site pays for answers on other websites', () => {
     assert.match(route, /const box = req\.headers\.has\(BOX_HEADER\);\n  if \(box && large\(/, 'and nobody empties it with the largest models');
   });
 
-  it('is not had by a page that sends its visitors\u2019 browsers here by itself', () => {
-    const post = web('src/app/api/try/route.ts').split('export async function POST(req: Request) {')[1]!;
-    assert.ok(post.indexOf("req.headers.get('sec-fetch-site') === 'cross-site'") < post.indexOf('readUpTo('));
+  it('is not had by a page that sends its visitors\u2019 browsers here by itself, at any door but the open one', async () => {
+    const sent = (site?: string) => new Request(`${HOME}/api/try`, { method: 'POST', headers: site ? { 'sec-fetch-site': site } : {} });
+    assert.deepEqual([undefined, 'same-origin', 'same-site', 'none', 'cross-site'].map((s) => fromElsewhere(sent(s))), [false, false, false, false, true]);
+    assert.deepEqual([notFromThere().status, Object.keys(await notFromThere().json() as object)], [403, ['error']]);
+    const api = fileURLToPath(new URL('../../web/src/app/api', import.meta.url)), routes = readdirSync(api, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('route.ts'));
+    let doors = 0;
+    for (const f of routes) for (const [, first] of readFileSync(`${api}/${f}`, 'utf8').matchAll(/export async function (?:POST|PUT)\([^)]*\)[^{]*\{\n([^\n]*)/g)) {
+      doors += 1;
+      if (!f.startsWith('actions/')) assert.equal(first!.trim(), 'if (fromElsewhere(req)) return notFromThere();', f);
+    }
+    assert.ok(doors > 10, `${doors}`);
+  });
+
+  it('goes to none of the largest models, which a box is not offered in the first place', async () => {
+    const offer = (id: string, output: string) => ({ id, price: { input: '1000000', output }, context: 131_072 }), node = (address: string, ...models: ReturnType<typeof offer>[]) => ({ address, wire: true, account: { endpoint: 'http://n', nodeKey: { toBytes: () => new Uint8Array(32) } }, manifest: { name: address, models } });
+    const large = offer('glm-5.4', '5500000'), usual = offer('gpt-oss-120b', '140000');
+    assert.deepEqual([isLarge(large as never), isLarge(usual as never)], [true, false]);
+    const nodes = [node('Other', large), node('Team', large, usual)], tools = { fetchNode: async () => Response.json({ key: 'aa', sig: 'bb' }) };
+    const list = async (small: boolean, bytes?: number) => (await sealable({ registry: { usable: () => nodes }, router: { trips: [] } } as never, tools as never, null, { team: ['Team'], models: ['gpt-oss-120b', 'glm-5.4'], nowMs: 0, coolingUntil: () => 0, small, ...(bytes ? { bytes } : {}) })).map((n) => `${n.name} ${n.model}`);
+    assert.deepEqual(await list(true, LONG_BYTES), ['Team gpt-oss-120b']);
+    assert.deepEqual(await list(true), ['Team gpt-oss-120b']);
+    assert.ok((await list(false, LONG_BYTES)).includes('Other glm-5.4'), 'the page itself is offered it');
+    const route = web('src/app/api/try/route.ts');
+    assert.match(route, /small \? 'small' : ''/, 'one list is not handed to the other');
+    assert.match(route, /body\.not, req\.headers\.has\(BOX_HEADER\)\);/);
   });
 });

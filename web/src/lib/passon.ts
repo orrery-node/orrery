@@ -80,13 +80,13 @@ const at = (e: Entry, path: string) => `${e.account.endpoint.replace(/\/$/, '')}
  * follow-up is not offered to a computer that has not heard the rest. With `not`, none of those: somebody who wants a second
  * answer wants another computer's. `bytes`: how long the question is, when it is longer than a page's; a model with room for
  * all of it goes first. */
-export async function sealable(d: Passer, t: Tools, model: string | null, o: { team: readonly string[]; models: readonly string[]; nowMs: number; coolingUntil: (a: string) => number; only?: string; not?: readonly string[]; bytes?: number; blind?: (address: string, model: string) => boolean }): Promise<SealTo[]> {
+export async function sealable(d: Passer, t: Tools, model: string | null, o: { team: readonly string[]; models: readonly string[]; nowMs: number; coolingUntil: (a: string) => number; only?: string; not?: readonly string[]; bytes?: number; blind?: (address: string, model: string) => boolean; small?: boolean }): Promise<SealTo[]> {
   const nodes = d.registry.usable().filter((e) => answers(e, o));
   const long = o.bytes === PHOTO_BYTES ? PHOTO_BYTES : (o.bytes ?? 0) > QUESTION_BYTES ? LONG_BYTES : null;
   return keysOf(long ? forFile(d, nodes, model, long, o) : inTurn(d, nodes, model, o), t, o.team);
 }
 
-type Asking = { team: readonly string[]; models: readonly string[]; nowMs: number; coolingUntil: (a: string) => number; /** A model whose server turned away a picture of the site's own (lib/notnow). */ blind?: (address: string, model: string) => boolean };
+type Asking = { team: readonly string[]; models: readonly string[]; nowMs: number; coolingUntil: (a: string) => number; /** A model whose server turned away a picture of the site's own (lib/notnow). */ blind?: (address: string, model: string) => boolean; /** None of the models that cost more than a press: for a box on another website. */ small?: boolean };
 /** The nodes for a typed question, the first one to try first: other people's before the team's, and of those that serve
  * the same model the one whose turn it is. */
 function inTurn(d: Passer, nodes: readonly Entry[], model: string | null, o: Asking): Picked[] {
@@ -95,7 +95,7 @@ function inTurn(d: Passer, nodes: readonly Entry[], model: string | null, o: Ask
   for (const want of model === null ? o.models : [model]) {
     for (const e of [...nodes].sort((x, y) => Number(o.team.includes(x.address)) - Number(o.team.includes(y.address)) || turn(x.address) - turn(y.address))) {
       const m = e.manifest?.models.find((x) => x.id === want);
-      if (m && fits(m, o.team.includes(e.address)) && !picks.some((p) => p.e === e)) picks.push({ e, model: want });
+      if (m && fits(m, o.team.includes(e.address)) && !(o.small && isLarge(m)) && !picks.some((p) => p.e === e)) picks.push({ e, model: want });
     }
   }
   return picks;
@@ -114,10 +114,10 @@ type Picked = { e: Entry; model: string };
 type Timed = { provider: string; ttftMs?: number };
 /** The nodes for a question with a file in it: a model that has room for all of it first, other people's before the
  * team's, then the one whose turn it is. Few models read a photo, so a node that has two of them is named with both. */
-function forFile(d: Passer, nodes: readonly Entry[], model: string | null, bytes: number, { team, blind }: Asking): Picked[] {
+function forFile(d: Passer, nodes: readonly Entry[], model: string | null, bytes: number, { team, blind, small }: Asking): Picked[] {
   const turn = turnsOf(d.router.trips as Timed[]), tight = (m: Offer) => Number(!hasRoom(m, bytes)), photo = bytes === PHOTO_BYTES;
   const picks = nodes.flatMap((e) => (e.manifest?.models ?? [])
-    .filter((x) => (model === null || x.id === model) && fits(x, team.includes(e.address), bytes) && !(photo && blind?.(e.address, x.id)))
+    .filter((x) => (model === null || x.id === model) && fits(x, team.includes(e.address), bytes) && !(small && isLarge(x)) && !(photo && blind?.(e.address, x.id)))
     .sort((x, y) => tight(x) - tight(y) || Number(x.price.output) - Number(y.price.output)).slice(0, photo ? 2 : 1)
     .map((m) => ({ e, model: m.id, tight: tight(m) })));
   return picks.sort((x, y) => x.tight - y.tight || Number(team.includes(x.e.address)) - Number(team.includes(y.e.address)) || turn(x.e.address) - turn(y.e.address));

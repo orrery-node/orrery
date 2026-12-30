@@ -43,7 +43,7 @@
       if (a > 127) return r * 0.3 + g * 0.59 + b * 0.11 < 128;
     }
     // Nothing is painted, so the page has the browser's own white, or its black when it says it can be dark.
-    const can = getComputedStyle(document.documentElement).colorScheme ?? '';
+    const css = getComputedStyle(document.documentElement).colorScheme, can = (css && css !== 'normal' ? css : find('meta[name="color-scheme"]')?.content) ?? '';
     return can.includes('dark') && (!can.includes('light') || matchMedia('(prefers-color-scheme: dark)').matches);
   };
   let told = '';

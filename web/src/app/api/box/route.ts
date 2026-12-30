@@ -1,6 +1,7 @@
 // PUT  /api/box { name, box } — a talk somebody locked in their browser waits here for their other device: ten minutes, in
 //   memory. `name` is made from the secret in their link, and the secret stays in the browser.
 // POST /api/box { name }      — gives the box, once, and forgets it.
+import { fromElsewhere, notFromThere } from '@/lib/elsewhere';
 import { parsed, readUpTo } from '@/lib/body';
 import { Boxes, MOST_CHARS } from '@/lib/boxes';
 import { USED } from '@/lib/moved';
@@ -24,6 +25,7 @@ const read = async (req: Request, most: number): Promise<{ name?: unknown; box?:
 };
 
 export async function PUT(req: Request) {
+  if (fromElsewhere(req)) return notFromThere();
   const body = await read(req, MOST_CHARS);
   if (!body) return json(413, { error: 'This talk is too long to go through a link. Save it as a file.' });
   const no = boxes().leave(visitorOf(req.headers), body.name, body.box, Date.now());
@@ -31,6 +33,7 @@ export async function PUT(req: Request) {
 }
 
 export async function POST(req: Request) {
+  if (fromElsewhere(req)) return notFromThere();
   const box = boxes().take((await read(req, 200))?.name, Date.now());
   return box ? json(200, { box }) : json(404, { error: USED });
 }

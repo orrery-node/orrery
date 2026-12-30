@@ -19,7 +19,7 @@ export const metadata: Metadata = {
 
 const SEES = [
   { k: 'Your website', v: 'That somebody went into the box, and that it opened. Not a word of the question or the answer: a browser keeps a frame from another site apart from your page.' },
-  { k: 'orrerynode.com', v: 'The internet address of whoever opens your page, and the name of your website: a browser gives both when it fetches a script, any script. Once somebody asks, a locked box it can\u2019t open and the model that was asked for.' },
+  { k: 'orrerynode.com', v: 'The internet address of whoever opens your page, and the name of your website: a browser gives both when it fetches any script, and the page\u2019s own address too where a website asks it to. Once somebody asks, a locked box it can\u2019t open and the model that was asked for.' },
   { k: 'The computer that answers', v: 'The question and the parts of your page closest to it. Not who asked: the box reaches it from orrerynode.com.' },
 ];
 

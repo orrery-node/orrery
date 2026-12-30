@@ -1,5 +1,6 @@
 // POST /api/wallet/close — the transaction that starts closing a page's channel ("start"), or the one that sends the rest
 // of the deposit back to the wallet once the node's grace period is over ("finish"). The wallet signs and sends each.
+import { fromElsewhere, notFromThere } from '@/lib/elsewhere';
 import { demo } from '@/lib/demo';
 import { closeReply } from '@/lib/closechannel';
 import { closeGraceSecs, nodeAuthority, siteBlockhash } from '@/lib/sitechain';
@@ -13,6 +14,7 @@ const json = (status: number, body: unknown) => Response.json(body, { status, he
 const allow = limiter(10, 10 * 60_000);
 
 export async function POST(req: Request) {
+  if (fromElsewhere(req)) return notFromThere();
   const b = (await req.json().catch(() => null)) as { wallet?: unknown; channel?: unknown; node?: unknown; step?: unknown } | null;
   if (!isAddress(b?.wallet) || !isAddress(b?.channel) || !isAddress(b?.node)) return json(400, { error: 'A wallet, its channel and the node it pays are needed.' });
   if (b.step !== 'start' && b.step !== 'finish') return json(400, { error: 'Say which step: start or finish.' });

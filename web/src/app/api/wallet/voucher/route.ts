@@ -1,5 +1,6 @@
 // POST /api/wallet/voucher — the page's signed payment for its last answer, handed to the node its channel pays. The
 // site only carries it: the voucher is signed in the browser with the page's own key.
+import { fromElsewhere, notFromThere } from '@/lib/elsewhere';
 import { demo } from '@/lib/demo';
 import { visitorOf } from '@/lib/visitor';
 import { isAddress, isVoucher, limiter, listed, voucherReply, type RelayEntry } from '@/lib/walletrelay';
@@ -11,6 +12,7 @@ const json = (status: number, body: unknown) => Response.json(body, { status, he
 const allow = limiter(60, 10 * 60_000);
 
 export async function POST(req: Request) {
+  if (fromElsewhere(req)) return notFromThere();
   const b = (await req.json().catch(() => null)) as { channel?: unknown; node?: unknown; voucher?: unknown } | null;
   if (!isAddress(b?.channel) || !isAddress(b?.node) || !isVoucher(b?.voucher)) return json(400, { error: 'A channel, its node and a signed voucher are needed.' });
   const ip = visitorOf(req.headers);

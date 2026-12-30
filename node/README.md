@@ -177,7 +177,7 @@ One line puts a question box on a page, with nothing to install and nothing to r
 <script async src="https://orrerynode.com/private.js"></script>
 ```
 
-Visitors ask about the page they are reading. The box is a frame of orrerynode.com, which a browser keeps apart from your page, so your website can't read the question, and it is sealed to the node that answers, so orrerynode.com can't either. orrerynode.com pays for the answers, about $0.15 a day for all websites together. The page has to come over https. [See it work](https://orrerynode.com/embed).
+Visitors ask about the page they are reading. The box is a frame of orrerynode.com, which a browser keeps apart from your page, so your website can't read the question, and it is sealed to the node that answers, so orrerynode.com can't either. orrerynode.com pays for the answers, about $0.15 a day for all websites together. The page has to come over https. In React or Next.js, which move scripts, say where the box goes with `data-in="#help"`. What stands around the box is your page's, so your visitors have your word that it is the real one. [See it work](https://orrerynode.com/embed).
 
 With your own wallet and your own limits, `orrery desk` (from 1.17.0) puts the box there. Visitors still need no wallet and no account:
 

@@ -4,6 +4,7 @@
 //   never sees. It is told a price (402, x402), and with the payment it gets the list back signed. A list that was paid for
 //   is signed again whenever it is asked for, so the key alone is enough on another computer.
 // The paid desk behind this site does both (lib/paiddesk). A question then comes to /api/try with one of the numbers.
+import { fromElsewhere, notFromThere } from '@/lib/elsewhere';
 import { keysNow, LIST_CHARS, paidDesk, paymentIn, sellKey } from '@/lib/paiddesk';
 import { visitorOf } from '@/lib/visitor';
 import { SITE_URL } from '@/brand';
@@ -20,6 +21,7 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
+  if (fromElsewhere(req)) return notFromThere();
   const desk = paidDesk();
   if (!desk || !(await keysNow(desk))) return json(404, { error: NONE });
   const text = await req.text().catch(() => '');

@@ -1,5 +1,6 @@
 // GET /api/listing — whether Orrery still pays for a new node's Solana listing, and for how many more.
 // POST /api/listing { tx } — a listing built and signed by `orrery join`: checked, paid for and sent (lib/paylisting).
+import { fromElsewhere, notFromThere } from '@/lib/elsewhere';
 import { demo } from '@/lib/demo';
 import { turns } from '@/lib/outside';
 import { visitorOf } from '@/lib/visitor';
@@ -22,6 +23,7 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
+  if (fromElsewhere(req)) return notFromThere();
   const body = (await req.json().catch(() => null)) as { tx?: unknown } | null;
   const from = visitorOf(req.headers);
   const turn = gate(from, Date.now());

@@ -19,6 +19,7 @@
 import { askableModels, offered, theirModels } from '@/lib/askable';
 import { parsed, readUpTo } from '@/lib/body';
 import { DEMO_MODELS, DEMO_PORT, demo, demoWalletKey, sweepIfDue, warm, type Demo } from '@/lib/demo';
+import { fromElsewhere, notFromThere } from '@/lib/elsewhere';
 import { ASKS, Largest, limitsAt, nextDay, OnPages, Programs, waitSeconds } from '@/lib/free';
 import { holders } from '@/lib/holderpool';
 import { TEAM_NODES } from '@/lib/genesis-rows';
@@ -106,7 +107,7 @@ const toolsFor = async (): Promise<Tools> => {
 const listed = new Map<string, { at: number; nodes: ReturnType<typeof sealable> }>();
 
 /** The nodes a question can be sealed to right now, the first one to try first. */
-async function sealTargets(model: string | null, only: string | null, bytes: number, answered: unknown): Promise<Response> {
+async function sealTargets(model: string | null, only: string | null, bytes: number, answered: unknown, small: boolean): Promise<Response> {
   const d = await demo();
   if (!d) return json(503, { error: 'The demo router is offline right now. Your own router works: npx -y orrery-node router.' });
   sweepIfDue();
@@ -117,10 +118,10 @@ async function sealTargets(model: string | null, only: string | null, bytes: num
   if (only === null && model !== null && file && takesIt(false) && !takesIt(true)) return json(400, { error: 'Nobody who serves that model takes a question this long right now. Pick another one.' });
   // Only addresses that are listed count, so what a request names cannot grow the list kept here.
   const not = Array.isArray(answered) ? d.registry.usable().map((n) => n.address).filter((a) => answered.includes(a)).sort() : [];
-  const photo = bytes === PHOTO_BYTES, key = [only, model, photo ? 'photo' : file ? 'file' : '', ...not].join(' ');
+  const photo = bytes === PHOTO_BYTES, key = [only, model, photo ? 'photo' : file ? 'file' : '', small ? 'small' : '', ...not].join(' ');
   for (const [k, v] of listed) if (now - v.at > 10_000) listed.delete(k);
   let l = listed.get(key);
-  if (!l) listed.set(key, (l = { at: now, nodes: sealable({ ...d, registry: { usable: () => offered(d, file && !photo) } } as unknown as Passer, await toolsFor(), model, { team: TEAM_NODES, models: DEMO_MODELS, nowMs: now, coolingUntil: only ? cooling(d) : notThereYet(d, model), ...(only ? { only } : {}), not, ...(file ? { bytes: photo ? PHOTO_BYTES : LONGEST.question } : {}), blind: (a, m) => d.notNow.blind(a, m) }) }));
+  if (!l) listed.set(key, (l = { at: now, nodes: sealable({ ...d, registry: { usable: () => offered(d, file && !photo) } } as unknown as Passer, await toolsFor(), model, { team: TEAM_NODES, models: DEMO_MODELS, nowMs: now, coolingUntil: only ? cooling(d) : notThereYet(d, model), ...(only ? { only } : {}), not, ...(file ? { bytes: photo ? PHOTO_BYTES : LONGEST.question } : {}), blind: (a, m) => d.notNow.blind(a, m), small }) }));
   return json(200, { nodes: shortestLine(await l.nodes, (a) => turns.ahead(a)), longest: LONGEST });
 }
 
@@ -143,7 +144,7 @@ async function sealed(req: Request, given: unknown, pass: unknown, more: unknown
   if (isPicture(s) && !page(req)) return json(400, { error: 'Photos are read on orrerynode.com/try. A program sends them through its own router: npx -y orrery-node router.' });
   const file = isFile(s);
   if (file && files >= FILES_AT_ONCE) return json(503, { error: 'Other people\u2019s files are being read right now. Try again in a minute.' });
-  // A question from a box on another website: it never names a model, so whoever asks for a large one made it by hand.
+  // A question from a box on another website. The list it was given has none of the largest models on it.
   const box = req.headers.has(BOX_HEADER);
   if (box && large(await demo().catch(() => null), s.model, s.to)) return json(400, { error: 'That model answers on orrerynode.com/try.' });
   const ip = who.visitor, cost = pass !== undefined ? 0 : page(req) && !box ? sets.cost(ip, set, s.model) : 1, missed = (misses.get(ip) ?? []).filter((t) => Date.now() - t < WINDOW_MS);
@@ -353,13 +354,11 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
-  // A browser says when a page of another website sent it here. Such a page can’t read what comes back, and only uses up its
-  // visitors’ questions. A box on that page (lib/onpage) is a page of this site.
-  if (req.headers.get('sec-fetch-site') === 'cross-site') return json(403, { error: 'Ask on orrerynode.com, or put its box on your page: orrerynode.com/embed.' });
+  if (fromElsewhere(req)) return notFromThere();
   const words = await readUpTo(req, MOST_BODY);
   if (words === null) return json(413, { error: 'That is more than one question holds.' });
   const body = parsed(words) as { prompt?: unknown; model?: unknown; live?: unknown; to?: unknown; node?: unknown; not?: unknown; bytes?: unknown; sealed?: unknown; pass?: unknown; more?: unknown; set?: unknown } | null;
-  if (body && 'to' in body) return sealTargets(typeof body.to === 'string' ? body.to : null, typeof body.node === 'string' ? body.node : null, typeof body.bytes === 'number' ? body.bytes : 0, body.not);
+  if (body && 'to' in body) return sealTargets(typeof body.to === 'string' ? body.to : null, typeof body.node === 'string' ? body.node : null, typeof body.bytes === 'number' ? body.bytes : 0, body.not, req.headers.has(BOX_HEADER));
   if (body && 'sealed' in body) return sealed(req, body.sealed, body.pass, body.more, body.set);
   const prompt = typeof body?.prompt === 'string' ? body.prompt.trim() : '';
   if (!prompt) return json(400, { error: 'Ask something first.' });

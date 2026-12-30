@@ -1,5 +1,6 @@
 // GET /api/relist?node=<listing>  — the new price list a node offers and its wallet has not signed yet, next to today's.
 // POST /api/relist { node, wallet, hash } — the transaction that puts it on Solana, for that wallet to sign and send.
+import { fromElsewhere, notFromThere } from '@/lib/elsewhere';
 import { askOutside, healthUrl } from '@/lib/outside';
 import { providers } from '@/lib/providers';
 import { relistReply, waiting, type Owned } from '@/lib/relist';
@@ -44,6 +45,7 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
+  if (fromElsewhere(req)) return notFromThere();
   const b = (await req.json().catch(() => null)) as { node?: unknown; wallet?: unknown; hash?: unknown } | null;
   if (!isAddress(b?.node) || !isAddress(b?.wallet) || typeof b?.hash !== 'string') return json(400, { error: 'A node, the wallet that owns it and the hash of its new price list are needed.' });
   if (!signs(visitorOf(req.headers))) return json(429, { error: 'Ten in ten minutes is the most from one place.' });

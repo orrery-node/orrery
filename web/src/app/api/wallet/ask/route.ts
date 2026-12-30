@@ -1,5 +1,6 @@
 // POST /api/wallet/ask — one question, carried to the node a page's channel pays. The answer comes back with the usage
 // record the node bills; the page signs the payment for it and hands it over at /api/wallet/voucher.
+import { fromElsewhere, notFromThere } from '@/lib/elsewhere';
 import { demo } from '@/lib/demo';
 import { visitorOf } from '@/lib/visitor';
 import { askReply, isAddress, limiter, listed, type RelayEntry } from '@/lib/walletrelay';
@@ -12,6 +13,7 @@ const json = (status: number, body: unknown) => Response.json(body, { status, he
 const allow = limiter(30, 10 * 60_000);
 
 export async function POST(req: Request) {
+  if (fromElsewhere(req)) return notFromThere();
   const b = (await req.json().catch(() => null)) as { channel?: unknown; node?: unknown; model?: unknown; prompt?: unknown } | null;
   if (!isAddress(b?.channel) || !isAddress(b?.node)) return json(400, { error: 'A channel and the node it pays are needed.' });
   const prompt = typeof b.prompt === 'string' ? b.prompt.trim() : '';

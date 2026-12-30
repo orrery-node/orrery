@@ -1,5 +1,6 @@
 // POST /api/wallet/open — for a model and a wallet, the node to pay and the one transaction that opens a channel there.
 // The wallet signs and sends it itself; the page's own key (the session) signs every payment after it.
+import { fromElsewhere, notFromThere } from '@/lib/elsewhere';
 import { randomBytes } from 'node:crypto';
 import { demo } from '@/lib/demo';
 import { openChannelTx, PAGE_DEPOSIT_MAX } from '@/lib/openchannel';
@@ -14,6 +15,7 @@ const json = (status: number, body: unknown) => Response.json(body, { status, he
 const allow = limiter(10, 10 * 60_000);
 
 export async function POST(req: Request) {
+  if (fromElsewhere(req)) return notFromThere();
   const b = (await req.json().catch(() => null)) as { wallet?: unknown; session?: unknown; model?: unknown; deposit?: unknown } | null;
   if (!isAddress(b?.wallet) || !isAddress(b?.session)) return json(400, { error: 'A wallet address and the page’s session key are needed.' });
   if (typeof b.model !== 'string' || !b.model) return json(400, { error: 'Pick a model first.' });
