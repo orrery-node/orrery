@@ -10,7 +10,7 @@ export function Along({ fit, out, more, onTurn, onOpen }: { fit: Note[]; /** Lef
   return (
     <>
     {/* Said to somebody who can't see the lines, before they press Ask, and only when their number changes. */}
-    <p className="sr" role="status">{go ? `${go === 1 ? '1 of your notes goes' : `${go} of your notes go`} along. They are after the Ask button.` : fit.length ? 'None of your notes goes along.' : ''}</p>
+    <p className="sr" role="status">{go ? `${go === 1 ? '1 of your notes goes' : `${go} of your notes go`} along. After the Ask button you can leave out what should stay.` : fit.length ? 'None of your notes goes along.' : ''}</p>
     {fit.length > 0 && <div className="along along--now" id="along">
       <span>Goes along, sealed:</span>
       {fit.map((n) => <button key={n.t} type="button" aria-pressed={!out.includes(n.t)} onClick={() => onTurn(n.t)}>{n.t}</button>)}

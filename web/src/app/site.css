@@ -695,6 +695,7 @@ p.along {
   max-width: 64ch;
 }
 .along--now {
+  scroll-margin-block: 96px 32px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -772,6 +773,7 @@ p.along {
 .notes li p {
   flex: 1;
   min-width: 0;
+  max-width: none;
   margin: 0;
   overflow-wrap: anywhere;
   color: var(--fg);

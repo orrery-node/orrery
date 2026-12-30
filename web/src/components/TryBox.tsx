@@ -81,7 +81,7 @@ export default function TryBox({ mail = false, contract = false, statement = fal
     if (!fit(q).length) return ask(q);
     setOwn(q);
     setTurned([]);
-    requestAnimationFrame(() => go.current?.focus());
+    requestAnimationFrame(() => { go.current?.focus(); document.getElementById('along')?.scrollIntoView({ block: 'nearest' }); });
   };
 
   // The question the page was opened with, from the address bar or in a link.
