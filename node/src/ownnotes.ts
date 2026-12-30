@@ -1,7 +1,7 @@
 // `orrery notes`: what an AI should know about whoever uses this computer, a line for each thing, in one file of their own.
 // A question takes along the lines that have to do with it (notes.ts, the same words the page on orrerynode.com goes by), and
 // which ones is said before it leaves.
-import { accessSync, constants, mkdirSync, readFileSync } from 'node:fs';
+import { accessSync, constants, existsSync, mkdirSync, readFileSync, realpathSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { home, writePrivate } from './keys.ts';
 import { leave, linkOf } from './moved.ts';
@@ -17,6 +17,8 @@ export const notesOf = (text: string): Note[] => tidy(linesOf(text));
 export const pastMost = (text: string): number => Math.max(0, new Set(linesOf(text).flatMap((l) => tidy([l]).map((n) => n.t))).size - MOST_NOTES);
 /** One that begins like a remark, or like a line for every question, and is neither has a dash in front of it. */
 const lineOf = (n: Note): string => `${n.every ? '* ' : /^[#*]/.test(n.t) ? '- ' : ''}${n.t}`;
+/** A line as somebody wrote it, for every question or no longer for every one. What is past the most of a line stays in it. */
+const turned = (raw: string, every: boolean): string => { const t = raw.trimStart().replace(/^\*(?!\*)\s*/, ''); return every ? `* ${t}` : /^[#*]/.test(t) ? `- ${t}` : t; };
 /** The text with other notes in it. Somebody may have written in that file too, so a line that says the same stays as it stands,
  * and so does every remark, and what is past the most that are kept. */
 export function textWith(text: string, notes: Note[]): string {
@@ -26,7 +28,7 @@ export function textWith(text: string, notes: Note[]): string {
     if (!was) return [raw];
     const now = want.get(was.t);
     there.add(was.t);
-    return now ? [!!now.every === !!was.every ? raw : lineOf(now)] : [];
+    return now ? [!!now.every === !!was.every ? raw : turned(raw, !!now.every)] : [];
   });
   return `${[...lines, ...[...want.values()].filter((n) => !there.has(n.t)).map(lineOf)].join(end)}${end}`;
 }
@@ -52,7 +54,8 @@ export function canKeep(path = notesFile()): boolean {
 }
 /** The ones on this computer. A file that is not there has none, and one that can't be read is said, not passed over. */
 export const ownNotes = (path = notesFile()): Note[] => notesOf(textIn(path));
-export const keep = (notes: Note[], path = notesFile()): void => writePrivate(path, textWith(textIn(path), notes));
+/** The file may be a link to one that somebody keeps elsewhere, with other settings of theirs, and it stays one. */
+export const keep = (notes: Note[], path = notesFile()): void => writePrivate(existsSync(path) ? realpathSync(path) : path, textWith(textIn(path), notes));
 
 /** Which go with a question, and how that is said: each in quotation marks, and how many stay. */
 export function along(notes: Note[], question: string): { goes: Note[]; says: string } {

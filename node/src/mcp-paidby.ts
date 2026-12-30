@@ -133,7 +133,7 @@ export async function paidByCall(name: string, a: Json, router: string, fetchFn:
     r = await ask(now.messages);
   }
   const j = (await r.json()) as { model?: string; choices?: { message?: { content?: string }; finish_reason?: string }[]; usage?: { completion_tokens?: number }; error?: { message?: string } };
-  if (!r.ok) return say(`no answer: ${j.error?.message ?? r.status}`, true);
+  if (!r.ok) return say(`no answer: ${j.error?.message ?? r.status}${mine.line}`, true);
   const back = veiled?.back ?? ((t: string) => t), one = j.choices?.[0], own = one?.message?.content?.trim() ?? '', answer = all ? all.answer(own) : back(own), out = one?.finish_reason === 'length';
   const cut = out ? `\n— the answer reached its cap${j.usage?.completion_tokens ? ` of ${j.usage.completion_tokens} tokens` : ''} and stops there` : '';
   return say(`${answer || (out ? '(no answer: the model used its whole cap before it wrote one. A reasoning model thinks first and that counts)' : '(the model returned an empty answer)')}\n\n${carriedLines(r, j.model, host)}${all ? all.under(own) : `${foundIn(read)}${sumsIn(answer, read, String(a.prompt))}${back(quotesIn(own, whole, asked))}`}${now.parts.map((p) => `\n— ${back(p)}`).join('')}${cut}${mine.line}${kept ? kept.line(!!shelf) : ''}`);

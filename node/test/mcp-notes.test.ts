@@ -40,7 +40,7 @@ describe('orrery mcp --notes', () => {
 
   it('leaves them out of a question about a file, of one that has nothing to do with the user, and where nobody turned it on', async () => {
     const shelf = new Shelf(dir);
-    for (const [more, args] of [[{ shelf, notes }, { files: ['lease.txt'] }], [{ shelf, notes }, { folder: '.' }], [{ notes }, { notes: false }], [{}, {}], [{ notes: () => [] }, {}]] as [McpOptions, object][]) {
+    for (const [more, args] of [[{ shelf, notes }, { files: ['lease.txt'] }], [{ shelf, notes }, { folder: '.' }], [{ notes }, { notes: false }], [{ notes }, { notes: 'false' }], [{}, {}], [{ notes: () => [] }, {}]] as [McpOptions, object][]) {
       for (const way of [{ paidBy: 'pays.example' }, {}]) {
         const r = await agentAt({ ...way, ...more }).ask({ prompt: Q, ...args });
         assert.equal(r.wrong, false, r.text);

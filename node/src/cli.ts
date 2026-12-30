@@ -218,7 +218,7 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
   ${CLI} check <file…>            holds an answer from any AI against the file it is about: every quote, clause number, amount of money and date in it is looked up on this computer, with no AI and with nothing sent. Copy the answer first: pbpaste | ${CLI} check lease.pdf
       --answer <file>  the answer is in a file and not in a pipe
       --json   for a program. The exit code is 1 when something in the answer needs a second look, and 2 when a file could not be read
-  ${CLI} notes                    what an AI should know about you, written down once: a line for each thing, in one file on this computer. A question to ${CLI} ask on its own takes along the few lines that have to do with it, sealed with it, and says which. The computer that answers reads those and is not told who you are. --no-notes leaves them all here
+  ${CLI} notes                    what an AI should know about you, written down once: a line for each thing, in one file on this computer. A question to ${CLI} ask on its own takes along the few lines that have to do with it and says which. The computer that answers reads those and is not told who you are. --no-notes leaves them all here
       add "<line>" [--every]      one more line, such as "I rent an apartment in Texas"; with --every it goes with every question
       remove <number>             takes one out
       for "<question>"            which lines would go with that question. Sends nothing
@@ -324,7 +324,7 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
       --agent <name>            name every call with this agent, for the router's --agent-cap limits (env ORRERY_AGENT)
       --files <folder>          the agent may put a file of this folder into a question without reading it: this computer reads it, the model that answers gets it, and the agent sees the answer. Names that start with a dot are left out
       --web [<host>,...]        the agent may name a web page to ask about: this computer opens it, the model that answers gets its words without its address, and the agent sees the answer. Pages on this computer and in its own network are refused. With hosts, only those are opened, wherever they are
-      --notes                   the lines of ${CLI} notes that have to do with an agent's question go into it, unless it is about a file or a page. The agent is told how many and is not shown them, though an answer can tell something of what they say
+      --notes                   the lines of ${CLI} notes that have to do with an agent's question go into it, and so do the ones for every question, unless it is about a file or a page. The agent is told how many and is not shown them, though an answer can tell something of what they say
       --keep-names              the names, emails, phone, address and account numbers in those files and in the agent's words stay on this computer. The model reads stand-ins such as Person A, and so does the agent. With --files it also gets a save tool, which writes a new file there with the real ones put back. It can miss a name
       --paid-by <site>          no wallet and no router: that site carries each question, sealed on this computer to the node that answers, and pays for it. --model, --invite, --holder <keypair.json>, --key <key> and --pay <keypair.json> work as they do for ${CLI} router --paid-by
   ${CLI} connect <${CLIENTS.join('|')}>   the settings a client needs to use your router
@@ -1751,21 +1751,24 @@ const listed = (ns: Note[], wide: number) => ns.map((n, i) => wrap(`${i + 1}. ${
 /** Notes that came over by a link. Shown first and kept on a yes: a line that somebody else wrote would go along with questions
  * from then on. */
 async function takeNotes(came: Note[]): Promise<void> {
-  const { all, fresh, room } = joined(ownNotes(), came), wide = Math.min(process.stdout.columns || 80, 100);
+  const wide = Math.min(process.stdout.columns || 80, 100);
+  // On the screen before anything else can go wrong: the link is used up.
   console.log(`${came.length === 1 ? 'A note' : `${came.length} notes`} came over by that link, which is used up:\n\n${listed(came, wide)}\n`);
+  const { fresh, room } = joined(ownNotes(), came);
   if (fresh.length < came.length) console.log(`${came.length - fresh.length} of them ${came.length - fresh.length === 1 ? 'is' : 'are'} here already, and ${came.length - fresh.length === 1 ? 'stays as it is' : 'stay as they are'} here.`);
   if (fresh.length > room) console.log(`${MOST_NOTES} are kept here, so ${room ? `the first ${room} of the new ones have` : 'none of the new ones has'} room. They are all still on the device they came from.`);
   const rl = createInterface({ input: process.stdin, output: process.stdout }), yes = /^y(es)?$/i.test((await rl.question('Keep them? Only if you sent them yourself: they go along with your questions. [y/N] ')).trim());
   rl.close();
   if (!yes) return console.log('Nothing was kept.');
-  keepNotes(all);
-  console.log(listed(all, wide));
+  // Read again: another window can have written one down while this one was waiting.
+  keepNotes(joined(ownNotes(), came).all);
+  console.log(listed(ownNotes(), wide));
 }
 /** `orrery notes`: what an AI should know about whoever uses this computer (ownnotes.ts). */
 async function notesCommand() {
   const [what, ...rest] = argv.slice(1).filter((a, i, all) => !a.startsWith('--') && !['--paid-by', '--rpc'].includes(all[i - 1] ?? '')), json = has('json'), notes = ownNotes(), wide = Math.min(process.stdout.columns || 80, 100), words = rest.join(' ').trim();
   const list = (ns: Note[]) => listed(ns, wide), link = linkIn(what);
-  const wrote = (next: Note[]) => { keepNotes(next); if (json) console.log(JSON.stringify({ file: notesFile(), notes: next })); else console.log(next.length ? list(next) : 'No notes are left.'); };
+  const wrote = (after: Note[]) => { keepNotes(after); const next = ownNotes(); if (json) console.log(JSON.stringify({ file: notesFile(), notes: next })); else console.log(next.length ? list(next) : 'No notes are left.'); };
   if (link) {
     if (!process.stdin.isTTY || !process.stdout.isTTY) throw new Error('a link with notes is opened at a terminal, where you see them before they are kept. The link was not used');
     if (!canKeep()) throw new Error(`nothing may be written where ${notesFile()} belongs, so the link was not used`);

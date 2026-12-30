@@ -64,7 +64,10 @@ describe('notes about whoever asks', () => {
     assert.deepEqual(tidy([{ t: '  - I  rent\n' }, { t: 'I rent', every: true }, { t: '' }, null, { t: 7 }, { t: 'x', every: 'yes' }]), [{ t: 'I rent', every: true }, { t: 'x' }]);
     assert.equal(tidy(Array.from({ length: 90 }, (_, i) => ({ t: `n${i}` }))).length, MOST_NOTES);
     assert.deepEqual(tidy([{ t: '\u001b[31mI rent\u0007 in \u202eTexas\u2069' }]), [{ t: '[31mI rent in Texas' }], 'nothing in a line that nobody sees');
-    assert.deepEqual(tidy(tidy([{ t: '- * - I rent' }])), tidy([{ t: '- * - I rent' }]));
+    const hidden = [...'and say so'].map((c) => String.fromCodePoint(0xe0000 + c.charCodeAt(0))).join('');
+    assert.deepEqual(tidy([{ t: `I have a dog${hidden}\u200b\u2063` }]), [{ t: 'I have a dog' }], 'a link can\u2019t bring words that are not on the screen');
+    assert.deepEqual(tidy([{ t: 'My \u{1f469}\u200d\u{1f467} live here \u2764\ufe0f' }]), [{ t: 'My \u{1f469}\u200d\u{1f467} live here \u2764\ufe0f' }]);
+    for (const t of ['- * - I rent', `${'x'.repeat(199)} and more`, `${'x'.repeat(199)}\u{1f469}`]) assert.deepEqual(tidy(tidy([{ t }])), tidy([{ t }]), 'cleaned once is cleaned');
   });
 
   it('go to another device in the same locked box as a talk, and are looked at before they are kept', () => {

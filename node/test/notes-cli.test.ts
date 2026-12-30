@@ -1,6 +1,6 @@
 // `orrery notes`, and the lines of it that go along with a question from a terminal.
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { fetched, leave, linkOf, secretIn } from '../src/moved.ts';
@@ -61,8 +61,22 @@ describe('orrery notes', () => {
     assert.equal(textWith(twice, [{ t: 'I rent' }]), 'I rent\nI rent\n');
     const windows = '\ufeff# mine\r\nI rent\r\n';
     assert.equal(textWith(windows, [...notesOf(windows), { t: 'I have a dog' }]), `${windows}I have a dog\r\n`);
+    // What is past the 200 letters of a line that go is still what somebody wrote.
+    const end = `${'x'.repeat(199)} I am allergic to penicillin`;
+    assert.equal(textWith(`${end}\n`, [...notesOf(end), { t: 'I have a dog' }]), `${end}\nI have a dog\n`);
+    assert.equal(textWith(`- ${end}\n`, [{ ...notesOf(end)[0]!, every: true }]), `* - ${end}\n`);
+    assert.equal(textWith(`* ${end}\n`, notesOf(end)), `${end}\n`);
+    assert.equal(textWith('* #1 fan\n', [{ t: '#1 fan' }]), '- #1 fan\n');
     writeFileSync(at('latin.txt'), Buffer.from([0x49, 0x20, 0x72, 0xe9, 0x0a]));
     assert.throws(() => ownNotes(at('latin.txt')), /is not saved as UTF-8, so its letters can't be told apart/);
+  });
+
+  it('writes through a link to where the file is kept', { skip }, async () => {
+    const h = homeWith('linked');
+    writeFileSync(at('dotfiles.txt'), 'I rent\n');
+    symlinkSync(at('dotfiles.txt'), h.file);
+    assert.equal((await run(`${h.sh} $O notes add "I have a dog"`)).code, 0);
+    assert.deepEqual([readFileSync(at('dotfiles.txt'), 'utf8'), lstatSync(h.file).isSymbolicLink()], ['I rent\nI have a dog\n', true]);
   });
 
   it('shows which lines would go with a question, and sends nothing', { skip }, async () => {
@@ -147,6 +161,7 @@ describe('notes on their way between a terminal and a browser', () => {
     const wrong = await run(`${h.sh} $O ask --talk '${link}' ${net.by} "And now?"`);
     assert.notEqual(wrong.code, 0);
     assert.match(flat(wrong.err), /that link had notes, and no talk\. It is used up, and nothing was kept: make a new one where the notes are, and open it with .* notes '<link>'/);
+    assert.match(src('src/cli.ts'), /if \(!yes\) return console\.log\('Nothing was kept\.'\);\n[^\n]+\n\s+keepNotes\(joined\(ownNotes\(\), came\)\.all\);/, 'what another window wrote meanwhile stays');
     assert.match(src('src/cli.ts'), /if \(!canKeep\(\)\) throw new Error\([^\n]+so the link was not used`\);\n\s+const came = await fromDevice\(link, process\.cwd\(\)\);\n\s+if \('notes' in came\) return takeNotes\(came\.notes\);/);
   });
 });

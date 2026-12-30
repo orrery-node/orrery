@@ -625,7 +625,7 @@ async function call(name: string, a: Json, router: string, fetchFn: Fetch, agent
         const rootHint = j.error?.code === 'weights_not_stated' && /:root-[0-9a-f]{8,64}(:|$)/i.test(String(a.model))
           ? await fetchFn(`${router}/orrery/status`).then(async (s) => (s.ok ? rootAskHint(a.model as string, ((await s.json()) as { providers?: Parameters<typeof sameFilesLines>[0] }).providers) : '')).catch(() => '')
           : '';
-        return text(`the router could not answer: ${j.error?.message ?? r.status}${reachLine(j)}${j.error?.code === 'holders_only' ? `\n${HOLDERS_ONLY_ASK_HINT}` : ''}${rootHint ? `\n${rootHint}` : ''}${task}`, true);
+        return text(`the router could not answer: ${j.error?.message ?? r.status}${reachLine(j)}${j.error?.code === 'holders_only' ? `\n${HOLDERS_ONLY_ASK_HINT}` : ''}${rootHint ? `\n${rootHint}` : ''}${own.line}${task}`, true);
       }
       const said = j.choices?.[0]?.message?.content ?? '', answer = all ? all.answer(said) : veiled ? veiled.back(said) : said;
       // The model ran out of room. A reasoning model thinks first and that counts against the cap, so the whole cap can

@@ -13,10 +13,11 @@ const sizeOf = (t: string): number => new TextEncoder().encode(JSON.stringify(t)
 type Store = { getItem(key: string): string | null; setItem(key: string, value: string): void; removeItem(key: string): void };
 const KEPT = 'orrery-notes', HEAD = 'Notes for my AI, from my other device';
 
-/** What a line can hold that nobody sees: control characters, and the marks that turn the direction of the text around. */
-const UNSEEN = /(?!\s)\p{Cc}|[\u202a-\u202e\u2066-\u2069]/gu;
+/** What a line can hold that nobody sees: control characters, the marks that turn the direction of the text around, and
+ * letters without a shape, which somebody else's link could spell a sentence with. The joints of an emoji and of Persian stay. */
+const UNSEEN = /(?!\s)\p{Cc}|(?![\u200c\u200d\ufe0e\ufe0f])\p{Default_Ignorable_Code_Point}/gu;
 /** One line of somebody's own, without what a list puts in front of it. */
-const line = (t: unknown): string => (typeof t === 'string' ? t.replace(UNSEEN, '').replace(/\s+/g, ' ').replace(/^ ?(?:[-*\u2022] )*/, '').trim().slice(0, NOTE_CHARS) : '');
+const line = (t: unknown): string => (typeof t === 'string' ? t.replace(UNSEEN, '').replace(/\s+/g, ' ').replace(/^ ?(?:[-*\u2022] )*/, '').trim().slice(0, NOTE_CHARS).replace(/[\ud800-\udbff]$/, '').trim() : '');
 /** Notes out of anything, each once. */
 export function tidy(list: unknown): Note[] {
   const out = new Map<string, Note>();
