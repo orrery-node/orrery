@@ -22,7 +22,7 @@ import { askableModels, offered, theirModels } from '@/lib/askable';
 import { parsed, readUpTo } from '@/lib/body';
 import { DEMO_MODELS, DEMO_PORT, demo, demoWalletKey, sweepIfDue, warm, type Demo } from '@/lib/demo';
 import { fromElsewhere, notFromThere } from '@/lib/elsewhere';
-import { ASKS, Largest, limitsAt, nextDay, OnPages, Programs, Spoken, SPOKEN_CAP, waitSeconds } from '@/lib/free';
+import { ASKS, Largest, limitsAt, nextDay, OnPages, Programs, Spoken, SPOKEN_CAP, SPOKEN_EACH, waitSeconds } from '@/lib/free';
 import { holders } from '@/lib/holderpool';
 import { TEAM_NODES } from '@/lib/genesis-rows';
 import { ORRERY_FACTS } from '@/lib/facts';
@@ -91,6 +91,7 @@ const said = new Map<string, number[]>();
 function allowSaid(ip: string): string | null {
   const over = full(), mine = (said.get(ip) ?? []).filter((t) => Date.now() - t < WINDOW_MS);
   if (over) return over;
+  if (spoken.of(ip) >= SPOKEN_EACH) return 'This address has had its part of today\u2019s writing down. It starts again at 00:00 UTC. You can still type.';
   if (mine.length >= ASKS.said) return 'That is as often as this site writes down what somebody says. Type it, or try again in ten minutes.';
   said.set(ip, [...mine, Date.now()]);
   day.n += 1;
@@ -149,7 +150,8 @@ async function sealTargets(model: string | null, only: string | null, bytes: num
 let files = 0;
 const FILES_AT_ONCE = 2;
 /** Recordings that are being written down right now. One takes a few seconds. */
-let tapes = 0;
+/** Whose recordings are being written down. Somebody who stopped one and began again has two of them. */
+const tapes: string[] = [];
 const TAPES_AT_ONCE = 4;
 
 /** Carries one sealed question to its node and the boxes of its answer back. */
@@ -169,7 +171,8 @@ async function sealed(req: Request, given: unknown, pass: unknown, more: unknown
   const box = req.headers.has(BOX_HEADER);
   if (voice && (box || pass !== undefined)) return json(400, { error: 'Recordings are written down on orrerynode.com/try.' });
   const file = isFile(s) && !voice;
-  if (voice && tapes >= TAPES_AT_ONCE) return json(503, { error: 'Other people are speaking right now. Try again in a few seconds, or type it.' });
+  if (voice && tapes.filter((x) => x === who.visitor).length >= 2) return json(503, { error: 'What you said before is still being written down. Try again in a few seconds, or type it.' });
+  if (voice && tapes.length >= TAPES_AT_ONCE) return json(503, { error: 'Other people are speaking right now. Try again in a few seconds, or type it.' });
   if (file && files >= FILES_AT_ONCE) return json(503, { error: 'Other people\u2019s files are being read right now. Try again in a minute.' });
   // A question from a box on another website. The list it was given has none of the largest models on it.
   if (box && large(await demo().catch(() => null), s.model, s.to)) return json(400, { error: 'That model answers on orrerynode.com/try.' });
@@ -181,8 +184,8 @@ async function sealed(req: Request, given: unknown, pass: unknown, more: unknown
   const together = pass === undefined && !voice && cost !== 1;
   if (together) sets.take(ip, set, s.model);
   if (file) files += 1;
-  if (voice) tapes += 1;
-  const leave = () => { if (file) files -= 1; if (voice) tapes -= 1; };
+  if (voice) tapes.push(ip);
+  const leave = () => { if (file) files -= 1; if (voice) tapes.splice(tapes.indexOf(ip), 1); };
   const back = (status: number, error: string) => {
     leave();
     return json(status, { error });
@@ -194,7 +197,7 @@ async function sealed(req: Request, given: unknown, pass: unknown, more: unknown
     const took = club?.take(pass) ?? 'not today\u2019s';
     if (took !== 'taken') return back(409, took === 'used' ? 'That pass was used already.' : 'That pass is not one of today\u2019s.');
   }
-  const everybody = { spent: () => d.channels.todaySpent() - (club?.spent() ?? 0n), cap: DAY_CAP, over: 'The demo has spent its $0.50 for today. Run your own router with npx -y orrery-node router.', paid: () => undefined }, all = box ? onPages.purse(programs.purse(everybody)) : voice ? spoken.purse(everybody) : page(req) ? everybody : programs.purse(everybody), purse = large(d, s.model, s.to) ? largest.purse(all) : all;
+  const everybody = { spent: () => d.channels.todaySpent() - (club?.spent() ?? 0n), cap: DAY_CAP, over: 'The demo has spent its $0.50 for today. Run your own router with npx -y orrery-node router.', paid: () => undefined }, all = box ? onPages.purse(programs.purse(everybody)) : voice ? spoken.purse(everybody, ip) : page(req) ? everybody : programs.purse(everybody), purse = large(d, s.model, s.to) ? largest.purse(all) : all;
   if ((!page(req) || box) && pass === undefined && purse.spent() + capFor(s.to, TEAM_NODES) > purse.cap) {
     const price = desk && await handOver(desk, given, { ...who, payment: null, first: 'This site has paid for its share of today.' });
     uncount(ip);

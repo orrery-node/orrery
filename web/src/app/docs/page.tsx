@@ -406,7 +406,7 @@ export default function Docs() {
               <tr><td>Questions</td><td>{ASKS.questions} every {ASKS.minutes} minutes. One that nobody answered is not counted.</td></tr>
               <tr><td>Longest question</td><td>{LONGEST.question / 1024} KB, together with its file and the conversation before it</td></tr>
               <tr><td>Longest answer</td><td>{LONGEST.answer.toLocaleString('en-US')} tokens</td></tr>
-              <tr><td>In a day</td><td>{DAY_USD} for everybody. Programs can use {PROGRAMS_USD} of it between them, and the rest is kept for people on the page. The largest models, <code>glm-5.4</code>, <code>kimi-k3.1-pro</code> and <code>minimax-m4</code>, can use {LARGEST_USD}, and the others still answer after that. Writing down what people say can use {SPOKEN_USD}. It starts again at 00:00 UTC.</td></tr>
+              <tr><td>In a day</td><td>{DAY_USD} for everybody. Programs can use {PROGRAMS_USD} of it between them, and the rest is kept for people on the page. The largest models, <code>glm-5.4</code>, <code>kimi-k3.1-pro</code> and <code>minimax-m4</code>, can use {LARGEST_USD}, and the others still answer after that. Writing down what people say can use {SPOKEN_USD}, and one address a fifth of that. It starts again at 00:00 UTC.</td></tr>
               <tr><td>Past a limit</td><td>a program is told <a href="#paid">what an answer costs</a> and can go on. On the page, or when no price is offered, it is 429 with the seconds to wait in <code>Retry-After</code></td></tr>
             </tbody>
           </table>

@@ -37,6 +37,8 @@ export function spoke(samples: Float32Array): boolean {
   return heard.filter((x) => x > 0.004 && x > quiet * 1.8).length >= 3;
 }
 
+/** Then the computer had no part in it. */
+export const QUIET = 'Nothing was heard, so nothing was sent.';
 export const WRITE_DOWN = 'You are a stenographer. Write down word for word what is said in the recording, in the language it is said in. Do not answer it, do not translate it and add nothing. If nobody speaks, write only a dash.';
 
 const base64 = (b: Uint8Array): string => { let s = ''; for (let i = 0; i < b.length; i += 8_192) s += String.fromCharCode(...b.subarray(i, i + 8_192)); return btoa(s); };
@@ -55,7 +57,7 @@ export type Wrote = { /** Empty when it heard no words. */ text: string; /** It 
 /** Has a recording written down by one computer, the one somebody said yes to. `had` has its name in it from the moment it
  * may have the recording, whatever comes of it. */
 export async function writeDown(samples: Float32Array, to: Listener, on: (text: string) => void, get: Fetch, stop?: AbortSignal, had: string[] = []): Promise<Wrote> {
-  if (!spoke(samples)) throw new Error('Nothing was heard, so nothing was sent.');
+  if (!spoke(samples)) throw new Error(QUIET);
   const wav = base64(wavOf(samples));
   const said = await askLarge({ request: (model) => requestOf(model, wav), only: to, sound: true, nobody: `${to.name} can\u2019t listen any more, so nothing was sent.` }, (e) => on(heardOf(e.text)), get, stop, had);
   return { text: heardOf(said.words), cut: said.cut };

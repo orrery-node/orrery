@@ -28,7 +28,7 @@ class Share {
   private units = 0n;
   private readonly most: bigint;
   private readonly over: string;
-  private readonly now: () => number;
+  protected readonly now: () => number;
   constructor(most: bigint, over: string, now: () => number) {
     this.most = most;
     this.over = over;
@@ -77,10 +77,24 @@ export class Largest extends Share {
   }
 }
 
+/** As much of it as one address gets, a hundred recordings or so. Nobody can see what is in a box, so nobody gets all of it. */
+export const SPOKEN_EACH = SPOKEN_CAP / 5n;
 /** What has gone to writing down today. */
 export class Spoken extends Share {
+  private readonly each = new Map<string, bigint>();
+  private today = 0;
   constructor(now: () => number = Date.now) {
     super(SPOKEN_CAP, 'This site has paid for as much writing down as it does in a day. It starts again at 00:00 UTC. You can still type.', now);
+  }
+  /** What one address has had of it. */
+  of(address: string): bigint {
+    const day = nextDay(this.now());
+    if (day !== this.today) { this.today = day; this.each.clear(); }
+    return this.each.get(address) ?? 0n;
+  }
+  override purse(all: Purse, address = ''): Purse {
+    const p = super.purse(all);
+    return { spent: p.spent, cap: p.cap, get over() { return p.over; }, paid: (cost) => { this.each.set(address, this.of(address) + cost); p.paid(cost); } };
   }
 }
 

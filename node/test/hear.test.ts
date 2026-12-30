@@ -7,7 +7,7 @@ import { signerOf } from '../src/keys.ts';
 import { estimateInputTokens, LEAST_SOUND_TOKENS, SOUND_CHARS_PER_TOKEN, SQUEEZED_CHARS_PER_TOKEN } from '../src/pricing.ts';
 import { encrypt, mlkemKey, mlkemMessage, newEnclaveKey, openRequest, padFrame, wireMessage, type SealedBox } from '../src/seal.ts';
 import { heardOf, MOST_SECONDS, RATE, records, requestOf, spoke, tape, wavOf, WRITE_DOWN, writeDown, type Taped } from '../../web/src/lib/hear.ts';
-import { Spoken, SPOKEN_CAP } from '../../web/src/lib/free.ts';
+import { Spoken, SPOKEN_CAP, SPOKEN_EACH } from '../../web/src/lib/free.ts';
 import { SOUND_OUT } from '../../web/src/lib/newcomers.ts';
 import { NotNow } from '../../web/src/lib/notnow.ts';
 import { DAY_CAP, OURS_CAP_UNITS } from '../../web/src/lib/passon.ts';
@@ -202,7 +202,7 @@ describe('the page', () => {
     assert.match(mic, /It goes to that computer and to no other of the network, in a box only that one opens, and it hears your voice\./);
     assert.match(mic, /\{who\.name\}, a computer \{who\.outside \? 'somebody else runs' : 'we run'\}, can write down what you say\./);
     assert.match(mic, /\{who\.outside \? '' : ' So does the host that runs the model for us, one that is listed as storing nothing\.'\}/, 'ours is not the only one that hears it');
-    assert.match(mic, /if \(tape\.agreed\(by\)\) return record\(by\);\s+setWho\(by\);\s+setAt\('far'\);/);
+    assert.match(mic, /if \(by && tape\.agreed\(by\)\) return record\(by\);\s+if \(!by\) \{[^]*?\n    \}\n    \/\/[^\n]+\n    setWho\(by\);\s+setAt\('far'\);/, 'and one that had to be looked for is asked about, whoever it is');
     assert.equal(mic.match(/tape\.start\(|\brecord\(/g)?.length, 3, 'after a yes from before, from the yes itself, and from nowhere else');
     assert.match(mic, /if \(at !== 'idle' \|\| tape\.at !== 'idle'\) line\.current\?\.scrollIntoView\(\{ block: 'nearest' \}\)/, 'where a phone would have it below the screen');
     assert.match(mic, /Listening\. What you say goes to \{tape\.to\}\./, 'and it says so for as long as it is on');
@@ -214,13 +214,14 @@ describe('the page', () => {
     assert.match(tapes, /agreed: \(l: Listener\) => agreed === l\.address,/);
     assert.match(tapes, /await writeDown\(got\.samples, by, /);
     assert.match(mic, /const giveUp = \(\) => \{ known = null; gaveUp = true; tape\.forget\(\); \};/, 'also when it was the browser that listened until now');
-    assert.match(mic, /onClick=\{\(\) => \{ tape\.forget\(\); void other\(\); \}\}>Another way</);
+    assert.match(mic, /\{way && <button [^\n]*onClick=\{\(\) => \{ button\.current\?\.focus\(\); tape\.forget\(\); void other\(\); \}\}>Another way</, 'also when the last one could not do it');
   });
 
   it('keeps the button when a computer could not do it, and finds out who can at the next press', () => {
-    assert.match(tapes, /\n          setNow\(null\);\n          over\(/, 'the one that failed is not offered again as if nothing had been');
+    assert.match(tapes, /if \(!line && why !== QUIET\) setNow\(null\);\n          over\(/, 'the one that failed is not offered again as if nothing had been, and a quiet room or a lost connection is not its doing');
     assert.match(tapes, /if \(far\) ever\.current = true;/);
-    assert.match(mic, /if \(!by\) \{\s+setAt\('looking'\);[^]*?by = await tape\.look\(\);[^]*?if \(left\(was\)\) return;\s+if \(!by\) return setSays\(NOBODY\);/);
+    assert.match(mic, /if \(!by\) \{\s+setAt\('finding'\);[^]*?by = await tape\.look\(\)[^]*?if \(left\(was\)\) return;\s+if \(!by\) return setSays\(lost \? NO_LINE : NOBODY\);/);
+    assert.match(mic, /at === 'finding' \? <p>Looking for a computer that can listen\.<\/p>/);
     assert.equal(tapes.match(/fetch\('\/api\/try\?still=1', \{ signal: AbortSignal\.timeout\(8_000\) \}\)/g)?.length, 1, 'and nothing is asked before that press');
   });
 
@@ -277,8 +278,9 @@ describe('what the site counts', () => {
     assert.match(route, /: voice \? allowSaid\(ip\) : !cost \? null : allow\(ip, cost\);/);
     assert.match(route, /if \(mine\.length >= ASKS\.said\) return /);
     assert.match(route, /if \(voice\) unsaid\(ip\);\s+else if \(pass === undefined\)/, 'one that brought no words is not counted');
-    assert.match(route, /if \(voice && tapes >= TAPES_AT_ONCE\) return json\(503,/);
-    assert.match(route, /if \(file\) files -= 1; if \(voice\) tapes -= 1;/);
+    assert.match(route, /if \(voice && tapes\.length >= TAPES_AT_ONCE\) return json\(503,/);
+    assert.match(route, /if \(voice && tapes\.filter\(\(x\) => x === who\.visitor\)\.length >= 2\) return json\(503,/);
+    assert.match(route, /if \(file\) files -= 1; if \(voice\) tapes\.splice\(tapes\.indexOf\(ip\), 1\);/);
   });
   it('holds what goes wrong with recordings against recordings, and nobody is kept from typing for it', () => {
     assert.match(route, /held = voice \? `\$\{ip\} said` : ip,/);
@@ -298,8 +300,21 @@ describe('what the site counts', () => {
     while (purse.spent() + OURS_CAP_UNITS <= purse.cap) purse.paid(OURS_CAP_UNITS);
     assert.deepEqual([units, spoken.spent()], [SPOKEN_CAP, SPOKEN_CAP]);
     assert.match(purse.over, /^This site has paid for as much writing down as it does in a day\..+You can still type\.$/);
-    assert.match(route, /: voice \? spoken\.purse\(everybody\) : page\(req\) \? everybody/);
+    assert.match(route, /: voice \? spoken\.purse\(everybody, ip\) : page\(req\) \? everybody/);
     assert.match(route, /const hears = spoken\.spent\(\) \+ OURS_CAP_UNITS > SPOKEN_CAP \? null : whoListens\(/, 'and then the page offers nobody');
+  });
+  it('gives one address a fifth of that at most, and all of them a new day', () => {
+    let at = Date.UTC(2026, 11, 30, 23, 59);
+    const spoken = new Spoken(() => at), all = { spent: () => 0n, cap: DAY_CAP, over: '', paid: () => undefined };
+    spoken.purse(all, 'one').paid(15_000n);
+    spoken.purse(all, 'one').paid(6_000n);
+    spoken.purse(all, 'two').paid(1_000n);
+    assert.deepEqual([spoken.of('one') >= SPOKEN_EACH, spoken.of('two'), spoken.of('three'), spoken.spent()], [true, 1_000n, 0n, 22_000n]);
+    at += 120_000;
+    assert.deepEqual([spoken.of('one'), spoken.spent()], [0n, 0n]);
+    assert.match(route, /if \(spoken\.of\(ip\) >= SPOKEN_EACH\) return 'This address has had its part of today\\u2019s writing down\./);
+    // Two boxes at once of the dearest kind, begun just before that, and most of the day's money is still there for others.
+    assert.ok(SPOKEN_EACH + OURS_CAP_UNITS * 2n < SPOKEN_CAP * 7n / 10n);
   });
   it('waits half a minute for it at most, and its words fit what is asked for', () => {
     assert.equal(requestOf('m', 'x').max_tokens, SOUND_OUT);

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { alone } from '@/lib/aloud';
-import { MOST_SECONDS, records, tape, writeDown, type Taped, type Tape } from '@/lib/hear';
+import { MOST_SECONDS, QUIET, records, tape, writeDown, type Taped, type Tape } from '@/lib/hear';
 import type { Listener } from '@/lib/passon';
 
 const WHY: Record<Exclude<Taped['why'], 'done' | 'long'>, string> = {
@@ -33,11 +33,13 @@ export function useTape(value: string, set: (v: string) => void, most: number, g
     return () => { away.current = true; on.current?.drop(); sent.current?.abort(); };
   }, []);
   useEffect(() => setNow(undefined), [given]);
-  /** Who can listen now, asked when whoever was named could not do it. */
+  /** Who can listen now, asked when whoever was named could not do it. Throws when this site can't be asked. */
   const look = async (): Promise<Listener | null> => {
-    const s = (await fetch('/api/try?still=1', { signal: AbortSignal.timeout(8_000) }).then((r) => r.json()).catch(() => ({}))) as { hears?: Listener };
-    if (!away.current) setNow(s.hears ?? null);
-    return s.hears ?? null;
+    const r = await fetch('/api/try?still=1', { signal: AbortSignal.timeout(8_000) });
+    if (!r.ok) throw new Error(`${r.status}`);
+    const { hears = null } = (await r.json()) as { hears?: Listener };
+    if (!away.current) setNow(hears);
+    return hears;
   };
   /** The microphone is off from here on, whether somebody pressed or the time was up. */
   const writing = () => { through.current = true; off.current = performance.now(); setAt('writing'); };
@@ -69,8 +71,9 @@ export function useTape(value: string, set: (v: string) => void, most: number, g
           const heard = had.length ? ` ${by.name} may have heard you.` : '', pressed = go.signal.reason === PRESSED;
           if (!go.signal.aborted || pressed) set(before);
           if (go.signal.aborted) return over(heard ? `That was stopped.${heard}` : pressed ? STOPPED : null);
-          setNow(null);
-          over(`${e instanceof TypeError ? 'The connection broke off.' : (e as Error).message}${heard}`);
+          const line = e instanceof TypeError, why = line ? 'The connection broke off.' : (e as Error).message;
+          if (!line && why !== QUIET) setNow(null);
+          over(`${why}${heard}`);
         }
       },
     });

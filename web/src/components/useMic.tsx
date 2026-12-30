@@ -16,7 +16,7 @@ const SAYS: Record<Ended, string> = {
   failed: 'Your browser stopped writing it down. You can press the microphone again.',
 };
 const CANT = 'Your browser can\u2019t write down your language on this device, so the microphone stays off.';
-const NOBODY = 'No computer can listen right now. Try again later, or type it.';
+const NOBODY = 'This page has nobody who can listen right now. You can type it, or try again later.', NO_LINE = 'This page could not find out who can listen. Check your connection, or type it.';
 
 /** What this browser can do, once somebody has pressed. Not before: a few browsers built on Chrome have the names for this and
  * nothing behind them, and there the question alone can bring the page down. */
@@ -30,7 +30,7 @@ let gaveUp = false;
  * and writes the words back into the field (useTape). It is also there for whoever would rather not get a language first.
  * Without one the microphone never goes on. */
 export function useMic(value: string, set: (v: string) => void, { most = 400, off = false, far }: { most?: number; off?: boolean; far?: Listener } = {}) {
-  const [can, setCan] = useState(false), [lang, setLang] = useState(''), [at, setAt] = useState<'idle' | 'looking' | 'ask' | 'getting' | 'opening' | 'on' | 'far'>('idle'), [says, setSays] = useState<string | null>(null), [heard, setHeard] = useState('');
+  const [can, setCan] = useState(false), [lang, setLang] = useState(''), [at, setAt] = useState<'idle' | 'looking' | 'finding' | 'ask' | 'getting' | 'opening' | 'on' | 'far'>('idle'), [says, setSays] = useState<string | null>(null), [heard, setHeard] = useState('');
   const ear = useRef<Listening | null>(null), away = useRef(false), button = useRef<HTMLButtonElement>(null), fetchIt = useRef<HTMLButtonElement>(null), blocked = useRef(off), changed = useRef(0), why = useId(), yes = useRef<HTMLButtonElement>(null), line = useRef<HTMLDivElement>(null), [who, setWho] = useState<Listener | null>(null);
   const tape = useTape(value, set, most, far, (says, words) => { setSays(says); setHeard(words); }), there = tape.can ? tape.far : null, way = (tape.can && tape.ever) || tape.at !== 'idle';
   blocked.current = off;
@@ -90,16 +90,18 @@ export function useMic(value: string, set: (v: string) => void, { most = 400, of
   /** The one this page knows of or, where that one could not do it, whoever can now. Nobody hears anything before a yes. */
   const other = async () => {
     let by = there;
+    if (by && tape.agreed(by)) return record(by);
     if (!by) {
-      setAt('looking');
+      setAt('finding');
       const was = changed.current;
-      by = await tape.look();
+      let lost = false;
+      by = await tape.look().catch(() => { lost = true; return null; });
       if (away.current) return;
       setAt('idle');
       if (left(was)) return;
-      if (!by) return setSays(NOBODY);
+      if (!by) return setSays(lost ? NO_LINE : NOBODY);
     }
-    if (tape.agreed(by)) return record(by);
+    // After a while of looking it doesn't go on by itself, a yes from before or not: nobody would know from when it listens.
     setWho(by);
     setAt('far');
   };
@@ -151,7 +153,7 @@ export function useMic(value: string, set: (v: string) => void, { most = 400, of
     setSays(now?.here ? `${lang} is on this device now. Press the microphone and speak.` : `Your browser didn\u2019t get ${lang}. ${there ? `Press the microphone again, and ${there.name} can listen instead.` : 'You can try again later.'}`);
   };
 
-  const here = can && known !== 'nothing' && !(gaveUp && way), writing = tape.at === 'writing', on = at === 'on' || at === 'opening' || tape.at === 'opening' || tape.at === 'taping', waits = at === 'looking' || at === 'getting', does = on ? 'Stop listening' : writing ? 'Stop writing it down' : 'Say it out loud', shown = heard && heard === value ? heard : '';
+  const here = can && known !== 'nothing' && !(gaveUp && way), writing = tape.at === 'writing', on = at === 'on' || at === 'opening' || tape.at === 'opening' || tape.at === 'taping', waits = at === 'looking' || at === 'finding' || at === 'getting', does = on ? 'Stop listening' : writing ? 'Stop writing it down' : 'Say it out loud', shown = heard && heard === value ? heard : '';
   return {
     typed,
     button: (here || way) && (
@@ -171,6 +173,7 @@ export function useMic(value: string, set: (v: string) => void, { most = 400, of
             : at === 'on' ? <p>Listening for {lang}. Your browser writes it down on this device.</p>
             : tape.at === 'taping' ? <p>Listening. What you say goes to {tape.to}. Press the microphone again when you are through.<span className="mic__left" aria-hidden="true" style={{ animationDuration: `${MOST_SECONDS}s` }} /></p>
             : tape.at === 'writing' ? <p>The microphone is off. What you said is locked for {tape.to}, which writes it down. Press the button again to stop that.</p>
+            : at === 'finding' ? <p>Looking for a computer that can listen.</p>
             : at === 'getting' ? <p>Your browser is getting {lang}. That happens once.</p>
             : says && at === 'idle' ? <p>{shown && <span className="sr">Heard: {shown} </span>}{says}</p> : null}
         </div>
@@ -179,7 +182,7 @@ export function useMic(value: string, set: (v: string) => void, { most = 400, of
             <p id={why}>Your browser can write down what you say on this device, and your voice doesn&apos;t have to leave it. For that it needs {lang}, once, from whoever makes your browser.</p>
             <div className="notes__do">
               <button ref={fetchIt} type="button" className="pill" aria-describedby={why} onClick={() => void get()}>Get {lang}</button>
-              {there && <button type="button" className="pill pill--gray" onClick={() => { tape.forget(); void other(); }}>Another way</button>}
+              {way && <button type="button" className="pill pill--gray" onClick={() => { button.current?.focus(); tape.forget(); void other(); }}>Another way</button>}
               <button type="button" className="pill pill--gray" onClick={() => { setAt('idle'); button.current?.focus(); }}>Not now</button>
             </div>
           </>

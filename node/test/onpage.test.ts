@@ -234,7 +234,7 @@ describe('what the site pays for answers on other websites', () => {
   it('is counted by a header the box sends', () => {
     assert.match(web('src/components/useAsk.ts'), /onPage \? \{ \.\.\.init, headers: \{ \.\.\.init\.headers, \[BOX_HEADER\]: '1' \} \} : init/);
     assert.match(web('src/components/PageBox.tsx'), /useAsk\(null, null, null, true\)/);
-    assert.match(web('src/app/api/try/route.ts'), /all = box \? onPages\.purse\(programs\.purse\(everybody\)\) : voice \? spoken\.purse\(everybody\) : page\(req\) \? everybody : programs\.purse\(everybody\)/);
+    assert.match(web('src/app/api/try/route.ts'), /all = box \? onPages\.purse\(programs\.purse\(everybody\)\) : voice \? spoken\.purse\(everybody, ip\) : page\(req\) \? everybody : programs\.purse\(everybody\)/);
     assert.equal(BOX_HEADER, 'x-orrery-box');
   });
 

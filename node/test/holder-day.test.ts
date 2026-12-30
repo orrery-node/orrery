@@ -194,7 +194,7 @@ describe('the site', () => {
     assert.match(branch, /: !cost \? null : allow\(ip, cost\);/, 'and what costs nothing is not counted');
     assert.match(branch, /together = pass === undefined && /, 'nor does it join a set of the address\u2019s own');
     assert.match(branch, /purse: pass === undefined \? purse : club!\.purse\(\)/);
-    assert.match(branch, /all = box \? onPages\.purse\(programs\.purse\(everybody\)\) : voice \? spoken\.purse\(everybody\) : page\(req\) \? everybody : programs\.purse\(everybody\),/, 'a page asks from what everybody shares, a program from its part of that, and a box on another website from its part of the programs\u2019');
+    assert.match(branch, /all = box \? onPages\.purse\(programs\.purse\(everybody\)\) : voice \? spoken\.purse\(everybody, ip\) : page\(req\) \? everybody : programs\.purse\(everybody\),/, 'a page asks from what everybody shares, a program from its part of that, and a box on another website from its part of the programs\u2019');
     assert.match(branch, /todaySpent\(\) - \(club\?\.spent\(\) \?\? 0n\)/, 'and what holders were answered for does not use up what everybody shares');
     assert.match(branch, /else club\?\.back\(pass\);/);
     assert.ok(branch.indexOf('past.get(held)') > 0 && branch.indexOf('past.get(held)') < branch.indexOf('club?.take(pass)'));
