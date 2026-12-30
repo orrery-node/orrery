@@ -1,10 +1,10 @@
 // A talk that goes on on another device, from a terminal and to one: `orrery ask --talk boss.txt --phone` leaves it with
-// orrerynode.com, locked, and draws the link as a code; `orrery ask --talk <link>` fetches one that a browser left (moved.ts).
+// the site named with --paid-by, locked, and draws the link as a code; `orrery ask --talk <link>` fetches one that a browser left (moved.ts).
 import { accessSync, constants, existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { stoodIn } from './findprivate.ts';
 import { ed25519Verify } from './keys.ts';
-import { fetched, GO, leave, secretIn, USED } from './moved.ts';
+import { fetched, GO, leave, linkOf, secretIn, USED } from './moved.ts';
 import { withFitting } from './signedtalk.ts';
 import { isTalk, talkName, talkOf, talkText, type Talk } from './talk.ts';
 
@@ -19,7 +19,8 @@ export function staysHere(talk: Talk): string | null {
 export async function toDevice(talk: Talk, site: string, get: typeof fetch = fetch): Promise<{ link: string; until: number }> {
   const why = staysHere(talk);
   if (why) throw new Error(why);
-  return leave(talkText(await withFitting(talk, ed25519Verify, stoodIn(talk)), 'kept by orrery ask'), { site, get });
+  const { secret, until } = await leave(talkText(await withFitting(talk, ed25519Verify, stoodIn(talk)), 'kept by orrery ask'), { site, get });
+  return { link: linkOf(secret, site), until };
 }
 
 /** The link in what was typed: the site and the secret. Null for the name of a file. */

@@ -24,7 +24,8 @@ const keyOf = async (secret: string) => crypto.subtle.importKey('raw', await mad
 
 /** What the site calls the box. It is made from the secret, and says nothing about it. */
 export const nameOf = async (secret: string): Promise<string> => url64(await made(secret, 'name', 16));
-export const linkOf = (secret: string, site = 'https://orrerynode.com'): string => `${site}/try${GO}${secret}`;
+/** The link for the other device, to the page of the site that has the box. */
+export const linkOf = (secret: string, site: string): string => `${site}/try${GO}${secret}`;
 export const secretIn = (hash: string): string | null => SECRET.exec(hash)?.[1] ?? null;
 
 const through = (b: Bytes, by: CompressionStream | DecompressionStream) => new Blob([b]).stream().pipeThrough(by as ReadableWritablePair<Bytes, Bytes>);
@@ -64,11 +65,11 @@ const at = async (method: 'PUT' | 'POST', body: unknown, { site = '', get = fetc
   }
 };
 
-/** Leaves a talk there, locked, and gives the link that opens it. */
-export async function leave(text: string, way: Way = {}): Promise<{ link: string; until: number }> {
+/** Leaves a talk there, locked, and gives the secret that opens it. */
+export async function leave(text: string, way: Way = {}): Promise<{ secret: string; until: number }> {
   const { secret, name, box } = await lock(text), r = await at('PUT', { name, box }, way);
   if (!r.ok) throw new Error(((await r.json().catch(() => null)) as { error?: string } | null)?.error ?? 'The talk could not be left there. Try again in a moment.');
-  return { link: linkOf(secret, way.site), until: Date.now() + MINUTES * 60_000 };
+  return { secret, until: Date.now() + MINUTES * 60_000 };
 }
 
 /** Fetches it on the other device and opens it there. After this the site has no box either. */

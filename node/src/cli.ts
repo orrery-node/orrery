@@ -186,7 +186,7 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
       --statements <folder>  the same for all the files in a folder at once: the CSV files or the monthly PDFs a bank gives, of one account or of several. They are put together on this computer, and what a card was paid from the account is left out
       --folder <folder>  one question about everything in a folder: contracts, bills, letters, notes. The PDF, Word, email, text and CSV files in it and in the folders inside it are read and searched on this computer, and only the parts that are close to the question go, each file under a number. The answer names the files. --look prints what would go, and sends nothing: ${CLI} ask --folder ~/Documents/contracts "Which of these renew on their own?"
       --talk <file>    keeps the talk in a file on this computer and goes on with it the next time: the question goes back to the computer that heard the rest, with what was said. It is plain text, with the file you asked about in it and the real names. orrerynode.com/try saves and opens the same file. When that computer is off, --another lets another one read the talk and go on: ${CLI} ask --talk boss.txt "And what do I say on Monday?"
-      --phone          with --talk: draws a code in the terminal to point a phone at, and the whole talk opens there and goes on. It is locked on this computer. orrerynode.com holds the box for up to ten minutes and has no key to it, because the key is in the link alone, and the link works once. The other way round, --talk takes the link that Continue on another device gives in a browser, and keeps the talk in a file here: ${CLI} ask --talk boss.txt --phone
+      --phone          with --talk: draws a code in the terminal to point a phone at, and the whole talk opens there and goes on. It is locked on this computer. The site named with --paid-by holds the box for up to ten minutes and has no key to it, because the key is in the link alone, and the link works once. The other way round, --talk takes the link that Continue on another device gives in a browser, and keeps the talk in a file here: ${CLI} ask --paid-by orrerynode.com --talk boss.txt --phone
       --each <folder>  the same question about every file in a folder, each file sealed and asked about on its own, and the answers in one table. --columns "vendor, date, total" names what to look for, --out invoices.csv is the table, and the same command goes on where it stopped. A number or a date that is not in its file is named in the last column: ${CLI} ask --each ~/invoices --columns "vendor, date, total" --out invoices.csv
       --budget <usd>  with --each and your own router: the most all of it may cost
       a lab report (the PDF of a blood test) first gets the results in it that are outside their range printed, with what each test measures. The tests, their numbers and ranges go with a question, and no other line of the report ever does: ${CLI} ask < results.pdf
@@ -1803,8 +1803,9 @@ async function askNetwork() {
   const book = has('talk') ? openBook(came ?? (flag('talk') && expand(flag('talk')!))) : null, going = book?.talk ?? null, paper = going?.turns.find((t) => t.file)?.file ?? null;
   for (const f of ['folder', 'statements', 'look']) if (book && has(f)) throw new Error(`--${f} does not go with --talk, which keeps one talk and the file it is about`);
   if (going && has('was')) throw new Error(`${book!.name} goes on with what is in it. For another contract, start another talk`);
-  if (has('phone') && !book) throw new Error(`--phone goes with --talk and the file the talk is in: ${CLI} ask --talk boss.txt --phone`);
-  if (has('phone') && !going && !question) throw new Error(`nothing was said in ${book!.name} yet. Ask something first: ${CLI} ask --talk ${book!.name} --phone "<question>"`);
+  if (has('phone') && !book) throw new Error(`--phone goes with --talk and the file the talk is in: ${CLI} ask --paid-by orrerynode.com --talk boss.txt --phone`);
+  if (has('phone') && !going && !question) throw new Error(`nothing was said in ${book!.name} yet. Ask something first: ${CLI} ask --paid-by orrerynode.com --talk ${book!.name} --phone "<question>"`);
+  if (has('phone') && !has('paid-by')) throw new Error(`--phone needs the site that holds the locked talk until your phone has it: ${CLI} ask --paid-by orrerynode.com --talk ${book!.name} --phone`);
   if (has('another') && !going) throw new Error('--another goes with --talk and a talk that has begun: another computer reads it and goes on');
   // Only a pipe or a file is waited for: a program that starts this one may leave its standard input open and empty.
   let from: ReturnType<typeof fstatSync> | null = null;
@@ -1900,11 +1901,11 @@ async function askNetwork() {
   const said = (label: string, t: string) => { if (!json) process.stderr.write(`${row(label, t, wide, ink)}\n`); };
   /** The talk as it stands, for another device: the link, and in a terminal the code of it to point a phone at. */
   const phone = async (talk: Talk) => {
-    const here = site && /^(127\.0\.0\.1|localhost)$/.test(site.hostname) ? site.origin : 'https://orrerynode.com', { link: to, until } = await toDevice(talk, here), clock = new Date(until).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+    const { link: to, until } = await toDevice(talk, site!.origin), clock = new Date(until).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
     if (json) return { link: to, until: new Date(until).toISOString() };
     if (process.stderr.isTTY) process.stderr.write(`\n${qrText(to)}\n\n`);
     said('phone', `${process.stderr.isTTY ? 'point its camera at the code, or open' : 'open'} ${to}`);
-    said('works', `once, until ${clock}. The talk was locked on this computer: ${here.replace(/^https?:\/\//, '')} holds the box until then, and the key is in the link alone. Whoever has the link can open it`);
+    said('works', `once, until ${clock}. The talk was locked on this computer: ${site!.host} holds the box until then, and the key is in the link alone. Whoever has the link can open it`);
     return null;
   };
   if (moves) {
@@ -2076,7 +2077,7 @@ async function askNetwork() {
       const q = (await rl.question('> ')).trim();
       if (!q) return;
       process.stdout.write('\n');
-      const why = q === '/another' ? noOther({ site: !!site, turns }) : q === '/phone' && (!heard || !turns.length) ? 'ask something first, and then /phone takes it along' : null;
+      const why = q === '/another' ? noOther({ site: !!site, turns }) : q === '/phone' && !site ? `your router pays here, and /phone needs a site to hold the locked talk: ${CLI} ask --paid-by orrerynode.com --talk <file> --phone` : q === '/phone' && (!heard || !turns.length) ? 'ask something first, and then /phone takes it along' : null;
       if (why) said('note', why);
       else if (q === '/phone') await phone(asTalk()).catch((e: Error) => said('not sent', e.message));
       else await once(q === '/another' ? turns[0].q : q, q === '/another').catch((e: Error) => said('no answer', e.message));

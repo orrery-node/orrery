@@ -49,6 +49,10 @@ describe('a talk that leaves a terminal for a phone', () => {
       assert.notEqual(r.code, 0);
       assert.match(r.err.replace(/\s+/g, ' '), why);
     }
+    writeFileSync(at('here.txt'), talkText(talk()));
+    const nowhere = await run('$O ask --talk here.txt --phone');
+    assert.notEqual(nowhere.code, 0);
+    assert.match(nowhere.err.replace(/\s+/g, ' '), /--phone needs the site that holds the locked talk until your phone has it: .+ --paid-by orrerynode\.com --talk here\.txt --phone/, 'the package calls no site nobody named');
     assert.equal(net.held.length + net.waited.length, 0, 'and nothing was sent anywhere');
   });
 });
@@ -56,7 +60,7 @@ describe('a talk that leaves a terminal for a phone', () => {
 describe('a talk that comes to a terminal by its link', () => {
   it('is kept in a new file for its owner alone, and the next question goes to the computer that heard it', { skip }, async () => {
     const net = await network(['Porch Node', 'Dawn Works'], open), heard = net.nodes[1]!;
-    const { link } = await leave(talkText(talk({ heard: { name: heard.name, address: heard.address, model: 'muse', outside: true } })), { site: net.site }), before = readdirSync(dir);
+    const link = linkOf((await leave(talkText(talk({ heard: { name: heard.name, address: heard.address, model: 'muse', outside: true } })), { site: net.site })).secret, net.site), before = readdirSync(dir);
     const r = await run(`$O ask --talk '${link}' ${net.by} "And on Monday?"`);
     assert.equal(r.code, 0, r.err);
     const [name, ...more] = readdirSync(dir).filter((f) => !before.includes(f));
@@ -73,7 +77,7 @@ describe('a talk that comes to a terminal by its link', () => {
   });
 
   it('is kept without a question too, and says how to go on', { skip }, async () => {
-    const net = await network(['Porch Node'], open), { link } = await leave(talkText(talk()), { site: net.site }), r = await run(`$O ask --talk '${link}' ${net.by}`);
+    const net = await network(['Porch Node'], open), link = linkOf((await leave(talkText(talk()), { site: net.site })).secret, net.site), r = await run(`$O ask --talk '${link}' ${net.by}`);
     assert.equal(r.code, 0, r.err);
     assert.match(r.err.replace(/\s+/g, ' '), /go on .+ ask --paid-by 127\.0\.0\.1:\d+ --talk talk-[\d-]+\.txt "<your next question>"/);
     assert.equal(net.held.length, 0);
@@ -82,7 +86,7 @@ describe('a talk that comes to a terminal by its link', () => {
   it('is asked for only with a whole link, from the site or this computer', () => {
     assert.equal(linkIn('boss.txt'), null);
     assert.equal(linkIn(undefined), null);
-    assert.deepEqual(linkIn(linkOf(SECRET)), { site: 'https://orrerynode.com', secret: SECRET });
+    assert.deepEqual(linkIn(linkOf(SECRET, 'https://orrerynode.com')), { site: 'https://orrerynode.com', secret: SECRET });
     assert.deepEqual(linkIn(`http://localhost:3000/try#go=${SECRET}`), { site: 'http://localhost:3000', secret: SECRET });
     for (const l of [`https://orrerynode.com/try#go=${SECRET.slice(1)}`, `http://orrerynode.com/try#go=${SECRET}`, `#go=${SECRET}`, `https://a b/try#go=${SECRET}`]) assert.throws(() => linkIn(l), /that link was cut short, or is not one from Continue on another device/, l);
   });
@@ -93,11 +97,11 @@ describe('a talk that comes to a terminal by its link', () => {
     await assert.rejects(fromDevice({ site: 'http://localhost', secret: SECRET }, at('no-such-folder'), now, (async () => { asked += 1; return Response.json({}); }) as unknown as typeof fetch), /so the link was not used\. Go to another folder first/);
     assert.equal(asked, 0);
     writeFileSync(at('talk-2026-12-30-0905.txt'), 'mine');
-    const net = await network([], open), { link } = await leave(talkText(talk()), { site: net.site });
+    const net = await network([], open), link = linkOf((await leave(talkText(talk()), { site: net.site })).secret, net.site);
     assert.equal(await fromDevice(linkIn(link)!, dir, now), 'talk-2026-12-30-0905-2.txt');
     assert.equal(readFileSync(at('talk-2026-12-30-0905.txt'), 'utf8'), 'mine');
-    const other = await leave('A shopping list', { site: net.site });
-    await assert.rejects(fromDevice(linkIn(other.link)!, dir, now), /is not a talk, so nothing was kept/);
+    const other = linkOf((await leave('A shopping list', { site: net.site })).secret, net.site);
+    await assert.rejects(fromDevice(linkIn(other)!, dir, now), /is not a talk, so nothing was kept/);
     assert.ok(!existsSync(at('talk-2026-12-30-0905-3.txt')));
     await assert.rejects(fromDevice({ site: 'http://localhost', secret: SECRET }, dir, now, get({})), /that link was used already/);
   });

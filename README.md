@@ -175,10 +175,10 @@ The next question goes back to the computer that heard the rest, with what was s
 `--phone` takes it along (from 1.23.0): the terminal draws a code, you point your phone at it, and the talk is open there with the next question ready.
 
 ```bash
-npx -y orrery-node ask --talk boss.txt --phone
+npx -y orrery-node ask --paid-by orrerynode.com --talk boss.txt --phone
 ```
 
-The talk is locked on your computer first. orrerynode.com holds the box for up to ten minutes and has no key to it: the key is in the link alone, and the link works once. It goes the other way too. Under an answer on [orrerynode.com/try](https://orrerynode.com/try), "Continue on another device" gives such a link, and `orrery ask --talk '<the link>'` keeps the talk in a file on your computer and goes on with it.
+The talk is locked on your computer first. orrerynode.com holds the box for up to ten minutes and has no key to it: the key is in the link alone, and the link works once. It goes the other way too. Under an answer on [orrerynode.com/try](https://orrerynode.com/try), "Continue on another device" gives such a link, and `orrery ask --paid-by orrerynode.com --talk '<the link>'` keeps the talk in a file on your computer and goes on with it.
 
 The computer that answers signs its words, with the key in its listing on Solana, and the file keeps the signature (from 1.23.0, for answers from nodes that run it too). So whoever gets the file from you can see whether an answer is still what that computer said, and needs nobody's word for it:
 

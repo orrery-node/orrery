@@ -33,7 +33,7 @@ function site(now = { at: T0 }) {
 
 describe('a talk on its way to another device', () => {
   it('arrives as it was, and the site was told nothing that opens it', async () => {
-    const s = site(), { link, until } = await leave(talkText(talk), s.way), secret = secretIn(new URL(link).hash)!;
+    const s = site(), { secret, until } = await leave(talkText(talk), s.way);
     assert.ok(until > Date.now() + (MINUTES - 1) * MIN && until <= Date.now() + MINUTES * MIN);
     assert.deepEqual(talkOf(await fetched(secret, s.way)), talkOf(talkText(talk)));
     assert.equal(talkOf(talkText(talk))!.turns[0]!.q, talk.turns[0]!.q);
@@ -70,8 +70,10 @@ describe('a talk on its way to another device', () => {
   });
 
   it('goes in a link short enough for a code a phone reads from a screen', async () => {
-    const link = linkOf((await lock('x')).secret);
+    const link = linkOf((await lock('x')).secret, 'https://orrerynode.com');
     assert.match(link, /^https:\/\/orrerynode\.com\/try#go=[A-Za-z0-9_-]{22}$/);
+    assert.equal(secretIn(new URL(link).hash)?.length, 22);
+    assert.match(src('components/MoveTalk.tsx'), /link = linkOf\(secret, location\.origin\)/);
     assert.equal(qr(link).length, 29);
     for (const h of ['', '#go=', '#go=short', `${GO}${'a'.repeat(23)}`, '#q=hello', `#go=${'a'.repeat(21)}!`]) assert.equal(secretIn(h), null, h);
     for (const f of ['qr', 'moved']) assert.equal(src(`lib/${f}.ts`), readFileSync(fileURLToPath(new URL(`../src/${f}.ts`, import.meta.url)), 'utf8'), 'a page and a terminal lock it, and draw the code, with the same lines');

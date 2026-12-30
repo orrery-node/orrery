@@ -24,8 +24,8 @@ export default function MoveTalk({ run }: { run: Run }) {
     setFailed(null);
     setOver(false);
     try {
-      const [{ dayOf, talkText }, { talkOfRun }, { toSave }, { leave }, { qr }, { qrPath }] = await Promise.all([import('@/lib/talk'), import('@/lib/talkrun'), import('@/lib/signedby'), import('@/lib/moved'), import('@/lib/qr'), import('@/lib/homescreen')]);
-      const { link, until } = await leave(talkText(await toSave(talkOfRun(run, dayOf(new Date()))))), code = qr(link);
+      const [{ dayOf, talkText }, { talkOfRun }, { toSave }, { leave, linkOf }, { qr }, { qrPath }] = await Promise.all([import('@/lib/talk'), import('@/lib/talkrun'), import('@/lib/signedby'), import('@/lib/moved'), import('@/lib/qr'), import('@/lib/homescreen')]);
+      const { secret, until } = await leave(talkText(await toSave(talkOfRun(run, dayOf(new Date()))))), link = linkOf(secret, location.origin), code = qr(link);
       setReady({ link, until, path: qrPath(code.map((r) => r.map((x) => (x ? '#' : ' ')).join(''))), side: code.length + 8, text: run.text });
       requestAnimationFrame(() => panel.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
     } catch (e) {
