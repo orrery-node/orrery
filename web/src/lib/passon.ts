@@ -42,6 +42,10 @@ export type Sealed = { to: string; model: string; epk: string; box: string; kem?
 export const DAY_CAP = 500_000n;
 /** The most this site signs for one answer ($0.01), whatever was in the box and whatever the node lists. */
 export const SEALED_CAP_UNITS = 10_000n;
+/** The same for its own node ($0.02), which also has the largest models: what they cost comes back to who pays it. */
+export const OURS_CAP_UNITS = 20_000n;
+/** The most one answer from this node may cost here. */
+export const capFor = (address: string, team: readonly string[]): bigint => (team.includes(address) ? OURS_CAP_UNITS : SEALED_CAP_UNITS);
 /** The sizes a question arrives in: the page's own, and four times that for one with a file in it (BOXES in
  * node/src/ask.ts). A box of any other length is not carried, so its length says which of the two it was and no more. */
 const SIZES: readonly number[] = [QUESTION_BYTES, LONG_BYTES];
@@ -51,8 +55,10 @@ const sizeOf = (box: string): number | null => SIZES.find((b) => charsOf(b) === 
 /** Whether a box holds more than a question typed on a page. */
 export const isFile = (s: Pick<Sealed, 'box'>): boolean => s.box.length > charsOf(QUESTION_BYTES);
 /** Whether this site pays for this model: a typed question within a press, one with a file within the cap, at four bytes to
- * a token. */
-const fits = (m: Offer, bytes: number = QUESTION_BYTES) => (bytes > QUESTION_BYTES ? askable(m, bytes / 4, PRESS_OUT, Number(SEALED_CAP_UNITS)) : askable(m, PRESS_IN, PRESS_OUT, PRESS_CAP_UNITS));
+ * a token. On its own node both may come to the cap of that one. */
+const fits = (m: Offer, ours: boolean, bytes: number = QUESTION_BYTES) => askable(m, bytes > QUESTION_BYTES ? bytes / 4 : PRESS_IN, PRESS_OUT, ours ? Number(OURS_CAP_UNITS) : bytes > QUESTION_BYTES ? Number(SEALED_CAP_UNITS) : PRESS_CAP_UNITS);
+/** A model of which one typed question costs more than a press. */
+export const isLarge = (m: Offer): boolean => !askable(m, PRESS_IN, PRESS_OUT, PRESS_CAP_UNITS);
 /** Whether a model is sure to read all of so many bytes and still answer, at three bytes to a token (roomIn in ask.ts). */
 const hasRoom = (m: Offer, bytes: number) => !m.context || (m.context - PRESS_OUT) * 3 >= bytes;
 /** How long a node has to begin on a typed question while whoever asked has another one to go to, and how long its stream
@@ -82,7 +88,7 @@ function inTurn(d: Passer, nodes: readonly Entry[], model: string | null, o: Ask
   for (const want of model === null ? o.models : [model]) {
     for (const e of [...nodes].sort((x, y) => Number(o.team.includes(x.address)) - Number(o.team.includes(y.address)) || turn(x.address) - turn(y.address))) {
       const m = e.manifest?.models.find((x) => x.id === want);
-      if (m && fits(m) && !picks.some((p) => p.e === e)) picks.push({ e, model: want });
+      if (m && fits(m, o.team.includes(e.address)) && !picks.some((p) => p.e === e)) picks.push({ e, model: want });
     }
   }
   return picks;
@@ -104,7 +110,7 @@ type Timed = { provider: string; ttftMs?: number };
 function forFile(d: Passer, nodes: readonly Entry[], model: string | null, bytes: number, team: readonly string[]): Picked[] {
   const turn = turnsOf(d.router.trips as Timed[]), tight = (m: Offer) => Number(!hasRoom(m, bytes));
   const picks = nodes.flatMap((e) => {
-    const [m] = (e.manifest?.models ?? []).filter((x) => (model === null || x.id === model) && fits(x, bytes)).sort((x, y) => tight(x) - tight(y) || Number(x.price.output) - Number(y.price.output));
+    const [m] = (e.manifest?.models ?? []).filter((x) => (model === null || x.id === model) && fits(x, team.includes(e.address), bytes)).sort((x, y) => tight(x) - tight(y) || Number(x.price.output) - Number(y.price.output));
     return m ? [{ e, model: m.id, tight: tight(m) }] : [];
   });
   return picks.sort((x, y) => x.tight - y.tight || Number(team.includes(x.e.address)) - Number(team.includes(y.e.address)) || turn(x.e.address) - turn(y.e.address));
@@ -166,10 +172,10 @@ async function* frames(body: ReadableStream<Uint8Array>, silentMs: number): Asyn
  * `more`: there is another node to seal it to, so one that is slow to begin on a typed question is not waited for as long. */
 export async function passOn(d: Passer, t: Tools, s: Sealed, say: (e: LiveEvent) => void, o: { team: readonly string[]; silentMs?: number; from?: 'browser' | 'terminal'; purse?: Purse; more?: boolean; /** Its model server turned the question away. */ turnedAway?: (address: string, model: string) => void }): Promise<'answered' | 'missed' | 'refused' | 'over'> {
   const e = d.registry.entries.get(s.to), offer = e?.manifest?.models.find((m) => m.id === s.model), size = sizeOf(s.box) ?? QUESTION_BYTES;
-  if (!e || !offer || !e.wire || !fits(offer, size)) return say({ t: 'error', error: 'That node is not on the list any more. Ask again.' }), 'refused';
+  if (!e || !offer || !e.wire || !fits(offer, o.team.includes(s.to), size)) return say({ t: 'error', error: 'That node is not on the list any more. Ask again.' }), 'refused';
   // What is inside cannot be checked, so what it can cost is worked out from the longest answer the node gives anyone, and
   // two bytes to a token.
-  const longest = t.costOf(offer.price, size / 2, offer.maxOutput ?? PRESS_OUT), most = longest < SEALED_CAP_UNITS ? longest : SEALED_CAP_UNITS;
+  const longest = t.costOf(offer.price, size / 2, offer.maxOutput ?? PRESS_OUT), cap = capFor(e.address, o.team), most = longest < cap ? longest : cap;
   const outside = !o.team.includes(e.address), name = e.manifest?.name || e.address.slice(0, 6);
   return d.router.inLane(e.address, async (door = e.address) => {
     const t0 = Date.now();

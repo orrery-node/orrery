@@ -5,7 +5,8 @@ import { requestCost } from './listings.ts';
 
 /** The models search engines are told of, whose pages also stay while nobody serves them. A node may list any name it
  * likes, so somebody has read these. */
-export const KEPT: readonly string[] = ['gpt-oss-120b', 'llama-3.3-70b', 'deepseek-v3', 'qwen3-235b', 'deepseek-v4-flash', 'glm-5.3-flash'];
+export const KEPT: readonly string[] = ['gpt-oss-120b', 'llama-3.3-70b', 'deepseek-v3', 'qwen3-235b', 'deepseek-v4-flash', 'glm-5.3-flash',
+  'glm-5.4', 'kimi-k3.1-pro', 'minimax-m4', 'glm-5.3', 'deepseek-v4.1-flash', 'qwen4-35b-a3b'];
 
 /** Whether a name can stand in an address and in a command somebody copies into a terminal. The node chose it. */
 export const plain = (id: string): boolean => /^[A-Za-z0-9][A-Za-z0-9._:/+-]{0,63}$/.test(id);

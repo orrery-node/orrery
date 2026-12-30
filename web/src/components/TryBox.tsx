@@ -19,7 +19,9 @@ import SaveTalk, { OpenTalk } from './SaveTalk';
 import Vouched from './Vouched';
 import Words from './Words';
 
-const MODELS = ['gpt-oss-120b', 'llama-3.3-70b', 'deepseek-v3', 'qwen3-235b'];
+const MODELS = ['glm-5.4', 'kimi-k3.1-pro', 'minimax-m4', 'glm-5.3', 'deepseek-v4.1-flash', 'qwen4-35b-a3b', 'gpt-oss-120b', 'llama-3.3-70b', 'deepseek-v3', 'qwen3-235b'];
+/** How many of them, from the front, are new. */
+const NEWEST = 6;
 
 const short = (s: string, a = 4, b = 4) => `${s.slice(0, a)}\u2026${s.slice(-b)}`;
 const Go = () => (
@@ -31,7 +33,7 @@ const Go = () => (
 export default function TryBox({ mail = false, contract = false, statement = false, labs = false, bill = false, first = null, start = null, onAgain }: { /** The page is about an email, so it asks for one. */ mail?: boolean; /** The page is about a contract. */ contract?: boolean; /** The page is about a bank statement. */ statement?: boolean; /** The page is about a blood test. */ labs?: boolean; /** The page is about a hospital bill. */ bill?: boolean; /** The model a page is about, chosen from the start. */ first?: string | null; /** An answer to go on from. */ start?: Run | null; /** What starting over means where that answer came from. */ onAgain?: () => void }) {
   const [own, setOwn] = useState('');
   const [model, setModel] = useState<string | null>(first);
-  const [more, setMore] = useState('');
+  const [more, setMore] = useState(''), [all, setAll] = useState(false);
   const { run, busy, error, missed, status, elapsed, file, over, addFile, addFiles, addMonths, turnAround, addWords, addPasted, removeFile, keepBack, paste: pasteLong, ask: send, follow, other, alone, handOver, clear, pass, hold } = useAsk(start, first);
   const box = useRef<HTMLDivElement>(null), now = useRef<HTMLDivElement>(null);
 
@@ -41,6 +43,10 @@ export default function TryBox({ mail = false, contract = false, statement = fal
     const want = new URLSearchParams(window.location.search).get('model');
     if (want && known && [...MODELS, ...known].includes(want)) setModel(want);
   }, [known]);
+
+  // On this site's own question page the newest models stand in the open. A page about a letter or a bill has them folded away.
+  const models = [null, ...new Set([...MODELS, ...(first ? [first] : []), ...(known ?? [])])], quiet = mail || contract || statement || labs || bill;
+  const shown = all ? models : models.filter((m, i) => (quiet ? model !== null && (m === null || m === model) : i <= NEWEST || m === model));
 
   const ask = (q: string) => {
     if (!q.trim() || busy) return;
@@ -147,15 +153,13 @@ export default function TryBox({ mail = false, contract = false, statement = fal
                   ? <>Next to answer: <Link href={`/address/${next.address}`}>{next.name}</Link>, a computer we don&apos;t run</>
                   : model ? `The network answers with ${model}${waits[model] ? `, usually after ${inSeconds(waits[model])}` : ''}` : status ? 'The network picks who answers' : 'Reading the network\u2026'}
             </p>
-            <details>
-              <summary>Choose the model</summary>
-              <div role="radiogroup" aria-label="Model">
-                {[null, ...new Set([...MODELS, ...(first ? [first] : []), ...(status?.newModels ?? [])])].map((m) => (
-                  <button key={m ?? 'any'} type="button" role="radio" aria-checked={model === m} onClick={() => setModel(m)}>{m ?? 'Any'}{m && waits[m] ? <>{' '}<small>{inSeconds(waits[m])}</small></> : null}</button>
-                ))}
-              </div>
-              {Object.keys(waits).length > 0 && <p>The seconds are how long each one usually takes to begin.</p>}
-            </details>
+            <div className="ask__models" role="radiogroup" aria-label="Model">
+              {shown.map((m) => (
+                <button key={m ?? 'any'} type="button" role="radio" aria-checked={model === m} onClick={() => setModel(m)}>{m ?? 'Any'}{m && waits[m] ? <>{' '}<small>{inSeconds(waits[m])}</small></> : null}</button>
+              ))}
+              {!all && <button type="button" className="ask__all" onClick={() => setAll(true)}>{shown.length ? `${models.length - shown.length} more models` : 'Choose the model'}</button>}
+              {shown.some((m) => m && waits[m]) && <p>The seconds are how long each one usually takes to begin.</p>}
+            </div>
             {!file && <Link href="/models">Ask four at once</Link>}
             {!file && <OpenTalk onFile={addFile} disabled={busy} />}
             <Link href="/app" className="onphone">Keep it on your phone</Link>

@@ -131,6 +131,8 @@ export function someoneNew(due: readonly { address: string }[], met: ReadonlySet
 export const PRESS_CAP_UNITS = 5_000;
 export const PRESS_IN = 900;
 export const PRESS_OUT = 1_000;
+/** Models that think at length unless they are told not to. An answer here has room for so many words, and thinking takes them. */
+export const thinksLong = (model: string): boolean => /^(glm-5|kimi-k3|minimax-m|deepseek-v4|qwen4)/.test(model);
 
 type Named = Omit<Listed, 'manifest'> & { manifest: { name?: string; models: readonly Model[] } | null };
 export type Outside = { address: string; name: string; model: string };

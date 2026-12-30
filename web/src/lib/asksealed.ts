@@ -6,7 +6,7 @@ import { LEFT_OUT } from './closest.ts';
 import { ORRERY_FACTS } from './facts.ts';
 import type { Fact } from './itself.ts';
 import { eachLine, type LiveEvent } from './live.ts';
-import { PRESS_OUT } from './newcomers.ts';
+import { PRESS_OUT, thinksLong } from './newcomers.ts';
 import type { SealTo } from './passon.ts';
 import type { Signature } from './signed.ts';
 import { TRANSLATES } from './translate.ts';
@@ -56,11 +56,9 @@ const APART = crypto.randomUUID().slice(0, 13);
 const STANDING = (as: string) => ` Names and numbers were taken out before it reached you and stand-ins such as ${as} put in their place. Write the stand-ins exactly as they are.`;
 /** What stays on this computer for as long as this talk is about one file. */
 const keptBack = (before: Turn[], file?: Attached | null): Hidden[] => staying((file ?? before.find((t) => t.file)?.file)?.hidden);
-/** Models that think at length unless they are told not to. An answer here has room for so many words, and thinking takes them. */
-const LONG_THINKERS = /^(glm-5|kimi-k3|minimax-m|deepseek-v4|qwen4)/;
 const requestFor = (model: string, turns: Turn[], file: Attached | null, asked: string, as?: string) => ({
   // A translation is written down, not worked out: a model left to itself drafts all of it in its head first, and that counts.
-  model, stream: true, max_tokens: PRESS_OUT, ...(file?.into || LONG_THINKERS.test(model) ? { reasoning_effort: 'low' } : {}), signed: true, apart: APART, ...(file || turns.some((t) => t.file) ? {} : { alike: 1 }),
+  model, stream: true, max_tokens: PRESS_OUT, ...(file?.into || thinksLong(model) ? { reasoning_effort: 'low' } : {}), signed: true, apart: APART, ...(file || turns.some((t) => t.file) ? {} : { alike: 1 }),
   messages: [{ role: 'system', content: file || turns.some((t) => t.file) ? `${file?.folder ? ABOUT_A_FOLDER : file?.into ? TRANSLATES(file.into) : file?.row ? ABOUT_A_ROW : [file, ...turns.map((t) => t.file)].some((f) => f?.labs) ? ABOUT_LABS : [file, ...turns.map((t) => t.file)].some((f) => f?.bill) ? ABOUT_A_BILL : ABOUT_A_FILE}${file?.mail || turns.some((t) => t.file?.mail) ? A_LETTER : ''}${file && !file.folder && isLong(file) && !(file.list || statementOf(file)) ? IN_PARTS : ''}${as ? STANDING(as) : ''}` : ORRERY_FACTS }, ...turns.flatMap((t) => [{ role: 'user', content: withFile(t.q, t.file) }, { role: 'assistant', content: t.a }]), { role: 'user', content: asked }],
 });
 

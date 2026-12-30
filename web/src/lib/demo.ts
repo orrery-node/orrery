@@ -17,7 +17,8 @@ import { ORRERY_FACTS } from './facts';
 import { Coming, isComing, notThere, Wake, WAKE } from './wake';
 
 export const DEMO_PORT = 17171;
-export const DEMO_MODELS = ['gpt-oss-120b', 'llama-3.3-70b', 'deepseek-v3', 'qwen3-235b'] as const;
+/** The models of the site's own node, the one asked when nobody picks first. */
+export const DEMO_MODELS = ['gpt-oss-120b', 'glm-5.4', 'kimi-k3.1-pro', 'minimax-m4', 'glm-5.3', 'deepseek-v4.1-flash', 'qwen4-35b-a3b', 'llama-3.3-70b', 'deepseek-v3', 'qwen3-235b'] as const;
 
 type Trip = { at: number; model: string; route: string; provider: string; providerName: string; inputTokens: number; outputTokens: number; cost: string; billed?: string; ttftMs: number; totalMs: number; door?: number; sealed: boolean; /** Sealed to the node's own key, where there is no enclave. */ wire?: true; fellThrough: number; off?: number; /** Only to wake its model (lib/wake). */ woke?: boolean };
 type ChannelState = Signed & { deposit: bigint; door?: number };

@@ -18,14 +18,14 @@
 //   keeps to. A page asks this when it opens, and the model that answers next is made ready then (lib/wake).
 import { askableModels, offered, theirModels } from '@/lib/askable';
 import { DEMO_MODELS, DEMO_PORT, demo, demoWalletKey, sweepIfDue, warm, type Demo } from '@/lib/demo';
-import { ASKS, limitsAt, nextDay, Programs, waitSeconds } from '@/lib/free';
+import { ASKS, Largest, limitsAt, nextDay, Programs, waitSeconds } from '@/lib/free';
 import { holders } from '@/lib/holderpool';
 import { TEAM_NODES } from '@/lib/genesis-rows';
 import { ORRERY_FACTS } from '@/lib/facts';
 import { eachLine, wordsIn, type LiveEvent } from '@/lib/live';
-import { newcomerHeaders, pickOutside, PRESS_OUT, pressHeaders, waitsOf } from '@/lib/newcomers';
+import { newcomerHeaders, pickOutside, PRESS_OUT, pressHeaders, thinksLong, waitsOf } from '@/lib/newcomers';
 import { signCard } from '@/lib/card';
-import { DAY_CAP, dueFor, isFile, LONGEST, passOn, readSealed, SEALED_CAP_UNITS, sealable, type Passer, type Tools } from '@/lib/passon';
+import { capFor, DAY_CAP, dueFor, isFile, isLarge, LONGEST, passOn, readSealed, sealable, type Passer, type Tools } from '@/lib/passon';
 import { QUESTION_BYTES } from '@/lib/sealbox';
 import { askNewcomerFirst, cappedHeaders, pickNewcomer } from '@/lib/newcomers';
 import { MOST, Sets } from '@/lib/sets';
@@ -52,7 +52,9 @@ const json = (status: number, body: unknown, more: Record<string, string> = {}) 
 const later = (error: string, seconds: number) => json(429, { error }, { 'retry-after': String(seconds) });
 const tillTomorrow = () => Math.ceil((nextDay(Date.now()) - Date.now()) / 1000);
 /** What programs have used up of today. */
-const programs = new Programs();
+const programs = new Programs(), largest = new Largest();
+/** Whether a model is one whose answers cost more than a press, at what the node that serves it asks. */
+const large = (d: Demo, model: string, address?: string) => [...d.registry.entries.values()].some((e) => (!address || e.address === address) && e.manifest?.models.some((m) => m.id === model && isLarge(m)));
 
 function allow(ip: string, cost = 1): string | null {
   const now = Date.now();
@@ -150,8 +152,8 @@ async function sealed(req: Request, given: unknown, pass: unknown, more: unknown
     const took = club?.take(pass) ?? 'not today\u2019s';
     if (took !== 'taken') return back(409, took === 'used' ? 'That pass was used already.' : 'That pass is not one of today\u2019s.');
   }
-  const everybody = { spent: () => d.channels.todaySpent() - (club?.spent() ?? 0n), cap: DAY_CAP, over: 'The demo has spent its $0.50 for today. Run your own router with npx -y orrery-node router.', paid: () => undefined }, purse = page(req) ? everybody : programs.purse(everybody);
-  if (!page(req) && pass === undefined && purse.spent() + SEALED_CAP_UNITS > purse.cap) {
+  const everybody = { spent: () => d.channels.todaySpent() - (club?.spent() ?? 0n), cap: DAY_CAP, over: 'The demo has spent its $0.50 for today. Run your own router with npx -y orrery-node router.', paid: () => undefined }, all = page(req) ? everybody : programs.purse(everybody), purse = large(d, s.model, s.to) ? largest.purse(all) : all;
+  if (!page(req) && pass === undefined && purse.spent() + capFor(s.to, TEAM_NODES) > purse.cap) {
     const price = desk && await handOver(desk, given, { ...who, payment: null, first: 'This site has paid for its share of today.' });
     hits.get(ip)?.pop();
     leave();
@@ -246,7 +248,7 @@ function live(d: Demo, prompt: string, wanted: string | null): Response {
             const r = await fetch(`http://127.0.0.1:${DEMO_PORT}/v1/chat/completions`, {
               method: 'POST',
               headers: { 'content-type': 'application/json', 'x-orrery-patience': '30', ...p.first },
-              body: JSON.stringify({ model: p.model, stream: true, max_tokens: p.words, apart: crypto.randomUUID().slice(0, 13), alike: 1, messages: [{ role: 'system', content: ORRERY_FACTS }, { role: 'user', content: prompt }] }),
+              body: JSON.stringify({ model: p.model, stream: true, max_tokens: p.words, ...(thinksLong(p.model) ? { reasoning_effort: 'low' } : {}), apart: crypto.randomUUID().slice(0, 13), alike: 1, messages: [{ role: 'system', content: ORRERY_FACTS }, { role: 'user', content: prompt }] }),
               signal: AbortSignal.any([abort.signal, first.signal]),
             });
             if (!r.ok || !r.body) {
@@ -354,6 +356,7 @@ export async function POST(req: Request) {
   const wanted = typeof body?.model === 'string' ? body.model : DEMO_MODELS[0];
   const own = (DEMO_MODELS as readonly string[]).includes(wanted);
   if (!own && !theirModels(d).includes(wanted)) return json(400, { error: 'Nobody serves that model right now. Pick another one.' });
+  if (own && large(d, wanted)) return json(400, { error: `${wanted} answers sealed questions. Ask it on orrerynode.com/try, or with npx -y orrery-node ask.` });
   if (body?.live === true) return live(d, prompt, typeof body.model === 'string' ? wanted : null);
   const model = wanted;
 
@@ -367,6 +370,7 @@ export async function POST(req: Request) {
         model,
         // Room for a reasoning model to think and still answer: at 220 one question in six came back empty.
         max_tokens: 600,
+        ...(thinksLong(model) ? { reasoning_effort: 'low' } : {}),
         apart: crypto.randomUUID().slice(0, 13), alike: 1,
         messages: [
           { role: 'system', content: ORRERY_FACTS },

@@ -47,9 +47,9 @@ describe('what programs can use up of a day', () => {
   });
 
   it('is asked of every question that comes from a program, and of none that comes from a page or with a holder\u2019s pass', () => {
-    assert.match(route, /purse = page\(req\) \? everybody : programs\.purse\(everybody\);/);
+    assert.match(route, /all = page\(req\) \? everybody : programs\.purse\(everybody\), purse = large\(d, s\.model, s\.to\) \? largest\.purse\(all\) : all;/);
     assert.match(route, /purse: pass === undefined \? purse : club!\.purse\(\)/);
-    assert.match(route, /if \(!page\(req\) && pass === undefined && purse\.spent\(\) \+ SEALED_CAP_UNITS > purse\.cap\) \{/);
+    assert.match(route, /if \(!page\(req\) && pass === undefined && purse\.spent\(\) \+ capFor\(s\.to, TEAM_NODES\) > purse\.cap\) \{/);
   });
 });
 

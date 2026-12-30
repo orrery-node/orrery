@@ -155,20 +155,6 @@
   line-height: 20px;
   color: var(--fg-3);
 }
-.ask__foot summary {
-  cursor: pointer;
-  list-style: none;
-  color: var(--fg-3);
-}
-.ask__foot summary::-webkit-details-marker {
-  display: none;
-}
-.ask__foot summary:hover {
-  color: var(--fg);
-}
-.ask__foot details[open] {
-  flex-basis: 100%;
-}
 .ask__open {
   padding: 0;
   font: inherit;
@@ -197,13 +183,13 @@
   text-decoration-color: var(--fg-3);
   text-underline-offset: 3px;
 }
-.ask__foot details > div {
+.ask__models {
   display: flex;
   flex-wrap: wrap;
+  flex-basis: 100%;
   gap: 8px;
-  margin-top: 8px;
 }
-.ask__foot details button {
+.ask__models button {
   height: 36px;
   padding: 0 12px;
   font-size: 14px;
@@ -213,19 +199,27 @@
   border-radius: 8px;
   cursor: pointer;
 }
-.ask__foot details button[aria-checked='true'] {
+.ask__models button[aria-checked='true'] {
   color: var(--fg);
   background: var(--ground-3);
   border-color: var(--fg-3);
 }
-.ask__foot details button small {
+.ask__models button small {
   margin-left: 8px;
   font-size: 13px;
   font-variant-numeric: tabular-nums;
   color: var(--fg-3);
 }
-.ask__foot details p {
-  margin-top: 8px;
+.ask__models .ask__all {
+  padding: 0 4px;
+  color: var(--fg-3);
+  border-color: transparent;
+}
+.ask__models .ask__all:hover {
+  color: var(--fg);
+}
+.ask__models p {
+  flex-basis: 100%;
   font-size: 14px;
   line-height: 20px;
   color: var(--fg-3);

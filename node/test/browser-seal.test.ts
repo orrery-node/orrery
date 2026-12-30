@@ -17,7 +17,7 @@ import { ORRERY_FACTS } from '../../web/src/lib/facts.ts';
 import type { LiveEvent } from '../../web/src/lib/live.ts';
 import { shareSealed } from '../../web/src/lib/live.ts';
 import { PRESS_OUT } from '../../web/src/lib/newcomers.ts';
-import { dueFor, isFile, LONGEST, passOn, readSealed, sealable, SEALED_CAP_UNITS, type Passer, type Tools } from '../../web/src/lib/passon.ts';
+import { dueFor, isFile, LONGEST, passOn, OURS_CAP_UNITS, readSealed, sealable, SEALED_CAP_UNITS, type Passer, type Tools } from '../../web/src/lib/passon.ts';
 import { BOX_CHARS, charsOf, LONG_BYTES, QUESTION_BYTES, sealTo, signedByNode } from '../../web/src/lib/sealbox.ts';
 
 // A question typed on the site is sealed in the visitor's browser to the node that answers. The site carries the box,
@@ -323,6 +323,18 @@ describe('what the site signs for a question it cannot read', () => {
     // What is still open is signed for on the next try, never more than is owed.
     await ask(s);
     assert.ok(s.map.get(node.address)!.cumulative <= node.owed);
+  });
+
+  it('may come to two cents for its own node, which also has the largest models, and to no more', async () => {
+    const dear = { input: 1_800_000, output: 9_000_000 }, ours = await standIn('Ours', { price: dear, tokensOut: 9_000, maxOutput: 16_384 }), theirs = await standIn('Theirs', { price: dear }), s = site([ours, theirs], [ours.address]);
+    assert.equal((await ask(s, QUESTION, 'muse')).text, WORDS.join(''));
+    assert.equal(theirs.asked.length + theirs.keysRead, 0, 'at that price nobody else is asked');
+    assert.ok(ours.owed > OURS_CAP_UNITS);
+    assert.equal(s.map.get(ours.address)!.cumulative, OURS_CAP_UNITS);
+    const fair = await standIn('Fair', { price: dear, tokensOut: 1_000, maxOutput: 16_384 }), f = site([fair], [fair.address]);
+    assert.equal((await ask(f, QUESTION, 'muse')).error, null);
+    assert.equal(f.map.get(fair.address)!.cumulative, costOf(dear, 671, 1_000), 'an ordinary answer is paid in full');
+    assert.ok(costOf(dear, 671, 1_000) > SEALED_CAP_UNITS / 2n);
   });
 
   it('stops at the day\u2019s fifty cents', async () => {

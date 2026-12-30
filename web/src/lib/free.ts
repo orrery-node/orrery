@@ -8,17 +8,25 @@ export const ASKS = { questions: 5, minutes: 10 } as const;
 /** Of what the site pays in a day, the most that goes to questions from programs. An app that many people run could use
  * up the day before noon, and whoever opens the page should still get an answer. */
 export const PROGRAMS_CAP = 300_000n;
+/** And the most that goes to the largest models, whose answers cost several times those of the others: a few people asking
+ * them all morning leave the page as it is for everybody else. */
+export const LARGEST_CAP = 250_000n;
 
 const usd = (units: bigint) => `${units / 1_000_000n}.${(units % 1_000_000n).toString().padStart(6, '0')}`;
 /** When a day's dollars start again: the next midnight, UTC. */
 export const nextDay = (nowMs: number): number => (Math.floor(nowMs / 86_400_000) + 1) * 86_400_000;
 
-/** What programs have used up today. Kept in memory: after a restart the day's own limit still holds. */
-export class Programs {
+/** A part of the day's money that some questions may use up, and no more. Kept in memory: after a restart the day's own
+ * limit still holds. */
+class Share {
   private day = 0;
   private units = 0n;
+  private readonly most: bigint;
+  private readonly over: string;
   private readonly now: () => number;
-  constructor(now: () => number = Date.now) {
+  constructor(most: bigint, over: string, now: () => number) {
+    this.most = most;
+    this.over = over;
     this.now = now;
   }
 
@@ -28,15 +36,27 @@ export class Programs {
     return this.units;
   }
 
-  /** `everybody` with the programs' own limit in front of it, whichever is reached first. */
-  purse(everybody: Purse): Purse {
-    const own = () => this.spent() + everybody.cap - PROGRAMS_CAP, first = () => own() > everybody.spent();
+  /** `all` with this part's own limit in front of it, whichever is reached first. */
+  purse(all: Purse): Purse {
+    const own = () => this.spent() + all.cap - this.most, first = () => own() > all.spent(), over = this.over;
     return {
-      spent: () => (first() ? own() : everybody.spent()),
-      cap: everybody.cap,
-      get over() { return first() ? 'Programs have used up what this site pays for them today. It starts again at 00:00 UTC. Your own router has no such limit: npx -y orrery-node router.' : everybody.over; },
-      paid: (cost) => { this.spent(); this.units += cost; everybody.paid(cost); },
+      spent: () => (first() ? own() : all.spent()),
+      cap: all.cap,
+      get over() { return first() ? over : all.over; },
+      paid: (cost) => { this.spent(); this.units += cost; all.paid(cost); },
     };
+  }
+}
+/** What programs have used up today. */
+export class Programs extends Share {
+  constructor(now: () => number = Date.now) {
+    super(PROGRAMS_CAP, 'Programs have used up what this site pays for them today. It starts again at 00:00 UTC. Your own router has no such limit: npx -y orrery-node router.', now);
+  }
+}
+/** What the largest models have used up today. */
+export class Largest extends Share {
+  constructor(now: () => number = Date.now) {
+    super(LARGEST_CAP, 'The largest models have used up what this site pays for them today. The others still answer. It starts again at 00:00 UTC.', now);
   }
 }
 
@@ -55,4 +75,4 @@ export const limitsAt = (nowMs: number, programs: bigint) => ({
   says: 'https://orrerynode.com/docs#free',
 });
 /** What it pays in a day for everybody, and the programs' part of it, for a sentence. */
-export const DAY_USD = `$${(Number(DAY_CAP) / 1e6).toFixed(2)}`, PROGRAMS_USD = `$${(Number(PROGRAMS_CAP) / 1e6).toFixed(2)}`;
+export const DAY_USD = `$${(Number(DAY_CAP) / 1e6).toFixed(2)}`, PROGRAMS_USD = `$${(Number(PROGRAMS_CAP) / 1e6).toFixed(2)}`, LARGEST_USD = `$${(Number(LARGEST_CAP) / 1e6).toFixed(2)}`;

@@ -75,7 +75,7 @@ describe('what a search engine is told of them', () => {
     for (const r of sitemapRows()) assert.ok(Date.parse(r.lastModified) > 0, r.url);
     assert.match(read('app/models/[id]/page.tsx'), /KEPT\.includes\(a\.id\) \? \{\} : \{ robots: \{ index: false/);
   });
-  it('has the four the site itself always asks', () => {
+  it('has the ones the site itself always asks', () => {
     const [, list] = /DEMO_MODELS = \[([^\]]+)\]/.exec(read('lib/demo.ts'))!;
     for (const id of list.split(',').map((x) => x.trim().replace(/'/g, ''))) assert.ok(KEPT.includes(id), id);
   });
