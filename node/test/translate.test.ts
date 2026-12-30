@@ -136,6 +136,9 @@ describe('what must not change in a translation', () => {
   it('misses a name that was taken out and never came back, and not one that did', () => {
     const { hidden } = file(LETTER);
     assert.deepEqual(lookedAt('Bei Fragen erreichen Sie Herrn Oberl\u00e4nder.', 'If you have questions, call the office.', ENGLISH, hidden), ['Oberl\u00e4nder is not in the translation']);
+    // An address is one thing that is gone, and none of its numbers is another.
+    const page = paperFrom(file(LETTER, LETTER_NAME)), lost = lookedAt(page.paragraphs[1]!, 'Ms.\nMina Hartwell', ENGLISH, page.hidden);
+    assert.deepEqual(lost, ['Ahornweg 7, 12049 Berlin is not in the translation']);
     assert.deepEqual(lookedAt('Bei Fragen erreichen Sie Herrn Oberl\u00e4nder.', 'If you have questions, call Mr Oberl\u00e4nder.', ENGLISH, hidden), []);
     assert.equal(asWritten('Sehr geehrte Frau Hartwell,', 'Dear Ms Mina Hartwell,', staying(hidden)), 'Dear Ms Hartwell,', 'a name goes back the way that line has it');
     assert.equal(asWritten('Frau\nMina Hartwell', 'Ms\nMina Hartwell', staying(hidden)), 'Ms\nMina Hartwell');

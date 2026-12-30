@@ -210,12 +210,14 @@ export function lookedAt(from: string, to: string, into: To, hidden: readonly Hi
     if ((day || year) && ![...is].some((x) => (day ? has.months : has.named).has(x))) days.add(`${`${day ?? ''}${w}${day ? '' : year}`.replace(/\s+/g, ' ')} is in ${[...is].map(monthOf).join(' or ')}, and the translation has no ${[...is].map(monthOf).join(' or ')} in it`);
   }
   out.push(...days);
-  const lost = [...new Set(missing)];
+  // A street or an account number that is gone is named once, and not again by each number in it.
+  const gone = hidden.filter((h) => !h.go && pieces(from, [h]).some((p) => typeof p !== 'string') && !said.includes(plain(h.show).toLowerCase()) && !h.words.some((w) => said.includes(plain(w).toLowerCase()))).map((h) => h.show).filter((g, i, all) => all.indexOf(g) === i && !all.some((o) => o !== g && o.includes(g))), theirs = new Set(gone.flatMap((g) => counted(plain(g)).match(NUMBER) ?? []));
+  const lost = [...new Set(missing)].filter((t) => !theirs.has(t));
   if (lost.length) out.push(`${andOf(lost.slice(0, 5))}${lost.length > 5 ? ` and ${lost.length - 5} more` : ''} ${lost.length === 1 ? 'is' : 'are'} not in the translation`);
   // An amount nobody wrote: a model that worked something out, or changed one.
   const fresh = [...new Set(has.tokens.filter((t) => !isDate(t) && amount(t).length > 2 && !own.amounts.has(amount(t)) && !own.groups.has(bare(t)) && !((has.scaled ?? own.scaled) && [...own.amounts].some((a) => noughts(a) === noughts(amount(t)))) && !(/^(?:1[89]|2[0-6])\d\d$/.test(t) && (yearsIn(+t, own) || own.groups.has(t.slice(2))))))];
   if (fresh.length) out.push(`${andOf(fresh.slice(0, 5))} ${fresh.length === 1 ? 'is' : 'are'} in the translation and not in the original`);
-  for (const h of hidden) if (!h.go && pieces(from, [h]).some((p) => typeof p !== 'string') && !said.includes(plain(h.show).toLowerCase()) && !h.words.some((w) => said.includes(plain(w).toLowerCase()))) out.push(`${h.show} is not in the translation`);
+  for (const g of gone) out.push(`${g.replace(/\s*\n\s*/g, ', ')} is not in the translation`);
   const letters = (s: string) => s.toLowerCase().replace(/[^\p{L}]/gu, '');
   // An address is the same in every language, and a sentence has small words in it.
   if (letters(from) === letters(to) && ((from.match(/(?<!\p{L})\p{Ll}/gu)?.length ?? 0) > 2 || (from.match(WIDE)?.length ?? 0) > 8)) out.push('it came back the way it was');

@@ -22,7 +22,7 @@ export const dir = mkdtempSync(join(tmpdir(), 'talk-')), at = (name: string) => 
 export type Said = { role: string; content: string };
 /** Computers behind a site on a port of this one: what each of them read, and which of them are off. */
 export async function network(names: string[], open: Server[]) {
-  const nodes = names.map((name) => ({ name, signs: true, wire: newEnclaveKey(), key: Keypair.generate(), address: Keypair.generate().publicKey.toBase58(), read: [] as Said[][], whole: [] as Record<string, unknown>[], off: false, says: 'It is fine.', runs: [] as Call[], listed: null as Keypair | null, /** With a key that is not its own. */ signsWith: null as Keypair | null })), solana = { off: true };
+  const nodes = names.map((name) => ({ name, signs: true, wire: newEnclaveKey(), key: Keypair.generate(), address: Keypair.generate().publicKey.toBase58(), read: [] as Said[][], whole: [] as Record<string, unknown>[], off: false, says: 'It is fine.', /** Instead of `says`, by what was asked. */ answers: null as ((m: Said[]) => string) | null, runs: [] as Call[], listed: null as Keypair | null, /** With a key that is not its own. */ signsWith: null as Keypair | null })), solana = { off: true };
   const lookups: string[] = [], held: string[] = [];
   const s = createServer((req, res) => {
     let raw = '';
@@ -47,11 +47,12 @@ export async function network(names: string[], open: Server[]) {
       const asked = JSON.parse(opened.plaintext.toString('utf8')) as { messages: Said[]; signed?: true };
       n.read.push(asked.messages);
       n.whole.push(asked);
+      const says = n.answers?.(asked.messages) ?? n.says;
       const line = (e: unknown) => res.write(`${JSON.stringify(e)}\n`), box = (v: unknown) => encrypt(opened.key, Buffer.from(JSON.stringify(v))).toString('base64');
       res.writeHead(200);
       line({ t: 'node', name: n.name, address: n.address, outside: true, sealed: 'browser', ms: 4 });
-      line({ t: 'box', d: box({ choices: [{ delta: { content: n.says, ...(n.runs.length ? { tool_calls: n.runs.map((c, index) => ({ index, id: `call_${index}`, type: 'function', function: c })) } : {}) }, finish_reason: 'stop' }] }) });
-      if (n.signs && asked.signed) line({ t: 'box', d: box({ model: 'muse', choices: [], signed: await signAnswer({ key: (n.signsWith ?? n.key).publicKey.toBytes(), sign: signerOf(n.signsWith ?? n.key) }, 'muse', await hashesOf(asked.messages), n.says, undefined, n.runs) }) });
+      line({ t: 'box', d: box({ choices: [{ delta: { content: says, ...(n.runs.length ? { tool_calls: n.runs.map((c, index) => ({ index, id: `call_${index}`, type: 'function', function: c })) } : {}) }, finish_reason: 'stop' }] }) });
+      if (n.signs && asked.signed) line({ t: 'box', d: box({ model: 'muse', choices: [], signed: await signAnswer({ key: (n.signsWith ?? n.key).publicKey.toBytes(), sign: signerOf(n.signsWith ?? n.key) }, 'muse', await hashesOf(asked.messages), says, undefined, n.runs) }) });
       line({ t: 'paid', cost: '0.000483', inputTokens: 21, outputTokens: 9 });
       res.end();
     });

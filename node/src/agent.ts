@@ -118,7 +118,7 @@ export class Refused extends Error {
 }
 
 /** One question to the router on this computer, read as it streams. What the router says when it refuses is thrown. */
-export async function askRouter(router: string, model: string, messages: { role: string; content: string }[], onText: (t: string) => void, headers: Record<string, string> = {}, more: Record<string, unknown> = {}): Promise<{ text: string; receipt: StreamReceipt | null; signed?: unknown }> {
+export async function askRouter(router: string, model: string, messages: { role: string; content: string }[], onText: (t: string) => void, headers: Record<string, string> = {}, more: Record<string, unknown> = {}): Promise<{ text: string; receipt: StreamReceipt | null; finish: string | null; signed?: unknown }> {
   const r = await fetch(`${router.replace(/\/$/, '')}/v1/chat/completions`, {
     method: 'POST', headers: { ...headers, 'content-type': 'application/json', 'x-orrery-receipt': '1' }, body: JSON.stringify({ model, stream: true, ...more, messages }),
   });

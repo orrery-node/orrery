@@ -75,6 +75,7 @@ export default function TranslatePage() {
           <h2><span className="lead">Whoever translates it has to read it.</span> It isn&apos;t told whose it is.</h2>
           <div>
             <p>A long paper goes in parts, and each part is a sealed question of its own. The computer that opens it gets stand-ins for the names, and it hears from this site and not from you. <Link href="/private">Who can read what</Link></p>
+            <p>A whole contract is quicker from a terminal: from version 1.23.0, <code>orrery translate contract.pdf</code> sends its parts side by side and writes both languages into one page. <Link href="/docs#translate">How it works</Link></p>
             <p>Want to know what to do about the letter? Drop it on <Link href="/try">the question field</Link> and ask, in your own language. There are pages for <Link href="/contract">a contract</Link> and <Link href="/scam">an email you doubt</Link>, too.</p>
           </div>
         </section>

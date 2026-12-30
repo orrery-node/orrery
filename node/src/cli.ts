@@ -51,6 +51,7 @@ import { inAYear, rowsIn, type Comes, type Statement } from './statement.ts';
 import { hold } from './check.ts';
 import { calendarOf, CALLED, dueOf, titleOf, todayNo } from './due.ts';
 import { effortIn } from './effort.ts';
+import { besideEachOther, fill, languageIn, paperOf, partFor, textOf, toLookAt, type Part } from './translating.ts';
 import { aheadText, changesText, chargesOn, contractLines, goesOutIn, goesOutText, heldIn, heldText, labsOn, linesText, resultsIn, resultsText, statementOn, versionsIn, worthIn, worthText } from './letter.ts';
 import { lookedLine, lookUp } from './amounts.ts';
 import { datedLine, lookUpDays, lookUpDaysOf } from './days.ts';
@@ -194,6 +195,11 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
       --model <id> --private (your own router only: seal it to a verified enclave) --router <url> --json
       in a pipe, what is piped in goes after the question: git diff | ${CLI} ask "What could break here?"
       --tor or --proxy <url>: the site does not see your address either
+  ${CLI} translate <file> --into <language>    a whole paper in another language: a PDF, a Word file, an email or text. The names, addresses and account numbers in it stay on this computer, its parts go to the nodes side by side, each sealed, and when they are back every number, date and name is looked up again here, with no AI. What doesn't match is named by its paragraph
+      --out letter.html  writes a page with the original and the translation beside each other. Any other name gets the translation as text
+      --look           prints the words as they would go, and sends nothing
+      --budget <usd>   the most all of it may cost. --model <id>, --private (only to a verified enclave), --effort <low, medium or high, default low>
+      --paid-by <site> with no wallet: that site pays, for a short paper: ${CLI} translate letter.pdf --into English --paid-by orrerynode.com
   ${CLI} batch <requests.jsonl>    asks everything in a file of requests, the kind OpenAI's Batch API takes: one JSON object on each line, with a custom_id, a url and a body. It goes through your own router and your wallet pays for each answer. The answers land in requests.results.jsonl as they come, in the format that API gives back, and the same command goes on where the last one ended
       --model <id>     asks this model for all of them, whatever the file names
       --budget <usd>   the most this run may cost. --at-once <n, default 4> how many go at the same time
@@ -1491,6 +1497,78 @@ async function askEach() {
   if (done || had) said('table', out ? `${out}, ${sheet.size} row${sheet.size === 1 ? '' : 's'}` : process.stdout.isTTY ? 'add --out table.csv to keep it' : `${sheet.size} rows`);
   if (stopped || missed.length) throw new Error(`${stopped ? `stopped after ${done + had} of ${files.length}: ${stopped.replace(/\.$/, '')}` : `no answer about ${missed.length} of ${files.length}: ${missed.slice(0, 4).join(', ')}${missed.length > 4 ? ` and ${missed.length - 4} more` : ''}`}${out ? '. The same command goes on where this ended' : ''}`);
 }
+/** `orrery translate <file> --into <language>`: a whole paper, with the names left here and every number looked up again. */
+async function translatePaper() {
+  const valued = new Set(['--into', '--out', '--model', '--router', '--budget', '--effort', '--paid-by', '--invite', '--holder', '--pay', '--most', '--rpc', '--mint', '--proxy']), files = argv.slice(1).filter((a, i, all) => !a.startsWith('--') && !valued.has(all[i - 1] ?? ''));
+  const how = `${CLI} translate letter.pdf --into English`, [file, more] = files, json = has('json'), out = has('out') ? flag('out') ?? '' : null;
+  if (more) throw new Error(`one paper at a time: ${how}`);
+  // Only a pipe or a file is waited for, as with `orrery ask`.
+  let from: ReturnType<typeof fstatSync> | null = null;
+  try { from = file ? null : fstatSync(0); } catch { /* it was closed */ }
+  if (!file && !from?.isFIFO() && !from?.isFile()) throw new Error(`name the paper to translate: ${how}`);
+  if (has('into') && (!flag('into') || flag('into')!.startsWith('--'))) throw new Error(`--into names the language: ${how}`);
+  if (out !== null && (!out || out.startsWith('--'))) throw new Error('--out names the file to write: --out letter.html has both beside each other, any other name the translation as text');
+  if (out && existsSync(expand(out))) throw new Error(`${out} is there already. Name another file, or move that one`);
+  const into = languageIn(flag('into'), Intl.DateTimeFormat().resolvedOptions().locale), effort = effortAsked() ?? 'low', priv = has('private'), budget = flag('budget'), site = has('paid-by') ? deskAt(flag('paid-by')) : null;
+  if (site && priv) throw new Error('--private needs your own router, which checks the enclave itself. With --paid-by each part is sealed to the node that answers');
+  if (has('budget') && (site || !(Number(budget) > 0))) throw new Error(site ? '--budget holds your own router to a sum. With --paid-by the site pays, and says when it has paid enough' : '--budget takes the most all of it may cost, in dollars: --budget 0.05');
+  if (!site) for (const [f, what] of [['invite', 'a site that answers only some people'], ['holder', 'a site that answers the holders of a token'], ['pay', 'a site that charges for its answers']]) if (has(f)) throw new Error(`--${f} goes with --paid-by and ${what}`);
+  let had: Buffer;
+  try { had = file ? readFileSync(expand(file)) : await buffer(process.stdin); } catch { throw new Error(`${file} could not be opened`); }
+  const name = file ? basename(file) : 'the paper', text = (await wordsIn(had).catch((e: Error) => { throw new Error(`${name} ${e.message}. Save its words as text first`); })).trim();
+  if (!text) throw new Error(`${name} has no words in it to read. A scan is a picture`);
+  const paper = paperOf(name, text), names = keeper(), n = (k: number, one: string) => `${k.toLocaleString('en-US')} ${one}${k === 1 ? '' : 's'}`;
+  // All of it is read for names first: somebody who signs on the last page is named on the first.
+  names.out(paper.paragraphs.join('\n\n'));
+  if (has('look')) {
+    console.log(paper.parts.map((which) => partFor(paper, which, into, names).text).join('\n\n'));
+    process.stderr.write(`\n${names.list().map((h) => `${h.as}  ${h.show}`).join('\n') || 'no names or numbers were found'}\n\nThese are the words as they would go, ${paper.parts.length === 1 ? 'in one part' : `in ${paper.parts.length} parts`}. Nothing was sent. It can miss a name: look before you send.\n`);
+    return;
+  }
+  const wide = process.stderr.columns || 80, ink = process.stderr.isTTY ? inkOf(process.env) : PLAIN, said = (label: string, t: string) => { if (!json) process.stderr.write(`${row(label, t, wide, ink)}\n`); };
+  const mine = site ? inviteTo(site) : null, at = (flag('router') ?? process.env.ORRERY_ROUTER_URL ?? `http://127.0.0.1:${ROUTER_PORT}`).replace(/\/$/, ''), models = site ? null : await routerModels(at);
+  if (!site && !models) throw new Error(`no router answers at ${at}. Start yours with ${startRouter(!!walletFlag())}, or let a site pay for a short one: ${how} --paid-by orrerynode.com`);
+  const named = flag('model') ?? (models ? pickModel(models, { private: priv }) : null), refused = priv && models ? privateRefusal(models, named ?? undefined) : null;
+  if (refused) throw new Error(refused);
+  if (!site && !named) throw new Error(`the router lists no model yet; see ${CLI} models`);
+  const model = priv && !/:/.test(named!) ? `${named}:private` : named, conn = rpcConnection(rpc()), listedKey = listedOn(conn), purse = purseOf(conn), holding = site ? await holdingTo(site) : null, task = jobOf('translate', budget, priv);
+  const whole = new Map<number, string>(), read = new Map<string, number>(), at0 = Date.now();
+  let units = 0, asked = 0;
+  said('paper', `${name}, ${n(paper.paragraphs.length, 'paragraph')} into ${into.name}`);
+  said('kept here', names.said() ? `${names.said()}. The nodes read stand-ins such as ${standsFor(names.list())}` : 'nothing: no names or numbers were found');
+  const toOne = async (p: Part): Promise<{ answer: string; cut: boolean }> => {
+    const r = site
+      ? await askSite({ site, ...mine!.with, ...(holding ? { pass: holding.pass } : {}), question: `${p.system}\n\n${p.asks}`, attached: p.text, model, effort, listedKey, get: fetchPeer, ...(purse ? { pay: purse.forOne() } : {}) }).then((a) => { mine!.took(); return { answer: a.answer, cut: a.cut, by: a.node.name, cost: a.charged?.usd ?? a.cost }; })
+      : await askRouter(at, model!, [{ role: 'system', content: p.system }, { role: 'user', content: `${p.asks}\n\n${p.text}` }], () => undefined, task, { reasoning_effort: effort }).then((a) => ({ answer: plain(a.text), cut: a.finish === 'length', by: a.receipt?.node ?? 'the node that answered', cost: a.receipt?.cost ?? null }));
+    units += Math.round(Number(r.cost ?? 0) * 1e6);
+    asked++;
+    read.set(r.by, (read.get(r.by) ?? 0) + 1);
+    return r;
+  };
+  let done = 0;
+  const stopped = await throughAll(paper.parts.map((_, k) => String(k)), site ? 1 : 4, async (key) => {
+    const left = await fill(paper, paper.parts[Number(key)]!, into, names, whole, toOne);
+    if (left.length) throw new Beside(`${left.length === 1 ? `paragraph ${left[0]! + 1}` : `${left.length} paragraphs from ${left[0]! + 1} on`} did not come back`);
+    done++;
+    if (paper.parts.length > 1) said(`${done} of ${paper.parts.length}`, `paragraphs ${paper.parts[Number(key)]![0]! + 1} to ${paper.parts[Number(key)]!.at(-1)! + 1}`);
+  }, {
+    about: (e: Error): Whose => ((e instanceof SiteSaid && e.status < 500) || (e instanceof Refused && [402, 429].includes(e.status)) ? 'every file' : e instanceof Refused && e.status === 400 ? 'this file' : e instanceof Beside ? 'not again' : 'who knows'),
+    missed: (key, why) => said('missed', `part ${Number(key) + 1}: ${why.replace(/\.$/, '')}`),
+    again: (k, waits) => said('again', `${n(k, 'part')} got no answer and ${k === 1 ? 'is' : 'are'} asked about once more${waits ? `, in ${waits / 1000} seconds` : ''}`),
+  });
+  if (!whole.size) throw new Error(stopped ? stopped.replace(/\.$/, '') : `nothing of ${name} came back translated. Ask again, or name another model with --model`);
+  const look = toLookAt(paper, whole, into, names.list()), gone = paper.paragraphs.length - whole.size;
+  if (out) writeFileSync(expand(out), /\.html?$/i.test(out) ? besideEachOther(paper, whole, into, look) : textOf(paper, whole));
+  if (json) console.log(JSON.stringify({ paper: name, into: into.name, model, paragraphs: paper.paragraphs.map((p, i) => ({ from: p, to: whole.get(i) ?? null, look: look.find((l) => l.at === i)?.says ?? [] })), keptHere: names.list().length, cost: (units / 1e6).toFixed(6) }));
+  else if (!out) process.stdout.write(`${process.stdout.isTTY ? '\n' : ''}${textOf(paper, whole)}${process.stdout.isTTY ? '\n' : ''}`);
+  const real = look.filter((l) => whole.has(l.at));
+  said('looked up', real.length ? `every number, date and name. Look at ${real.length === 1 ? 'this one' : 'these'} again:` : `every number, date and name${gone ? ' of what came back' : ''}: all there. Whether a sentence says the same is more than this can tell`);
+  if (!json) for (const l of real.slice(0, 8)) process.stderr.write(`${row('', `paragraph ${l.at + 1}: ${l.says.join('. ')}`, wide, ink)}\n`);
+  if (real.length > 8) said('', `and ${real.length - 8} more${out ? '' : '. --out letter.html has all of them beside the original'}`);
+  said('paid', `$${(units / 1e6).toFixed(6)} ${site ? `by ${site.host}` : 'from your wallet'}, for ${n(asked, 'answer')} from ${read.size === 1 ? [...read.keys()][0] : `${read.size} computers`} in ${Math.max(1, Math.round((Date.now() - at0) / 1000))} s`);
+  if (out) said('written', `${out}${/\.html?$/i.test(out) ? ', both beside each other' : ''}`);
+  if (gone) throw new Error(`${n(gone, 'paragraph')} of ${paper.paragraphs.length} ${gone === 1 ? 'is' : 'are'} not translated and ${gone === 1 ? 'stands' : 'stand'} there the way ${gone === 1 ? 'it was' : 'they were'}${stopped ? `: ${stopped.replace(/\.$/, '')}` : ''}`);
+}
 /** `orrery batch <requests.jsonl>`: every request in a file, and the answers in another. */
 async function askBatch() {
   const valued = new Set(['--out', '--model', '--budget', '--at-once', '--router']), files = argv.slice(1).filter((a, i, all) => !a.startsWith('--') && !valued.has(all[i - 1] ?? '')), how = `${CLI} batch requests.jsonl`;
@@ -2447,6 +2525,7 @@ async function main() {
     process.exit(code);
   }
   if (cmd === 'ask') return askNetwork();
+  if (cmd === 'translate') return translatePaper();
   if (cmd === 'batch') return askBatch();
   // 1 says that something needs a second look, so what could not be read at all is 2.
   if (cmd === 'check') return checkAnswer().catch((e: Error) => { process.exitCode = 2; console.error(e.message); });

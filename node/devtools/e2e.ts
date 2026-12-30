@@ -10247,8 +10247,8 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       twOne ? `${twOne.error || twOne.by} \u00b7 ${JSON.stringify(twRead.slice(0, 420))}` : 'the page takes one version only');
     // The same site asked from a terminal, by somebody with no wallet and no router: `orrery ask --paid-by`. The command
     // reads the node's listing on this chain itself, so a site that hands it a key of its own is given nothing to read.
-    const akTerm = (args: string[]) => new Promise<{ out: string; err: string; code: number | null }>((done) => {
-      const p = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'ask', ...args], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ORRERY_HOME: join(WORK, 'ask-home'), TERM: 'xterm' } });
+    const akTerm = (args: string[], cmd = 'ask') => new Promise<{ out: string; err: string; code: number | null }>((done) => {
+      const p = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), cmd, ...args], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ORRERY_HOME: join(WORK, 'ask-home'), TERM: 'xterm' } });
       let out = '', err = '';
       p.stdout.on('data', (d) => (out += d)); p.stderr.on('data', (d) => (err += d));
       p.on('close', (code) => done({ out, err, code }));
@@ -10329,14 +10329,6 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       akSwap = false;
       // And through a router of one's own, where the wallet pays.
       const akMine = await akTerm(['--router', ROUTER, '--model', 'llama-3.3-70b', 'Say hi.']);
-      // How long a model thinks is for whoever asks to say. One that cannot be told answers all the same: its node asks once more without the word, and only once.
-      const efLow = await akTerm([...akPays, '--effort', 'low', 'Who parked the submarine in my bath?']), efHeard = porchHeard;
-      porchThinks = [];
-      const efNo = await akTerm([...akPays, '--effort', 'high', 'Who parked the submarine in my bath?']), efAgain = await akTerm(['--router', ROUTER, '--model', 'porch-8b', '--effort', 'high', 'Say hi.']), efTurns: unknown[] = porchThinks;
-      porchThinks = null;
-      check('whoever asks says how long the model thinks, through a site and through a router of their own, and a model that cannot be told answers all the same',
-        [efLow, efNo, efAgain].every((r) => r.code === 0 && !!r.out.trim()) && efHeard.includes('"reasoning_effort":"low"') && JSON.stringify(efTurns) === '["high",null,null]' && !inPlain(/reasoning_effort/, bsHeld),
-        `what the model server heard: low, then ${efTurns.map((e) => e ?? 'nothing').join(', ')} \u00b7 ${[efLow, efNo, efAgain].map((r) => r.code).join(' ')}`);
       const akConds = {
         answer: !!akOne.out.trim() && akOne.code === 0 && !/paid|sealed/.test(akOne.out),
         rows: akOne.err.includes('  asking    Porch Node, a computer 127.0.0.1:17342 does not run\n  sealed    on this computer, to the key in its listing on Solana\n'),
@@ -10349,6 +10341,26 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       check('orrery ask --paid-by, from a terminal with no wallet and no router: the question is sealed to the key in the node\u2019s listing, which the command reads from Solana itself; the site pays and never holds a word; a site that gives a key of its own is sent nothing; a conversation stays with the computer that heard it',
         Object.values(akConds).every(Boolean),
         `not met: ${Object.entries(akConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 $${akCost ?? '?'} \u00b7 ${(Object.values(akConds).every(Boolean) ? akLied.err : [akOne.err, akLied.err, akMine.err, talk.said.slice(-500)].join(' / ')).trim().replace(/\s+/g, ' ').slice(0, 900)}`);
+      // How long a model thinks is for whoever asks to say. One that cannot be told answers all the same: its node asks once more without the word, and only once.
+      const efLow = await akTerm([...akPays, '--effort', 'low', 'Who parked the submarine in my bath?']), efHeard = porchHeard;
+      porchThinks = [];
+      const efNo = await akTerm([...akPays, '--effort', 'high', 'Who parked the submarine in my bath?']), efAgain = await akTerm(['--router', ROUTER, '--model', 'porch-8b', '--effort', 'high', 'Say hi.']), efTurns: unknown[] = porchThinks;
+      porchThinks = null;
+      check('whoever asks says how long the model thinks, through a site and through a router of their own, and a model that cannot be told answers all the same',
+        [efLow, efNo, efAgain].every((r) => r.code === 0 && !!r.out.trim()) && efHeard.includes('"reasoning_effort":"low"') && JSON.stringify(efTurns) === '["high",null,null]' && !inPlain(/reasoning_effort/, bsHeld),
+        `what the model server heard: low, then ${efTurns.map((e) => e ?? 'nothing').join(', ')} \u00b7 ${[efLow, efNo, efAgain].map((r) => r.code).join(' ')}`);
+      // The same letter from a terminal, through a router of one's own: the model leaves a paragraph out and changes an amount here too.
+      const teFrom = join(WORK, 'Zeppelinplatz.txt'), teTo = join(WORK, 'zeppelin.html'), teHeard: string[] = [];
+      writeFileSync(teFrom, 'Herrn\nXaver Pfeiffenberger\nAm Alten Weg 7a\n12049 Berlin\n\nSehr geehrter Herr Pfeiffenberger,\n\nIhr Zeppelin steht seit dem 04.01.2027 auf unserem Dach. Daf\u00fcr berechnen wir Ihnen 1.374,50 EUR.\n\nBitte holen Sie ihn bis zum 31.03.2027 ab.\n\nMit freundlichen Gr\u00fc\u00dfen\nOdilia Krummbein');
+      rmSync(teTo, { force: true });
+      porchReads = (asked) => { teHeard.push(asked); return [...asked.matchAll(/^=== (\d+) ===$/gm)].filter(([, n]) => teHeard.length > 1 || n !== '4').map(([, n]) => `=== ${n} ===\n${tlSays[n!]}`).join('\n\n'); };
+      const teRun = await akTerm([teFrom, '--into', 'English', '--out', teTo, '--router', ROUTER, '--model', 'porch-8b'], 'translate');
+      porchReads = null;
+      const tePage = existsSync(teTo) ? readFileSync(teTo, 'utf8') : '', teErr = teRun.err.replace(/\s+/g, ' ');
+      check('orrery translate writes a letter beside its translation: the names went back in here, the paragraph the model left out was asked for by itself, the amount it changed is named, and the wallet paid for both answers',
+        teRun.code === 0 && teHeard.length === 2 && (teHeard[1]!.match(/^=== \d+ ===$/gm) ?? []).length === 1 && !teHeard.some((h) => /Pfeiffenberger|Krummbein|Alten Weg|Zeppelinplatz/.test(h)) && /Herr Person A,/.test(teHeard[0]!)
+        && /lang="en">Dear Mr Pfeiffenberger,</.test(tePage) && /Kind regards\nOdilia Krummbein/.test(tePage) && (tePage.match(/Look at this one again/g) ?? []).length === 1 && /paragraph 3: 1\.374,50 is not in the translation/.test(teErr) && /paid \$0\.0*[1-9]\d* from your wallet, for 2 answers from Porch Node/.test(teErr),
+        teErr.trim().slice(0, 420));
       writeFileSync(join(WORK, 'ask.json'), JSON.stringify({ out: akOne.out, err: akOne.err, talk: talk.said.replaceAll('\r', '') }, null, 1));
       // A whole contract through the same site, piped in: `orrery ask "<question>" --paid-by <site> < lease.txt`.
       const cfFile = join(WORK, 'site-lease.txt'), cfText = Array.from({ length: 150 }, (_, i) => `${i + 1}. The tenant of the observatory shall feed the owls before midnight.`).join('\n'), cfFrom = bsHeld.length, cfBefore = bsSigned();

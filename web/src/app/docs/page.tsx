@@ -365,6 +365,13 @@ export default function Docs() {
           <p><code>--each</code> asks the same question about every file in a folder, each one sealed and asked about on its own, and puts the answers in one table. It goes through your own router, the next block, and pays from your wallet:</p>
           <Code lang="bash" copy>{`npx -y orrery-node ask --each ~/invoices --columns "vendor, date, total" --out invoices.csv --budget 0.50`}</Code>
           <p>What one invoice says can only change its own row. Your computer looks up every number and every date the model wrote in the file it came from, and the last column names the ones that are not there, and a date like 12/10/2026 when nothing in the folder says which way round it goes. Stopped halfway, or got more invoices? The same command goes on with the ones that have no row yet. <code>--budget 0.50</code> is the most all of it may cost, and <code>--keep-names</code> keeps the names on your computer and puts them back into the table. In a browser, up to five files at a time go <Link href="/invoices">here</Link>, and this site pays.</p>
+          <h3 id="translate">Translate a paper you can&apos;t show anybody</h3>
+          <p>From 1.23.0 <code>orrery translate</code> puts a whole PDF, Word file, email or text into one of 29 languages:</p>
+          <Code lang="bash" copy>{'npx -y orrery-node translate contract.pdf --into English --out contract.html'}</Code>
+          <p>The names, addresses and account numbers it finds stay on your computer. The rest goes to the nodes in parts, up to four at once, each sealed, and your wallet pays for each. <code>contract.html</code> has the original and the translation beside each other, with your names back in. Any other file name gets the translation as text, and <code>--look</code> prints the words as they would go and sends nothing.</p>
+          <p>When a part is back, your computer looks up every number, date and name of it again, with no AI. A paragraph where <code>1.374,50</code> came back as 1,347.50 is named, so you know which one to read twice.</p>
+          <p className="d-note">It can miss a name, so look before you send a paper that matters. It can&apos;t tell whether a sentence says the same. A scan has no words to read. For a court, take a sworn translator. With <code>--paid-by orrerynode.com</code> there is no wallet, and that site pays for a short paper; <Link href="/translate">a page</Link> does the same in a browser.</p>
+
           <h3 id="check">Check an answer you already have</h3>
           <p><code>orrery check</code> holds an answer from ChatGPT, Claude or any other AI against the file it is about. Copy the answer and name the file:</p>
           <Code lang="bash" copy>{'pbpaste | npx -y orrery-node check lease.pdf'}</Code>
