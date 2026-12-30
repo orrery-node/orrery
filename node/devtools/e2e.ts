@@ -11226,7 +11226,8 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
       type ApLib = { keepSigned(store: object, line: string, all: ApPass[]): boolean; takeFrom(store: object, line: string, n: number): ApPass[]; listOfKey(store: object, line: string): ApPass[] | null };
       type ApAsk = (q: string, o: object) => Promise<{ answer: string; conversation: object }>;
       const apLib = kbLib ? await import(`../../web/src/lib/${'allowance'}.ts`).catch(() => null) as ApLib | null : null, apAsk = kbLib ? ((await import(`../../web/public/${'ask'}.js`).catch(() => null)) as { ask: ApAsk } | null)?.ask : undefined;
-      const apAll = (kbGot as { passes?: ApPass[] } | null)?.passes ?? [], apShelf = new Map<string, string>(), apStore = { getItem: (k: string) => apShelf.get(k) ?? null, setItem: (k: string, v: string) => void apShelf.set(k, v), removeItem: (k: string) => void apShelf.delete(k) };
+      // The terminal above has used one of the fifty, so an app that draws that one is told so and takes the next.
+      const apAll = ((kbGot as { passes?: ApPass[] } | null)?.passes ?? []).filter((p) => !kyHeard.some((h) => h.path === 'POST /api/try' && h.text.includes(p.i))), apShelf = new Map<string, string>(), apStore = { getItem: (k: string) => apShelf.get(k) ?? null, setItem: (k: string, v: string) => void apShelf.set(k, v), removeItem: (k: string) => void apShelf.delete(k) };
       const apGiven = apLib && kbKey && apAll.length && apLib.keepSigned(apStore, kbKey.line, apAll) ? apLib.takeFrom(apStore, kbKey.line, 3) : [], apFirst = apGiven[0], apFrom = kyHeard.length;
       const apPass = { next: () => { if (!apGiven[0]) throw new Error('none left'); return { ...apGiven[0], paid: true }; }, spent: () => void apGiven.shift() };
       const apSay = async (q: string, o: object = {}) => (apAsk ? await apAsk(q, { desk: kySite, pass: apPass, ...o }).catch((e: Error) => ({ answer: '', conversation: undefined, error: e.message })) : { answer: '', conversation: undefined, error: 'not in this version' });
@@ -11238,7 +11239,7 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
       const apConds = {
         answered: [apOne, apTwo, apThree].every((x) => x.answer.length > 0) && apLeft === 1,
         used: apHeard.filter((h) => h.status === 200).length === 3 && apHeard.filter((h) => h.status === 409).length === 1 && apHeard.some((h) => h.status === 409 && !!apUsed && h.text.includes(apUsed.i)),
-        ended: apFour.answer === '' && (apFour as { error?: string }).error === 'none left' && !!kbKey && apLib?.listOfKey(apStore, kbKey.line)?.length === 47,
+        ended: apFour.answer === '' && (apFour as { error?: string }).error === 'none left' && !!kbKey && apLib?.listOfKey(apStore, kbKey.line)?.length === 46,
         unseen: !!kbKey && !kyHeard.slice(apFrom).some((h) => h.text.includes(kbKey.line.split('-')[2]) || h.text.includes('lighthouse')),
       };
       check('an app on another website is handed three answers of a key: it asks a question and a follow-up with them, a number that was used is refused, there is no fourth, and neither the site nor the app ever had the key',

@@ -10,7 +10,9 @@ import { afterAMoment, appFrom, choices, dropList, forgetGiven, fromApp, give, g
 import { countedAs, USED_AN_HOUR, UsedAnswers } from '../../web/src/lib/appdoor.ts';
 import { buy, dropKey, keepKey, keptKeys, keyIn, newKey, type OnSale } from '../../web/src/lib/keybuy.ts';
 import { fromElsewhere, maySend, notFromThere, readable } from '../../web/src/lib/elsewhere.ts';
+import { deskAt, type Get } from '../src/ask.ts';
 import { visitorOf as visitorAtDesk } from '../src/desk/desk.ts';
+import { KeyBook, keyFrom, KeyShelf } from '../src/desk/key.ts';
 import { networkOf } from '../../web/src/lib/visitor.ts';
 import { appSite } from './appsite.ts';
 
@@ -276,6 +278,17 @@ describe('what the window goes by', () => {
     const all = Array.from({ length: 250 }, (_, i) => pass(i % 250)), there = shelf(), here = shelf();
     keepList(there, 'k', all); keepList(here, 'k', all);
     assert.notDeepEqual(takeFrom(there, 'k', 20), takeFrom(here, 'k', 20));
+  });
+
+  it('gives numbers that are each good for one answer, and one a terminal used before is the only one refused', async () => {
+    const site = await appSite(), me = await person(site), there = new KeyBook(keyFrom(me.key.line), deskAt('orrerynode.com'), (async (_: string, i: { method: string; headers: Record<string, string>; body?: string }) => (i.method === 'GET' ? site.keys() : site.sell(i.body!, null))) as unknown as Get, new KeyShelf(null));
+    await there.renew();
+    const used = there.next()!;
+    assert.ok(await site.desk.take(used));
+    site.desk.answered(used);
+    const took = [];
+    for (const p of takeFrom(me.store, me.key.line, 50)) took.push([p.i, await site.desk.take({ ...p, paid: true })]);
+    assert.deepEqual([took.length, took.filter(([, ok]) => !ok).map(([i]) => i)], [50, [used.i]]);
   });
 
   it('gives nothing from a browser that keeps nothing', async () => {
