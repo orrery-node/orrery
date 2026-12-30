@@ -329,6 +329,11 @@ export default async function Home() {
             <h2><span className="lead">${TICKER}.</span> Hold it, and every answer costs less.</h2>
             <p className="sub">{CA ? 'Live on Meteora.' : 'Launching on Meteora.'} Providers can publish holder prices: hold 0.1% of the supply and the seed provider charges you 20% less, hold 1% and it&apos;s 35% less. Providers also bond it behind their listing, which routers count toward reputation.</p>
             <HolderLadder />
+            {process.env.PAID_DESK && (
+              <p className="sub token__day">
+                This site sells answers to programs, and half of every payment goes to the wallets that hold ${TICKER}, in USDC, once a day. Nothing to stake, sign or claim. <Link href="/docs#free">How it is divided</Link>
+              </p>
+            )}
             {unitsOf(process.env.HOLDER_DAY_USD) > 0n && (
               <p className="sub token__day">
                 Hold {TIERS[2].bp / 100}% and this site pays for {TIERS[2].asks} private questions of yours a day. Hold {TIERS[0].bp / 100}% and it pays for {TIERS[0].asks}. <Link href="/try#holders">Ask yours</Link>

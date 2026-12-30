@@ -63,6 +63,7 @@ const DESK = `orrery desk --origin https://example.com`;
 const TEAM_OWNER = `orrery desk --members ana,bo --longest-question 64
 orrery desk invite ana bo --at https://desk.example.com`;
 const TEAM = `npx -y orrery-node router --paid-by desk.example.com --invite ana.8XcjRrKQ1FzjTJ8NA4J1tn`;
+const PAID = `npx -y ${PKG} ask --paid-by orrerynode.com --pay wallet.json "What is a payment channel?"\nnpx -y ${PKG} router --paid-by orrerynode.com --pay wallet.json`;
 const HOLDERS = `orrery desk --holders <token address> --origin https://example.com`;
 const HOLDERS_HTML = `<script type="module" src="https://desk.example.com/ask.js"></script>
 <orrery-ask holders></orrery-ask>`;
@@ -396,10 +397,14 @@ export default function Docs() {
               <tr><td>Longest question</td><td>{LONGEST.question / 1024} KB, together with its file and the conversation before it</td></tr>
               <tr><td>Longest answer</td><td>{LONGEST.answer.toLocaleString('en-US')} tokens</td></tr>
               <tr><td>In a day</td><td>{DAY_USD} for everybody. Programs can use {PROGRAMS_USD} of it between them, and the rest is kept for people on the page. It starts again at 00:00 UTC.</td></tr>
-              <tr><td>Past a limit</td><td>the answer is 429, with the seconds to wait in <code>Retry-After</code></td></tr>
+              <tr><td>Past a limit</td><td>a program is told what an answer costs, HTTP 402, and can go on by paying. On the page, or when no price is offered, it is 429 with the seconds to wait in <code>Retry-After</code></td></tr>
             </tbody>
           </table>
           <p><code>GET https://orrerynode.com/api/try</code> says the same numbers under <code>limits</code>, next to the models that answer right now. A question has to be sealed before it leaves, so a tool points at the router on its own computer, and a program takes <a href="#python">the Python file</a> or <a href="#javascript">the JavaScript option</a>. To give more than this to the people who use your app, run <a href="#website">a desk of your own</a>, which sets its own limits.</p>
+          <p>A program that needs more pays $0.02 an answer in USDC on Solana, and there is still nothing to sign up for. The client signs one transfer with <a href="https://github.com/coinbase/x402" rel="noopener noreferrer" target="_blank">x402</a>, and it goes to Solana once the answer has begun. No answer, no charge. The wallet needs USDC and no SOL, and the part of this site that takes the payment cannot open the question.</p>
+          <Code lang="bash" copy>{PAID}</Code>
+          <p>Half of every payment goes to the wallets that hold ${TICKER}. Once a day, at a moment nobody is told beforehand and as soon as there is a dollar to divide, the desk reads who holds how much and divides it by that. It lands in the USDC account the wallet already has, with nothing to stake, sign or claim; what comes to less than ten cents waits until it is ten. Pools and program vaults take no part, and neither does this site&apos;s own wallet.</p>
+          <p>Who holds ${TICKER} also asks for free, every day: 20 questions for 0.01% of the supply, 50 for 0.1% and 100 for 1%, up to a dollar a day for all holders together. <a href="/try#holders">The page</a> asks the wallet to sign one line, and nothing moves.</p>
 
           <H2 id="install" n={n('install')}>Install</H2>
           <p>The router and the provider node are one npm package, <code>{PKG}</code>, which installs a single command, <code>orrery</code>. It needs Node.js 22 or newer and runs on macOS, Linux and Windows.</p>
