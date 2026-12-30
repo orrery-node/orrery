@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Alone, askSealed, Said, type Lines, type Past } from '@/lib/asksealed';
 import { PassBook, type Kept } from '@/lib/holderpass';
 import { attachWords, isAll, PASTE_CHARS, PASTED, type Attached } from '@/lib/attach';
+import type { Carried } from '@/lib/carry';
 import type { Page } from '@/lib/itself';
 import type { Paid, Sealing } from '@/lib/live';
 import { notesIn, type Note } from '@/lib/notes';
@@ -146,17 +147,19 @@ export function useAsk(start: /** An answer that is there already, to go on from
     }
     return true;
   };
-  /** And one that was left here, locked, by another device. Or notes, which are handed on to be looked at first. The link
+  /** And one that was left here, locked, by another device. Or notes, or all the talks somebody keeps there, which are handed on to be looked at first. The link
    * works once, so all it takes to open the box is there before it is fetched, and so is a yes when it would put a talk away. */
-  const bring = async (secret: string | null, sure = false): Promise<Note[] | 'talk' | null> => {
+  const bring = async (secret: string | null, sure = false): Promise<Note[] | { talks: Carried[] } | 'talk' | null> => {
     if (secret && !sure && taken.current) return setLinked(secret), null;
     setLinked(null);
     setOpening(true);
     try {
-      const [{ fetched }] = await Promise.all([import('@/lib/moved'), import('@/lib/talk'), import('@/lib/talkrun'), finder()]);
+      const [{ fetched }, { carriedIn }] = await Promise.all([import('@/lib/moved'), import('@/lib/carry'), import('@/lib/talk'), import('@/lib/talkrun'), finder()]);
       const text = await fetched(secret);
       const notes = notesIn(text);
       if (notes) return notes;
+      const talks = carriedIn(text);
+      if (talks?.length) return { talks };
       const did = await openTalk(new File([text], 'talk.txt'), { came: true });
       if (!did) throw new Error('What came with that link is not a talk, so nothing is shown.');
       if (did === 'open') return 'talk';

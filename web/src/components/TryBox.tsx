@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { fromAddress } from '@/lib/addressbar';
-import { fromLink } from '@/lib/fromlink';
+import { fromLink, linkIn } from '@/lib/fromlink';
 import { fitting, joined, keepNotes, notesHere, onceMore, withNotes, type Note } from '@/lib/notes';
 import { fromPage } from '@/lib/thispage';
 import { SHARE_LEAVES_OUT, shareSealed } from '@/lib/live';
@@ -23,7 +23,7 @@ import MoveTalk from './MoveTalk';
 import Notes, { Along } from './Notes';
 import ReadAloud from './ReadAloud';
 import SaveTalk, { OpenTalk } from './SaveTalk';
-import Talks, { LockTalks, Shut, Stays, useTalks } from './Talks';
+import Talks, { Came, LockTalks, Shut, Stays, useTalks } from './Talks';
 import Vouched from './Vouched';
 import Words from './Words';
 
@@ -132,6 +132,7 @@ export default function TryBox({ mail = false, contract = false, statement = fal
     void bring(secret, sure).then((n) => {
       if (n === 'talk') setAway(false);
       // Beside the ones of an earlier link that nobody has said yes or no to yet.
+      else if (n && 'talks' in n) talks.receive(n.talks);
       else if (n) { setCame((c) => [...(c ?? []), ...n.filter((x) => !c?.some((y) => y.t === x.t))]); setWriting(true); }
     }).then(() => box.current?.scrollIntoView({ block: 'start', behavior: 'instant' }));
   };
@@ -152,7 +153,12 @@ export default function TryBox({ mail = false, contract = false, statement = fal
     addPasted(d.getData('text/html'), text);
     return true;
   };
-  const paste = (e: React.ClipboardEvent) => { if (!pastedOne(e)) pasteLong(e); };
+  const paste = (e: React.ClipboardEvent) => {
+    // A page that was put on a phone's Home Screen has no address bar to open a link in, and keeps its talks by itself.
+    const link = linkIn(e.clipboardData.getData('text/plain'), location.host);
+    if (link) { e.preventDefault(); return arrive(link); }
+    if (!pastedOne(e)) pasteLong(e);
+  };
   // Nobody has to find the field first.
   const anywhere = useRef(pastedOne);
   useEffect(() => { anywhere.current = pastedOne; });
@@ -203,6 +209,7 @@ export default function TryBox({ mail = false, contract = false, statement = fal
           </div>
         </div>
       )}
+      <Came talks={talks} />
       {run && came && panel}
       {!run && (
         <>

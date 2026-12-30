@@ -2,10 +2,12 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { isAll } from '@/lib/attach';
+import type { Carried } from '@/lib/carry';
 import { askedOf } from '@/lib/notes';
 import type { Readable, Talk } from '@/lib/locked';
 import { keeps, LOCK, lockHere, mayLock, newId, placeIn, same, setLock, type Box, type Bytes, type Lock } from '@/lib/talkplace';
 import type { Hidden } from '@/lib/veil';
+import MoveIt from './MoveIt';
 import type { Run } from './useAsk';
 
 const storeHere = (): Storage | null => { try { return window.localStorage; } catch { return null; } };
@@ -22,6 +24,8 @@ const NOTHING = 'This browser keeps nothing for this site, so your talks can\u20
 export function useTalks(run: Run | null, busy: boolean, open: (text: string, kept: { id: string; head: Bytes }) => Promise<boolean>, /** All of them, to ask about. */ bring: (name: string, words: string, hidden: Hidden[]) => void = () => undefined) {
   const [lock, setLocked] = useState<Lock | null>(null), [may, setMay] = useState(false), [out, setOut] = useState(false), [held, setHeld] = useState(false), [miss, setMiss] = useState<'long' | 'failed' | 'stays' | null>(null);
   const [setting, setSetting] = useState(false), [list, setListed] = useState<List | null>(null), [asking, setAsking] = useState(false), [error, setError] = useState<string | null>(null), [stuck, setStuck] = useState(false);
+  /** What came from another device and waits for a yes, and what became of it. */
+  const [came, setCame] = useState<Carried[] | null>(null), [added, setAdded] = useState<{ put: number; known: number } | null>(null);
   const it = useRef<This | null>(null), last = useRef(''), opened = useRef(0), line = useRef<Promise<unknown>>(Promise.resolve());
   /** A passkey that was made and has to be used once more before it gives its key. */
   const half = useRef<{ cred: Bytes; name: string } | null>(null);
@@ -134,12 +138,16 @@ export function useTalks(run: Run | null, busy: boolean, open: (text: string, ke
           if (!made.can) throw new Error(pass.CANT);
           key = made.key;
         }
-        const { cred, name } = half.current, l = { cred, name, pub: openHalf(key ?? (await pass.keyAgain(by(), host(), cred))) };
+        const { cred, name } = half.current, k = key ?? (await pass.keyAgain(by(), host(), cred)), l = { cred, name, pub: openHalf(k) };
         // Boxes from a lock that is gone, which nothing opens any more.
         if (!lockHere(storeHere())) await place.clear();
         if (theirs()) void pass.forget(host(), cred);
         else if (!setLock(storeHere(), l)) throw new Error(NOTHING);
-        else setLocked(l);
+        else {
+          setLocked(l);
+          if (came) await putIn(came, l, null).catch(() => setError('They could not all be put away. Your other device still has them.'));
+        }
+        k.fill(0);
         half.current = null;
         // Asks the browser not to clear them when it runs out of room. It can say no.
         void navigator.storage?.persist?.().catch(() => false);
@@ -157,17 +165,26 @@ export function useTalks(run: Run | null, busy: boolean, open: (text: string, ke
       setAsking(false);
     }
   };
-  const show = async () => {
+  /** Puts what came with the ones that are here. */
+  const putIn = async (some: Carried[], l: Lock, key: Bytes | null): Promise<void> => {
+    const did = await (await import('@/lib/carry')).putTogether(some, { lock: l, key, place, may: () => same(lockHere(storeHere())?.pub, l.pub) });
+    setCame(null);
+    setAdded(did);
+  };
+  /** Opens the list. With `more`, what came from another device is put in first. */
+  const show = async (more: Carried[] | null = null) => {
     if (asking || !lock) return;
     setAsking(true);
     setError(null);
     setStuck(false);
+    if (!more) setAdded(null);
     let key = null as Bytes | null, why = NOT_NOW;
     try {
       const [pass, { listed, opens }] = await Promise.all([import('@/lib/passkey'), import('@/lib/locked')]);
       try {
-        key = await pass.keyAgain(by(), host(), lock.cred);
+        key = unlocked.current?.key.slice() as Bytes | undefined ?? await pass.keyAgain(by(), host(), lock.cred);
         if (!opens(key, lock)) throw new Error(pass.NOT_IT);
+        if (more) await putIn(more, lock, key);
         const boxes = await place.all(), l = { key, boxes, ...(await listed(key, boxes)) };
         // A question went out while the passkey was asked for, or another tab turned it off.
         if (going.current || now.current !== lock) key.fill(0);
@@ -185,7 +202,20 @@ export function useTalks(run: Run | null, busy: boolean, open: (text: string, ke
       setAsking(false);
     }
   };
-  const close = () => { setList(null); setError(null); };
+  /** Talks from another device: they wait here until somebody says yes to them. */
+  const receive = (some: Carried[]) => { setAdded(null); setError(null); setCame((c) => [...(c ?? []), ...some.filter((t) => !c?.some((x) => x.id === t.id && x.at === t.at))]); };
+  const takeIn = () => void (lock ? show(came) : start());
+  const leaveThem = () => { never(); setCame(null); setAdded(null); };
+  /** All of them as words, for another device. */
+  const pack = async (): Promise<{ text: string; n: number }> => {
+    const l = unlocked.current, [{ wordsIn }, { pack: fit }] = await Promise.all([import('@/lib/locked'), import('@/lib/carry')]), all: Carried[] = [];
+    if (!l) throw new Error(NOT_NOW);
+    for (const t of l.talks) await wordsIn(l.key, l.boxes.find((b) => b.id === t.id)!).then((text) => void all.push({ ...t, text }), () => undefined);
+    const some = await fit(all);
+    if (!some.n) throw new Error(NOT_NOW);
+    return some;
+  };
+  const close = () => { setList(null); setError(null); setAdded(null); };
   /** Opens one on the page, to go on with. The list stays when it didn't work. */
   const take = async (t: Talk): Promise<void> => {
     setError(null);
@@ -244,7 +274,8 @@ export function useTalks(run: Run | null, busy: boolean, open: (text: string, ke
     on: !!lock, name: lock?.name ?? '', may: may && !lock, out, held, miss, /** All of it is kept, up to the last answer. */ safe: held && !miss, whole, leaveOut, keepIt, setting: setting && !lock, asking, error, stuck, list,
     /** Somebody put the talk on the page away, and with it what they said about keeping it. */
     fresh: () => setOut(false),
-    ask: () => { setError(null); setSetting(true); }, never, start, show, close, take, all, drop, stop,
+    ask: () => { setError(null); setSetting(true); }, never, start, show: () => show(), close, take, all, drop, stop,
+    came, added, receive, takeIn, leaveThem, pack,
   };
 }
 export type Keeps = ReturnType<typeof useTalks>;
@@ -276,11 +307,33 @@ export function LockTalks({ talks }: { talks: Keeps }) {
     <section className="notes" aria-label="Keep your talks">
       <h3 ref={title} tabIndex={-1}>Keep your talks, and be the only one who can open them</h3>
       <p>Lock them with a passkey: your fingerprint, your face or this device&apos;s PIN. From then on this browser puts your talks away by itself, locked, this one too. A line under the question says so wherever it does. orrerynode.com gets none of them.</p>
-      <p className="notes__fine">The passkey is the only way in, so if you delete it the talks are gone, and we can&apos;t bring them back. They are in this browser and nowhere else, and Safari clears what it keeps for a site after seven days without a visit, unless you open it from your Home Screen. Save a talk you can&apos;t lose as a file. If somebody else asks here, their talk is put with yours unless they press &ldquo;Not this one&rdquo;.</p>
+      <p className="notes__fine">The passkey is the only way in, so if you delete it the talks are gone, and we can&apos;t bring them back. They are in this browser alone until you take them to another device yourself, and Safari clears what it keeps for a site after seven days without a visit, unless you open it from your Home Screen. Save a talk you can&apos;t lose as a file. If somebody else asks here, their talk is put with yours unless they press &ldquo;Not this one&rdquo;.</p>
       {talks.error && <p className="notes__no" role="alert">{talks.error}</p>}
       <div className="notes__do">
         <button type="button" className="pill" disabled={talks.asking} onClick={() => void talks.start()}>{talks.asking ? 'Waiting for your passkey' : 'Lock with a passkey'}</button>
         <button type="button" className="pill pill--gray" onClick={talks.never}>Not now</button>
+      </div>
+    </section>
+  );
+}
+
+const saysAdded = ({ put, known }: { put: number; known: number }): string => (
+  !put ? 'Nothing new came over: they were all here already.' : `${put === 1 ? 'One talk was' : `${put} talks were`} put away here, locked.${known ? ` ${known === 1 ? 'One was' : `${known} were`} here already.` : ''}`);
+/** Talks from another device, before anything is done with them. */
+export function Came({ talks }: { talks: Keeps }) {
+  const title = useRef<HTMLHeadingElement>(null), n = talks.came?.length ?? 0;
+  useEffect(() => { if (n) title.current?.focus({ preventScroll: true }); }, [n]);
+  if (!n) return talks.added && !talks.list ? <section className="notes" aria-label="Talks from another device"><p role="status">{saysAdded(talks.added)} &ldquo;Your talks&rdquo; under the question opens them.</p></section> : null;
+  const can = talks.on || talks.may;
+  return (
+    <section className="notes" aria-label="Talks from another device">
+      <h3 ref={title} tabIndex={-1}>{n === 1 ? 'A talk' : `${n} talks`} came over from your other device</h3>
+      <p>{talks.on ? 'Use your passkey, and they go to the ones that are here. What both devices have stays once, as the one that went on.' : talks.may ? 'Lock them here with a passkey: your fingerprint, your face or this device\u2019s PIN. From then on this browser puts your talks away by itself, locked, and only that passkey opens them.' : 'This browser can\u2019t make a passkey that locks talks, so they can\u2019t be kept here. Your other device still has all of them.'}</p>
+      <p className="notes__fine">Only if you made that link yourself. If somebody else sent it to you, the words in them are theirs.</p>
+      {talks.error && <p className="notes__no" role="alert">{talks.error}</p>}
+      <div className="notes__do">
+        {can && <button type="button" className="pill" disabled={talks.asking} onClick={talks.takeIn}>{talks.asking ? 'Waiting for your passkey' : talks.on ? 'Put them with mine' : 'Lock them with a passkey'}</button>}
+        <button type="button" className="pill pill--gray" disabled={talks.asking} onClick={talks.leaveThem}>{can ? 'Leave them out' : 'Close'}</button>
       </div>
     </section>
   );
@@ -320,7 +373,7 @@ const when = (at: number) => { const d = new Date(at); return d.toLocaleDateStri
 /** The talks, for as long as the list is open. */
 export default function Talks({ talks, onClose, onGone }: { talks: Keeps; onClose: () => void; onGone: () => void }) {
   const list = talks.list!, title = useRef<HTMLHeadingElement>(null), [look, setLook] = useState(''), [words, setWords] = useState<Map<string, Readable> | null>(null), [match, setMatch] = useState<((r: Readable, look: string) => string | null) | null>(null);
-  const here = () => title.current?.focus({ preventScroll: true });
+  const here = () => title.current?.focus({ preventScroll: true }), [went, setWent] = useState(0);
   useEffect(here, []);
   // They are opened to be looked through once somebody looks for something, one after another.
   const looking = !!look.trim();
@@ -338,6 +391,7 @@ export default function Talks({ talks, onClose, onGone }: { talks: Keeps; onClos
   return (
     <section className="notes talks" aria-label="Your talks">
       <div className="notes__head"><h3 ref={title} tabIndex={-1}>Your talks</h3><button type="button" className="ask__open" onClick={onClose}>Close and lock</button></div>
+      {talks.added && <p role="status">{saysAdded(talks.added)}</p>}
       {list.talks.length === 0 ? <p>None yet. The next answer you get here is the first one.</p> : (
         <>
           <div className="ask__own"><label className="sr" htmlFor="talk-look">Find a word in your talks</label><input id="talk-look" type="search" value={look} maxLength={100} autoComplete="off" placeholder="Find a word in them" onChange={(e) => setLook(e.target.value)} /></div>
@@ -359,11 +413,12 @@ export default function Talks({ talks, onClose, onGone }: { talks: Keeps; onClos
       )}
       {list.shut > 0 && <p className="notes__no">{list.shut === 1 ? 'One more box here doesn\u2019t' : `${list.shut} more boxes here don\u2019t`} open with this passkey.</p>}
       {talks.error && <p className="notes__no" role="alert">{talks.error}</p>}
-      <p className="notes__fine">&ldquo;{talks.name}&rdquo; is the passkey that opened these, and closing the list locks them again. They are in this browser and nowhere else: orrerynode.com has none of them. The computers that answered did read what you asked them.{list.talks.length > 1 && ' Ask about all of them, and the parts closest to your question go along, sealed, and the computer that answers reads those too.'}</p>
+      <p className="notes__fine">&ldquo;{talks.name}&rdquo; is the passkey that opened these, and closing the list locks them again. orrerynode.com has none of them. The computers that answered did read what you asked them.{list.talks.length > 1 && ' Ask about all of them, and the parts closest to your question go along, sealed, and the computer that answers reads those too.'}</p>
       <div className="notes__do">
         {list.talks.length > 1 && <button type="button" className="pill" onClick={() => void talks.all()}>Ask about all of them</button>}
         <Stop first="Stop keeping talks" talks={talks} onGone={onGone} />
       </div>
+      {list.talks.length > 0 && <div className="notes__do"><MoveIt make={() => talks.pack().then(({ text, n }) => { setWent(n); return text; })} upTo={list.talks.map((t) => `${t.id} ${t.at}`).join()} label="Take them to another device" what="Your talks" there={<>{went < list.talks.length ? `${went} of your ${list.talks.length} talks fit into one link.` : list.talks.length === 1 ? 'It goes along.' : `All ${list.talks.length} go along.`} That device puts them under a passkey of its own, and they stay here too.</>} /></div>}
     </section>
   );
 }
