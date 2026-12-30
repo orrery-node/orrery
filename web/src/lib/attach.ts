@@ -6,7 +6,7 @@ import { asText, clausesIn, NOW, type Clause } from './clauses.ts';
 import { closest } from './closest.ts';
 import { textIn } from './plain.ts';
 import { labsIn, labsText, type Labs } from './labs.ts';
-import { BILL_ABOUT, BILL_QUESTIONS, CHAT_QUESTIONS, FILE_QUESTIONS, LAB_QUESTIONS, MAIL_QUESTIONS, PAGE_QUESTIONS, QUESTIONS, STATEMENT_ABOUT, STATEMENT_QUESTIONS, VERSION_QUESTIONS } from './questions.ts';
+import { BILL_ABOUT, BILL_QUESTIONS, CHAT_QUESTIONS, FILE_QUESTIONS, LAB_QUESTIONS, MAIL_QUESTIONS, PAGE_QUESTIONS, QUESTIONS, STATEMENT_ABOUT, STATEMENT_QUESTIONS, TALK_QUESTIONS, VERSION_QUESTIONS } from './questions.ts';
 import { LINES, statementIn, statementText, type Statement } from './statement.ts';
 import { staying, veil, type Hidden } from './veil.ts';
 import type { Compared } from './versions.ts';
@@ -23,6 +23,9 @@ export const FILE_BYTES = 13_000;
 /** A paste longer than this is taken for a file: the question field holds no more. */
 export const PASTE_CHARS = 400;
 export const PASTED = 'Pasted text';
+/** How the text begins that has all the talks kept in this browser in it (lib/alltalks). It is known by this, saved and opened again too. */
+export const ALL = 'Talks I had with a private AI and kept, the newest first.';
+export const isAll = (file: Pick<Attached, 'text'> | null | undefined): boolean => !!file?.text.startsWith(ALL);
 
 const MOST_FILE = 40_000_000, MOST_TEXT = 1_000_000, OTHER = 'isn\u2019t a kind of file that can be read here';
 const head = (b: Uint8Array) => String.fromCharCode(...b.subarray(0, 1024));
@@ -72,7 +75,7 @@ const underChanges = (file: Attached): number => (file.twice ? file.text.indexOf
 const seen = new WeakMap<Attached, Clause[]>();
 /** The lines of a contract people tend to read too late (lib/clauses). None for a chat, an email or anything else. */
 export function clausesOf(file: Attached): Clause[] {
-  const has = seen.get(file) ?? (file.chat || file.mail || file.row || file.folder ? [] : clausesIn(file.text.slice(underChanges(file))));
+  const has = seen.get(file) ?? (file.chat || file.mail || file.row || file.folder || isAll(file) ? [] : clausesIn(file.text.slice(underChanges(file))));
   seen.set(file, has);
   return has;
 }
@@ -80,29 +83,30 @@ export function clausesOf(file: Attached): Clause[] {
 const looked = new WeakMap<Attached, Statement | null>();
 /** What goes out by itself, when the file is a bank or card statement (lib/statement). */
 export function statementOf(file: Attached): Statement | null {
-  const has = looked.get(file), s = has === undefined ? (file.chat || file.mail || file.page || file.twice || file.row || file.folder ? null : statementIn(file.text)) : has;
+  const has = looked.get(file), s = has === undefined ? (file.chat || file.mail || file.page || file.twice || file.row || file.folder || isAll(file) ? null : statementIn(file.text)) : has;
   looked.set(file, s);
   return s;
 }
 const read = new WeakMap<Attached, Labs | null>();
 /** The results in a lab report, a page of a clinic's own site included (lib/labs). */
 export function labsOf(file: Attached): Labs | null {
-  const has = read.get(file), l = has === undefined ? (file.chat || file.mail || file.twice || file.labs || file.row || file.folder ? null : labsIn(file.text)) : has;
+  const has = read.get(file), l = has === undefined ? (file.chat || file.mail || file.twice || file.labs || file.row || file.folder || isAll(file) ? null : labsIn(file.text)) : has;
   read.set(file, l);
   return l;
 }
 const billed = new WeakMap<Attached, Bill | null>();
 /** The charges on an itemized medical bill, a page of a hospital's own site included (lib/charges). */
 export function billOf(file: Attached): Bill | null {
-  const has = billed.get(file), b = has === undefined ? (file.chat || file.mail || file.twice || file.bill || file.labs || file.list || file.row || file.folder ? null : chargesIn(file.text)) : has;
+  const has = billed.get(file), b = has === undefined ? (file.chat || file.mail || file.twice || file.bill || file.labs || file.list || file.row || file.folder || isAll(file) ? null : chargesIn(file.text)) : has;
   billed.set(file, b);
   return b;
 }
 /** A medical bill that says what it comes to and not what for. */
-export const noCharges = (file: Attached): boolean => !file.chat && !file.mail && !file.twice && !file.bill && onlySums(file.text);
+export const noCharges = (file: Attached): boolean => !file.chat && !file.mail && !file.twice && !file.bill && !isAll(file) && onlySums(file.text);
 /** What people ask about something like this. `mail`: the page is about emails, so whatever was added is one. */
 export function questionsFor(file?: Attached | null, mail = false): readonly string[] {
   if (!file) return QUESTIONS;
+  if (isAll(file)) return TALK_QUESTIONS;
   if (labsOf(file)) return LAB_QUESTIONS;
   if (billOf(file)) return BILL_QUESTIONS;
   return file.page ? PAGE_QUESTIONS : file.chat ? CHAT_QUESTIONS : file.mail || mail ? MAIL_QUESTIONS : file.twice ? VERSION_QUESTIONS : statementOf(file) ? STATEMENT_QUESTIONS : FILE_QUESTIONS;
@@ -141,7 +145,7 @@ export function partFor(question: string, file: Attached): string {
 /** What the computer that answers reads: the question, then the file. What a file or a page is called stays here: people
  * name files after people, and a mail site puts your own address in the title. A long file is looked through for `about`, which says more than a short question like
  * "And when?". */
-export const withFile = (question: string, file?: Attached | null, about = question): string => (file ? `${question}\n\n${file.page && !file.labs && !labsOf(file) && !file.bill && !billOf(file) ? 'The page I am reading' : file.chat ? 'The chat I am asking about' : file.mail ? 'The email I am asking about' : file.twice ? 'The contract I am reading, and what was changed in it' : file.labs || labsOf(file) ? 'My lab results' : file.bill || billOf(file) ? 'My medical bill' : file.list || statementOf(file) ? 'My bank or card statement' : file.folder ? 'Parts of my files' : file.name === PASTED ? PASTED : 'The file I am reading'}:\n${partFor(about, file)}` : question);
+export const withFile = (question: string, file?: Attached | null, about = question): string => (file ? `${question}\n\n${isAll(file) ? 'My earlier talks with a private AI' : file.page && !file.labs && !labsOf(file) && !file.bill && !billOf(file) ? 'The page I am reading' : file.chat ? 'The chat I am asking about' : file.mail ? 'The email I am asking about' : file.twice ? 'The contract I am reading, and what was changed in it' : file.labs || labsOf(file) ? 'My lab results' : file.bill || billOf(file) ? 'My medical bill' : file.list || statementOf(file) ? 'My bank or card statement' : file.folder ? 'Parts of my files' : file.name === PASTED ? PASTED : 'The file I am reading'}:\n${partFor(about, file)}` : question);
 /** What of a file the computer that answers read with this question, word for word. */
 export const wentWith = (file: Attached, question: string): string => partFor(veil(question, staying(file.hidden)), leaving(file));
 /** How many lines of a statement that computer read with this question. */

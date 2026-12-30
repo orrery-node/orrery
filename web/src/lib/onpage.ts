@@ -59,3 +59,7 @@ export function pressed(s: { off: boolean; run: boolean; busy: boolean; words: b
 export const BOX_HEADER = 'x-orrery-box';
 /** The one line an owner puts on their page. */
 export const ONE_TAG = '<script async src="https://orrerynode.com/private.js"></script>';
+
+/** A question that is turned away, said to somebody on another website: they came to read a page, and a router of their own is
+ * no answer to them. */
+export const inTheBox = (no: string): string => (no.includes('router') ? `${no.split('. ')[0]}. Try again ${/ten minutes/.test(no) ? 'in a few minutes' : 'tomorrow'}.` : no);

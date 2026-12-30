@@ -16,6 +16,7 @@ import { SaveAnswer } from './SavePicture';
 import Asked from './Asked';
 import MoveTalk from './MoveTalk';
 import SaveTalk from './SaveTalk';
+import { Stays, useTalks } from './Talks';
 import Vouched from './Vouched';
 import { useAsk } from './useAsk';
 import Words from './Words';
@@ -27,6 +28,8 @@ const [FIRST, ...MORE] = QUESTIONS;
  * bar asks that same computer, which heard the rest, until the conversation is closed. */
 export default function AskBar() {
   const { run, busy, error, status, elapsed, file, over, addFile, addFiles, addMonths, turnAround, removeFile, keepBack, paste, ask, follow, other, alone, handOver, clear } = useAsk();
+  // What is asked here stays in this browser too, locked, for whoever set that up on /try, where the list is.
+  const talks = useTalks(run, busy, async () => false);
   const [own, setOwn] = useState('');
   /** What stays here of the file is being gone through. */
   const [look, setLook] = useState(false);
@@ -59,7 +62,7 @@ export default function AskBar() {
     <div className="bar">
       {(run || error) && (
         <article className="bar__run" aria-live="polite" aria-busy={busy}>
-          <button type="button" className="bar__x" onClick={clear} disabled={busy} aria-label="Close the answer">
+          <button type="button" className="bar__x" onClick={() => { if (run) talks.fresh(); clear(); }} disabled={busy} aria-label="Close the answer">
             <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8" /></svg>
           </button>
           {run && (
@@ -97,6 +100,7 @@ export default function AskBar() {
               </div>
             </>
           )}
+          {run?.opened && <Stays talks={talks} at="opened" />}
           {paid && !run?.opened && (
             <div className="bar__paid">
               <p>
@@ -108,6 +112,7 @@ export default function AskBar() {
               <Link href="/run" className="pill pill--gray">Get paid like this</Link>
               <a className="ghost" href={shareSealed(paid.outside)} title={SHARE_LEAVES_OUT} target="_blank" rel="noopener noreferrer">Share</a>
               <div className="saves"><SaveAnswer run={run!} /><SaveTalk run={run!} /><MoveTalk run={run!} /></div>
+              <Stays talks={talks} at="after" />
             </div>
           )}
           {error && <p className="bar__error" role="alert">{error}{alone && <> <button type="button" className="other" disabled={busy} onClick={() => { setOwn(''); void handOver(); }}>Let another computer read the talk and go on</button></>}</p>}
@@ -138,6 +143,7 @@ export default function AskBar() {
           Ask <Arrow />
         </button>
       </form>
+      {!run && <Stays talks={talks} at="before" />}
       <p className="bar__foot">
         <span>
           {off

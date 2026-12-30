@@ -25,7 +25,7 @@ import { holders } from '@/lib/holderpool';
 import { TEAM_NODES } from '@/lib/genesis-rows';
 import { ORRERY_FACTS } from '@/lib/facts';
 import { eachLine, wordsIn, type LiveEvent } from '@/lib/live';
-import { BOX_HEADER } from '@/lib/onpage';
+import { BOX_HEADER, inTheBox } from '@/lib/onpage';
 import { newcomerHeaders, pickOutside, PRESS_OUT, pressHeaders, thinksLong, waitsOf } from '@/lib/newcomers';
 import { signCard } from '@/lib/card';
 import { capFor, DAY_CAP, dueFor, isFile, isLarge, isPicture, LONGEST, passOn, readSealed, sealable, type Passer, type Tools } from '@/lib/passon';
@@ -150,7 +150,7 @@ async function sealed(req: Request, given: unknown, pass: unknown, more: unknown
   const ip = who.visitor, cost = pass !== undefined ? 0 : page(req) && !box ? sets.cost(ip, set, s.model) : 1, missed = (misses.get(ip) ?? []).filter((t) => Date.now() - t < WINDOW_MS);
   const barred = (past.get(ip) ?? 0) + 86_400_000 - Date.now(), refused = barred > 0 ? 'This address asked for more than the page does. Your own router has no such limit.'
     : missed.length >= 2 * PER_IP ? 'Too many questions from one address went unanswered. Try again in ten minutes.' : !cost ? null : allow(ip, cost);
-  if (refused) return (desk && await handOver(desk, given, { ...who, payment: null, first: refused.split('. ')[0] + '.' })) ?? later(refused, barred > 0 ? Math.ceil(barred / 1000) : missed.length >= 2 * PER_IP ? waitSeconds(missed, Date.now()) : waitOf(ip));
+  if (refused) return (desk && await handOver(desk, given, { ...who, payment: null, first: refused.split('. ')[0] + '.' })) ?? later(box ? inTheBox(refused) : refused, barred > 0 ? Math.ceil(barred / 1000) : missed.length >= 2 * PER_IP ? waitSeconds(missed, Date.now()) : waitOf(ip));
   const together = pass === undefined && cost !== 1;
   if (together) sets.take(ip, set, s.model);
   if (file) files += 1;

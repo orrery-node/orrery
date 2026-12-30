@@ -7,7 +7,7 @@ import { fromLink } from '@/lib/fromlink';
 import { fitting, joined, keepNotes, notesHere, onceMore, withNotes, type Note } from '@/lib/notes';
 import { fromPage } from '@/lib/thispage';
 import { SHARE_LEAVES_OUT, shareSealed } from '@/lib/live';
-import { questionsFor } from '@/lib/attach';
+import { isAll, questionsFor } from '@/lib/attach';
 import { inSeconds } from '@/lib/newcomers';
 import Also from './Also';
 import { AddBill, AddContract, AddFile, AddMail, AddResults, AddStatement, FileName } from './Attach';
@@ -23,6 +23,7 @@ import MoveTalk from './MoveTalk';
 import Notes, { Along } from './Notes';
 import ReadAloud from './ReadAloud';
 import SaveTalk, { OpenTalk } from './SaveTalk';
+import Talks, { LockTalks, Shut, Stays, useTalks } from './Talks';
 import Vouched from './Vouched';
 import Words from './Words';
 
@@ -44,8 +45,36 @@ export default function TryBox({ mail = false, contract = false, statement = fal
   const [own, setOwn] = useState('');
   const [model, setModel] = useState<string | null>(first);
   const [more, setMore] = useState(''), [all, setAll] = useState(false);
-  const { run, busy, error, missed, status, elapsed, file, over, addFile, addFiles, bring, linked, notLinked, addMonths, turnAround, addWords, addPasted, removeFile, keepBack, paste: pasteLong, ask: send, follow, other, alone, handOver, clear, pass, hold } = useAsk(start, first);
+  const { run, busy, error, missed, status, elapsed, file, over, addFile, addFiles, bring, back, linked, notLinked, addMonths, turnAround, addWords, addTalks, addPasted, removeFile, keepBack, paste: pasteLong, ask: send, follow, other, alone, handOver, clear, pass, hold } = useAsk(start, first);
   const box = useRef<HTMLDivElement>(null), now = useRef<HTMLDivElement>(null), go = useRef<HTMLButtonElement>(null), pen = useRef<HTMLButtonElement>(null);
+
+  // Every talk stays in this browser, locked, for whoever set a passkey up for that.
+  const talks = useTalks(run, busy, async (text, kept) => {
+    if (!(await back(text, kept))) return false;
+    setAway(false);
+    requestAnimationFrame(() => {
+      box.current?.scrollIntoView({ block: 'start', behavior: 'instant' });
+      box.current?.querySelector<HTMLElement>('.ask__opened')?.focus({ preventScroll: true });
+    });
+    return true;
+  }, (name, words, hidden) => {
+    addTalks(name, words, hidden);
+    setOwn('');
+    box.current?.scrollIntoView({ block: 'start', behavior: 'instant' });
+    document.getElementById('try-prompt')?.focus({ preventScroll: true });
+  }), mine = useRef<HTMLButtonElement>(null), lockUp = useRef<HTMLButtonElement>(null);
+  // Whoever set it up, or said not now, goes on from what stands there now.
+  const was = useRef(false), due = useRef(false);
+  useEffect(() => {
+    if (was.current && !talks.setting) due.current = true;
+    was.current = talks.setting;
+    // The line about it is there once this talk is put away.
+    if (!due.current || (talks.on && !talks.held && !talks.miss)) return;
+    due.current = false;
+    requestAnimationFrame(() => (talks.on ? box.current?.querySelector<HTMLElement>('.ask__paid .stays') : lockUp.current)?.focus({ preventScroll: true }));
+  }, [talks.setting, talks.on, talks.held, talks.miss]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** They are all removed, and with them the button that opened them. */
+  const gone = () => requestAnimationFrame(() => document.getElementById('try-prompt')?.focus({ preventScroll: true }));
 
   // Both fields take what is said out loud, in a browser that writes it down by itself.
   const mic = useMic(own, setOwn, { off: unseen || busy || status?.online === false || !!run }), micMore = useMic(more, setMore, { off: unseen || busy || !run?.paid });
@@ -145,6 +174,7 @@ export default function TryBox({ mail = false, contract = false, statement = fal
 
   const again = () => {
     if (onAgain) return onAgain();
+    if (run) talks.fresh();
     clear();
     setAway(false);
     setTurned([]);
@@ -166,7 +196,7 @@ export default function TryBox({ mail = false, contract = false, statement = fal
     <div className="ask" ref={box}>
       {linked && (
         <div className="ask__linked" role="alert">
-          <p>You opened a link from another device. A talk that comes with it takes the place of what is on this page{run?.paid ? ', and this talk is kept nowhere unless you save it' : ''}.</p>
+          <p>You opened a link from another device. A talk that comes with it takes the place of what is on this page{run?.paid && !talks.safe ? ', and this talk is kept nowhere unless you save it' : ''}.</p>
           <div className="notes__do">
             <button type="button" className="pill" onClick={() => arrive(linked, true)}>Open it</button>
             <button type="button" className="pill pill--gray" onClick={notLinked}>Stay here</button>
@@ -212,8 +242,10 @@ export default function TryBox({ mail = false, contract = false, statement = fal
             <button ref={go} className="pill" type="submit" aria-describedby={near.length ? 'along-says' : undefined} disabled={off || !own.trim()}>Ask</button>
           </form>
           {mic.line}
+          <Stays talks={talks} at="before" whole={isAll(file)} />
           <Along fit={near} out={turned} more={notes.length - near.length} onTurn={(t) => setTurned((x) => (x.includes(t) ? x.filter((y) => y !== t) : [...x, t]))} onOpen={() => setWriting(true)} />
           {panel}
+          {talks.list ? <Talks talks={talks} onGone={gone} onClose={() => { talks.close(); requestAnimationFrame(() => mine.current?.focus()); }} /> : <Shut talks={talks} onGone={gone} />}
           <div className="ask__foot">
             <p>
               {off
@@ -231,6 +263,7 @@ export default function TryBox({ mail = false, contract = false, statement = fal
             </div>
             {!file && <Link href="/models">Ask four at once</Link>}
             {!file && <OpenTalk onFile={addFile} disabled={busy} />}
+            {!file && talks.on && !talks.list && <button ref={mine} type="button" className="ask__open" disabled={busy || talks.asking} onClick={() => void talks.show()}>{talks.asking ? 'Waiting for your passkey' : 'Your talks'}</button>}
             {noted && !writing && <button ref={pen} type="button" className="ask__open" onClick={() => setWriting(true)}>{notes.length ? `Your ${notes.length === 1 ? 'note' : `${notes.length} notes`}` : 'What it should know about you'}</button>}
             <Link href="/app" className="onphone">Keep it on your phone</Link>
           </div>
@@ -253,7 +286,7 @@ export default function TryBox({ mail = false, contract = false, statement = fal
           <div ref={now} />
           <Asked q={run.q} />
           {run.file && <><FileName file={run.file} asked={run.q} /><WhatItRead file={run.file} asked={run.q} /></>}
-          {run.opened && <p className="ask__opened">{run.came ? <>This talk came over from another device, and its link is used up. If somebody else sent you that link, the words here are theirs, and the computer that answered may be too.</> : <>Saved on {run.opened}.</>} <Link href={`/address/${run.paid!.provider.address}`}>{run.paid!.provider.name}</Link> answered with {run.paid!.model}. {away ? <>Your next question goes to another computer, with the talk, sealed.</> : <>Your next question goes back to it with the talk, sealed.</>} <button type="button" className="ask__retry" disabled={busy} onClick={() => setAway(!away)}>{away ? 'Go back to the first one' : 'Ask another computer instead'}</button></p>}
+          {run.opened && <p className="ask__opened" tabIndex={-1}>{run.came ? <>This talk came over from another device, and its link is used up. If somebody else sent you that link, the words here are theirs, and the computer that answered may be too.</> : <>{!run.kept ? 'Saved' : talks.held ? 'Kept here' : 'From a talk'} on {run.opened}.</>} <Link href={`/address/${run.paid!.provider.address}`}>{run.paid!.provider.name}</Link> answered with {run.paid!.model}. {away ? <>Your next question goes to another computer, with the talk, sealed.</> : <>Your next question goes back to it with the talk, sealed.</>} <button type="button" className="ask__retry" disabled={busy} onClick={() => setAway(!away)}>{away ? 'Go back to the first one' : 'Ask another computer instead'}</button></p>}
           {!run.opened && <ol className="ask__way">
             <li className={run.node || reading ? 'is-done' : 'is-now'}>
               <b>{run.node || reading ? (reading || run.node?.sealed ? 'Sealed' : 'Sent') : 'Sending'}</b>
@@ -287,25 +320,28 @@ export default function TryBox({ mail = false, contract = false, statement = fal
             </form>
           )}
           {run.paid && micMore.line}
-          {run.came && <div className="saves"><SaveTalk run={run} /><MoveTalk run={run} /></div>}
+          {run.opened && <Stays talks={talks} at="opened" />}
+          {(run.came || run.kept) && <div className="saves"><SaveTalk run={run} /><MoveTalk run={run} /></div>}
           {run.opened && <div className="cta"><button type="button" className="pill pill--gray" onClick={again}>Ask something else</button></div>}
           {run.paid && !run.opened && (
             <div className="ask__paid">
               <p>
                 <Link href={`/address/${run.paid.provider.address}`}>{run.paid.provider.name}</Link>
                 {run.paid.outside ? ', a computer we don\u2019t run, ' : ', a node we run, '}
-                keeps all of it. The program took $0. Your browser sealed the question to it, so this site never saw what you asked{run.file ? ' or the file' : ''}, and that computer can&apos;t see who did.{run.both && ' There are two locks on the question, X25519 and ML-KEM-768, so a copy somebody keeps today stays shut even if one is broken later.'} A follow-up goes to it alone.
+                keeps all of it. The program took $0. Your browser sealed the question to it, so this site never saw what you asked{isAll(run.file) ? ' or your talks' : run.file ? ' or the file' : ''}, and that computer can&apos;t see who did.{run.both && ' There are two locks on the question, X25519 and ML-KEM-768, so a copy somebody keeps today stays shut even if one is broken later.'} A follow-up goes to it alone.
                 {run.paid.channel && (
                   <> The money is locked for it on Solana in <a className="num" href={`https://solscan.io/account/${run.paid.channel.address}`} target="_blank" rel="noopener noreferrer">{short(run.paid.channel.address)}</a>, ${run.paid.channel.signed} signed to it so far.</>
                 )}
               </p>
-              <div className="saves"><SaveAnswer run={run} /><SaveTalk run={run} /><MoveTalk run={run} /></div>
+              <div className="saves"><SaveAnswer run={run} /><SaveTalk run={run} /><MoveTalk run={run} />{talks.may && !talks.setting && <button ref={lockUp} type="button" className="pill pill--gray" onClick={talks.ask}>Keep my talks, locked</button>}</div>
+              {talks.setting && <LockTalks talks={talks} />}
+              <Stays talks={talks} at="after" />
               <div className="cta">
                 <button type="button" className="pill pill--gray" onClick={again}>Ask something else</button>
                 <Link href="/run" className="pill pill--gray">Get paid like this</Link>
                 <a className="ghost" href={shareSealed(run.paid.outside)} target="_blank" rel="noopener noreferrer">Share</a>
               </div>
-              <p className="ask__left">{SHARE_LEAVES_OUT} The picture has your question in it, so whoever sees it can tell that you asked. Your browser draws it, and this site never gets it. The saved talk has everything in it, the real names too, and this page keeps nothing of the talk once you close it.</p>
+              <p className="ask__left">{SHARE_LEAVES_OUT} The picture has your question in it, so whoever sees it can tell that you asked. Your browser draws it, and this site never gets it. The saved talk has everything in it, the real names too{talks.safe ? '' : ', and this page keeps nothing of the talk once you close it'}.</p>
             </div>
           )}
         </article>

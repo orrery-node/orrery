@@ -11,7 +11,7 @@ import './app.css';
 
 export const metadata: Metadata = {
   title: `Private AI on your phone, no app store, no account — ${NAME}`,
-  description: `Keep ${NAME} on your home screen and ask an open model from there. Your phone seals each question to the computer that answers it, and the app keeps no list of what you asked. No app store, no account, no wallet.`,
+  description: `Keep ${NAME} on your home screen and ask an open model from there. Your phone seals each question to the computer that answers it, and the app keeps no list of what you asked unless you lock one there yourself. No app store, no account, no wallet.`,
 };
 
 /** Where the app on a phone opens (see manifest.ts). In a browser it also says how to put it there; opened from the home
@@ -55,7 +55,7 @@ export default function App() {
 
         <TryBox />
 
-        <p className="appp__keeps">The app keeps no list of what you ask. Close it, and the conversation is gone from your phone. Notes you wrote about yourself stay on it until you remove them. The computer that answers does read your question, so leave out names it doesn&apos;t need. <Link href="/private">Who can read what</Link></p>
+        <p className="appp__keeps">The app keeps no list of what you ask, unless you tell it to: then your talks stay on the phone, locked with a passkey. Without that, close it and the conversation is gone from your phone. Notes you wrote about yourself stay on it until you remove them. The computer that answers does read your question, so leave out names it doesn&apos;t need. <Link href="/private">Who can read what</Link></p>
       </main>
     </div>
   );

@@ -19,5 +19,7 @@ export const BILL_ABOUT = ['ask', 'ask', 'what'] as const;
 export const CHAT_QUESTIONS = ['Who is in the wrong here?', 'What did we agree on?', 'What should I write back?'] as const;
 /** An email somebody got. */
 export const MAIL_QUESTIONS = ['Is this a scam?', 'What do they want from me?', 'How do I answer this?'] as const;
+/** Every talk that is kept in this browser. */
+export const TALK_QUESTIONS = ['What was I told to do next?', 'What was I told about money?', 'What do I keep asking about?'] as const;
 /** The page somebody was reading: a letter, a thread, a result. */
 export const PAGE_QUESTIONS = ['What matters most here?', 'What should worry me?', 'How do I answer this?'];

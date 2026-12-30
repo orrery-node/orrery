@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Alone, askSealed, Said, type Lines, type Past } from '@/lib/asksealed';
 import { PassBook, type Kept } from '@/lib/holderpass';
-import { attachWords, PASTE_CHARS, PASTED, type Attached } from '@/lib/attach';
+import { attachWords, isAll, PASTE_CHARS, PASTED, type Attached } from '@/lib/attach';
 import type { Page } from '@/lib/itself';
 import type { Paid, Sealing } from '@/lib/live';
 import { notesIn, type Note } from '@/lib/notes';
@@ -17,7 +17,7 @@ import { showPhoto } from './showPhoto';
 type Node = { name: string; address: string; outside: boolean };
 /** What a computer said to a question that another one was asked after it. */
 export type Answer = { text: string; paid: Paid; signed?: Signature | null };
-export type Run = { before: Past['turns']; also: Answer[]; q: string; file: Attached | null; asking: Node | null; reading: boolean; /** Sealed to both of its keys. */ both: boolean; node: (Node & { sealed: Sealing; ms: number }) | null; text: string; paid: Paid | null; /** Where this site says more, when the question was about it. */ pages?: Page[]; /** The day it is from, when it came out of a file. */ opened?: string; /** Not from a file, but by a link from another device. */ came?: true; /** By the computer that answered. */ signed?: Signature | null; /** What the signatures in an opened file came to: the other computers' first, then each answer's. */ vouched?: Vouch[] };
+export type Run = { before: Past['turns']; also: Answer[]; q: string; file: Attached | null; asking: Node | null; reading: boolean; /** Sealed to both of its keys. */ both: boolean; node: (Node & { sealed: Sealing; ms: number }) | null; text: string; paid: Paid | null; /** Where this site says more, when the question was about it. */ pages?: Page[]; /** The day it is from, when it came out of a file. */ opened?: string; /** Which opening of a talk on this page it was. */ nth?: number; /** The locked box it came out of, in this browser. */ kept?: { id: string; head: Uint8Array<ArrayBuffer> }; /** Not from a file, but by a link from another device. */ came?: true; /** By the computer that answered. */ signed?: Signature | null; /** What the signatures in an opened file came to: the other computers' first, then each answer's. */ vouched?: Vouch[] };
 export type Status = { online: boolean; providers?: number; spentToday?: string; cap?: string; newModels?: string[]; /** How long each model usually takes to begin, in milliseconds. */ waits?: Record<string, number>; next?: { name: string; address: string; model: string } | null };
 
 /** An answer that came some other way than through useAsk, as a run that a follow-up can go on from. */
@@ -82,7 +82,7 @@ export function useAsk(start: /** An answer that is there already, to go on from
     try {
       const f = await coming((s) => { said = s; });
       if (talkNow.current !== mine) return;
-      setFile((await finder()).keepBack(f, f.pair ? held.current?.hidden : []));
+      setFile(isAll(f) ? f : (await finder()).keepBack(f, f.pair ? held.current?.hidden : []));
       setError(said);
     } catch (e) {
       // Somebody who closed a photo has nothing to be told.
@@ -117,7 +117,7 @@ export function useAsk(start: /** An answer that is there already, to go on from
     });
   };
   /** A talk that was saved goes on where it stopped. Whether the file was one. */
-  const openTalk = async (f: File, came?: true): Promise<boolean | 'open'> => {
+  const openTalk = async (f: File, from: Pick<Run, 'came' | 'kept'> = {}): Promise<boolean | 'open'> => {
     const talks = import('@/lib/talk');
     if (!(await talks).isTalk(await f.slice(0, 200).text().catch(() => ''))) return false;
     setOpening(true);
@@ -131,7 +131,7 @@ export function useAsk(start: /** An answer that is there already, to go on from
       }
       const { runOfTalk } = await import('@/lib/talkrun'), mine = ++talkNow.current;
       setBusy(false);
-      setRun({ ...runOfTalk(talk), ...(came ? { came } : {}) });
+      setRun({ ...runOfTalk(talk), ...from, nth: mine });
       // The talk is there at once, and what its signatures are worth comes under it when the listing has been looked up.
       void import('@/lib/signedby').then((s) => s.vouchedFor(written)).then((vouched) => { if (talkNow.current === mine) setRun((x) => x && { ...x, vouched }); }, () => undefined);
       setFile(null);
@@ -157,7 +157,7 @@ export function useAsk(start: /** An answer that is there already, to go on from
       const text = await fetched(secret);
       const notes = notesIn(text);
       if (notes) return notes;
-      const did = await openTalk(new File([text], 'talk.txt'), true);
+      const did = await openTalk(new File([text], 'talk.txt'), { came: true });
       if (!did) throw new Error('What came with that link is not a talk, so nothing is shown.');
       if (did === 'open') return 'talk';
     } catch (e) {
@@ -167,6 +167,8 @@ export function useAsk(start: /** An answer that is there already, to go on from
     }
     return null;
   };
+  /** And one that was kept here, locked. Whether it is open now. */
+  const back = async (text: string, kept: Run['kept']): Promise<boolean> => (await openTalk(new File([text], 'talk.txt'), { kept })) === 'open';
   /** More months, or another account, for the statement that is there. */
   const addMonths = (fs: File[]) => void take(async () => {
     const all = (await import('@/lib/months')).monthsOf(await opened(fs), held.current);
@@ -179,6 +181,9 @@ export function useAsk(start: /** An answer that is there already, to go on from
     if (words === null) throw new Error('That site keeps its pages from handing anything over. Copy the part you mean and paste it into the box.');
     return { ...attachWords(name, words), ...(name === PASTED ? {} : { page: true as const }) };
   });
+  /** The talks that are kept here, to ask about (lib/alltalks), with what stayed here when they were had. They are gone through as
+   * what they are, whatever papers were spoken of in them. */
+  const addTalks = (name: string, words: string, before: Hidden[]) => void take(async () => ({ ...attachWords(name, words), hidden: (await finder()).alsoIn(words, { text: '', hidden: before }).hidden }));
   /** An email copied out of a mail app, with its links where they came along. */
   const addPasted = (html: string, text: string) => void take(async () => {
     const { pastedMail } = await import('@/lib/mail'), m = pastedMail(html, text);
@@ -291,5 +296,5 @@ export function useAsk(start: /** An answer that is there already, to go on from
     setPass(book.current?.held() ?? null);
   };
 
-  return { run, busy: busy || opening, error, missed, status, elapsed, file, over, addFile, addFiles, bring, linked, notLinked: () => setLinked(null), addMonths, turnAround, addWords, addPasted, removeFile: () => setFile(null), keepBack, paste, ask, follow, other, alone, handOver, clear, pass, hold };
+  return { run, busy: busy || opening, error, missed, status, elapsed, file, over, addFile, addFiles, bring, back, linked, notLinked: () => setLinked(null), addMonths, turnAround, addWords, addTalks, addPasted, removeFile: () => setFile(null), keepBack, paste, ask, follow, other, alone, handOver, clear, pass, hold };
 }

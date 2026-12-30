@@ -89,7 +89,7 @@ describe('a talk on its way to another device', () => {
     await assert.rejects(fetched('a'.repeat(22), { get: odd }), { message: USED });
     const no = (async () => Response.json({ error: 'There is no room.' }, { status: 503 })) as unknown as typeof fetch;
     await assert.rejects(leave('x', { get: no }), { message: 'There is no room.' });
-    assert.match(src('components/useAsk.ts'), /const did = await openTalk\(new File\(\[text\], 'talk\.txt'\), true\);\n\s+if \(!did\) throw new Error\('What came with that link is not a talk, so nothing is shown\.'\);/);
+    assert.match(src('components/useAsk.ts'), /const did = await openTalk\(new File\(\[text\], 'talk\.txt'\), \{ came: true \}\);\n\s+if \(!did\) throw new Error\('What came with that link is not a talk, so nothing is shown\.'\);/);
   });
 });
 
@@ -208,7 +208,7 @@ describe('the page a link opens', () => {
     assert.match(box, /run\.came \? <>This talk came over from another device, and its link is used up\. If somebody else sent you that link, the words here are theirs, and the computer that answered may be too\.<\/>/);
     assert.match(box, /void handOver\(\)\.then\(\(ok\) => \{ if \(ok\) setAway\(false\); \}\)/, 'the next follow-up goes back to the one that took it over');
     assert.match(box, /\{away \? 'Go back to the first one' : 'Ask another computer instead'\}/);
-    assert.match(box, /\{run\.came && <div className="saves"><SaveTalk run=\{run\} \/><MoveTalk run=\{run\} \/><\/div>\}/, 'and it can be kept here before anything is asked');
+    assert.match(box, /\{\(run\.came \|\| run\.kept\) && <div className="saves"><SaveTalk run=\{run\} \/><MoveTalk run=\{run\} \/><\/div>\}/, 'and it can be kept here before anything is asked');
     for (const p of ['components/TryBox.tsx', 'components/AskBar.tsx']) assert.match(src(p), /<SaveTalk run=\{run!?\} \/><MoveTalk run=\{run!?\} \/>/, p);
     assert.match(move, /orrerynode\.com keeps the locked box until your other device fetches it, and has no key to it: the key is in the link, in the part a browser doesn&apos;t send\./);
     assert.match(move, /What this site does see is the internet address of both devices\. Whoever has the link can open the box/);

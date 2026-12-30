@@ -16,6 +16,11 @@
   backdrop-filter: blur(18px) saturate(1.3);
   border-bottom: 1px solid var(--line);
 }
+.d-nav__here,
+.d-nav__back,
+.d-nav__links a {
+  white-space: nowrap;
+}
 .d-nav__here {
   color: var(--fg-3);
   font-size: 14px;
@@ -47,6 +52,15 @@
 }
 .d-nav__back:hover {
   color: var(--fg);
+}
+/* The name on the left goes to the same page, so in a narrower window this one makes room. */
+@media (max-width: 1240px) {
+  .d-nav__back {
+    display: none;
+  }
+  .d-nav .elsewhere {
+    margin-left: auto;
+  }
 }
 .d-grid {
   display: grid;

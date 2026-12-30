@@ -2,13 +2,13 @@
 
 import { useMemo } from 'react';
 import { lookedWords, lookUp } from '@/lib/amounts';
-import { billOf, clausesOf, statementOf, wentWith, type Attached } from '@/lib/attach';
+import { billOf, clausesOf, isAll, statementOf, wentWith, type Attached } from '@/lib/attach';
 import { datedWords, lookUpDays, lookUpDaysOf } from '@/lib/days';
 import { heldTo, type Doc, type Went } from '@/lib/folder';
 import { lookUpQuotes, quotedWords, VERSIONS } from '@/lib/quotes';
 
 /** Where a file's words are, as the sentences under an answer put it. */
-export const placeOf = (f: Attached): string => (f.folder ? 'in your files' : f.page ? 'on the page' : f.chat ? 'in the chat' : f.mail ? 'in the email' : f.twice || clausesOf(f).length ? 'in the contract' : f.of ? 'on the statements' : billOf(f) ? 'on the bill' : statementOf(f) ? 'on the statement' : 'in the file');
+export const placeOf = (f: Attached): string => (isAll(f) ? 'in your talks' : f.folder ? 'in your files' : f.page ? 'on the page' : f.chat ? 'in the chat' : f.mail ? 'in the email' : f.twice || clausesOf(f).length ? 'in the contract' : f.of ? 'on the statements' : billOf(f) ? 'on the bill' : statementOf(f) ? 'on the statement' : 'in the file');
 
 /** What was looked up, as the sentences under an answer. */
 function found(answer: string, text: string, went: string, asked: string, place: string, versions = false, held?: ReturnType<typeof heldTo>) {

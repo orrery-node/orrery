@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useRef, useState } from 'react';
-import { billOf, clausesOf, isLong, labsOf, leaving, noCharges, statementOf, wentWith, type Attached } from '@/lib/attach';
+import { billOf, clausesOf, isAll, isLong, labsOf, leaving, noCharges, statementOf, wentWith, type Attached } from '@/lib/attach';
 import { BILL_QUESTIONS, STATEMENT_ABOUT, STATEMENT_QUESTIONS } from '@/lib/questions';
 import { rowsIn, statementText } from '@/lib/statement';
 import { MoreMonths } from './Attach';
@@ -27,7 +27,7 @@ export default function KeptBack({ file, onChange, onOther, onMonths, onTurn, op
   const clauses = clausesOf(file);
   const labs = labsOf(file), bill = labs ? null : billOf(file), statement = labs || bill ? null : statementOf(file), sums = useMemo(() => noCharges(file), [file]);
   /** The lines of a statement in which nothing comes back yet. */
-  const lines = useMemo(() => (statement || labs || bill || sums || file.chat || file.mail || file.page || file.twice ? 0 : rowsIn(file.text).length), [file, statement, labs, bill, sums]);
+  const lines = useMemo(() => (statement || labs || bill || sums || file.chat || file.mail || file.page || file.twice || isAll(file) ? 0 : rowsIn(file.text).length), [file, statement, labs, bill, sums]);
   const shown = useMemo(() => pieces(some(statement ? [...STATEMENT_QUESTIONS.map((q, i) => `\u201c${q}\u201d takes along:\n${statementText(statement, STATEMENT_ABOUT[i])}`), `A question of your own takes along:\n${statementText(statement)}`, `and the lines closest to it:\n${file.text}`].join('\n\n') : file.text), staying(file.hidden)), [file, statement]);
 
   /** A photo has been read by somebody's computer already, before anything could be kept back from it. */

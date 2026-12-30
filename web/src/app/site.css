@@ -856,6 +856,85 @@ p.along {
   gap: 12px;
   margin-top: 20px;
 }
+/* Talks kept in this browser: whether this one is, and the list of them while it is open */
+.stays {
+  margin: 12px 0 0;
+  max-width: 64ch;
+  font-size: 15px;
+  line-height: 24px;
+  color: var(--fg-3);
+}
+.bar > .stays {
+  padding: 0 24px;
+  font-size: 14px;
+}
+.stays button {
+  padding: 0;
+  font: inherit;
+  color: var(--fg-2);
+  background: none;
+  border: 0;
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 4px;
+}
+.stays:focus {
+  outline: none;
+}
+.stays:has(> span:empty) {
+  display: none;
+}
+.talks li {
+  align-items: baseline;
+  padding: 0;
+}
+.talks li > .ask__open {
+  padding: 12px 0;
+}
+.notes .talks__it {
+  flex: 1;
+  min-width: 0;
+  padding: 12px 0;
+  font: inherit;
+  text-align: left;
+  color: var(--fg);
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.talks__it b,
+.talks__it span,
+.talks__it small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.talks__it b {
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 24px;
+}
+.talks__it:hover b {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 4px;
+}
+.talks__it span,
+.talks__it small {
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--fg-3);
+}
+.talks__it small {
+  margin-top: 4px;
+  color: var(--fg-2);
+}
+.talks .notes__do {
+  align-items: center;
+}
+.talks .notes__do p {
+  margin: 0;
+}
 @media (max-width: 640px) {
   .notes li {
     flex-wrap: wrap;
@@ -2793,7 +2872,8 @@ p.along {
 }
 .foot nav {
   display: flex;
-  gap: 22px;
+  flex-wrap: wrap;
+  gap: 8px 22px;
 }
 .foot nav a {
   text-decoration: none;
@@ -2944,7 +3024,8 @@ p.along {
   .bar__form input {
     font-size: 16px;
   }
-  .bar__foot {
+  .bar__foot,
+  .bar > .stays {
     padding: 0 18px;
   }
   .bar__tail {

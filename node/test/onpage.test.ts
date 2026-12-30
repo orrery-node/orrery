@@ -10,7 +10,7 @@ import { fromElsewhere, notFromThere } from '../../web/src/lib/elsewhere.ts';
 import { DAY_CAP, isLarge, sealable } from '../../web/src/lib/passon.ts';
 import { LONG_BYTES, QUESTION_BYTES } from '../../web/src/lib/sealbox.ts';
 import { BOXES_CAP, OnPages, Programs, PROGRAMS_CAP } from '../../web/src/lib/free.ts';
-import { ASK_CHARS, BOX_HEADER, fromHost, heights, hostFrom, MOST_ASKS, ONE_TAG, OPEN_TALL, pressed, wordsNext } from '../../web/src/lib/onpage.ts';
+import { ASK_CHARS, BOX_HEADER, fromHost, heights, hostFrom, inTheBox, MOST_ASKS, ONE_TAG, OPEN_TALL, pressed, wordsNext } from '../../web/src/lib/onpage.ts';
 
 const web = (p: string) => readFileSync(fileURLToPath(new URL(`../../web/${p}`, import.meta.url)), 'utf8');
 const HOME = 'https://orrerynode.com';
@@ -256,6 +256,14 @@ describe('what the site pays for answers on other websites', () => {
       if (!f.startsWith('actions/')) assert.equal(first!.trim(), 'if (fromElsewhere(req)) return notFromThere();', f);
     }
     assert.ok(doors > 10, `${doors}`);
+  });
+
+  it('says a refusal the way somebody who came to read a page can use it', () => {
+    const route = web('src/app/api/try/route.ts'), said = [...route.matchAll(/'([^'\n]*[Yy]our own router[^'\n]*)'/g)].map((m) => m[1]!).filter((t) => !/has spent|offline/.test(t));
+    assert.ok(said.length >= 3, String(said));
+    assert.deepEqual(said.map(inTheBox).sort(), ['Five questions per ten minutes from one address. Try again in a few minutes.', 'The demo has answered its share for today. Try again tomorrow.', 'This address asked for more than the page does. Try again tomorrow.']);
+    assert.equal(inTheBox('Too many questions from one address went unanswered. Try again in ten minutes.'), 'Too many questions from one address went unanswered. Try again in ten minutes.');
+    assert.match(route, /later\(box \? inTheBox\(refused\) : refused,/);
   });
 
   it('goes to none of the largest models, which a box is not offered in the first place', async () => {

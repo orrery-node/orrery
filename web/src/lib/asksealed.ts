@@ -1,7 +1,7 @@
 // The browser's half of a question on this site: seal it to the node that will answer, hand the box to the site, open
 // what comes back. The words are in the clear in two places only, this page and that node.
 import { FOLDER_NOTE } from './folder.ts';
-import { isLong, leaving, statementOf, withFile, type Attached } from './attach.ts';
+import { type Attached, isAll, isLong, leaving, statementOf, withFile } from './attach.ts';
 import { LEFT_OUT } from './closest.ts';
 import { ORRERY_FACTS } from './facts.ts';
 import type { Fact } from './itself.ts';
@@ -34,6 +34,8 @@ export const signedIn = (frame: string): unknown => { const j = JSON.parse(frame
 
 const ABOUT_A_FILE = 'Answer plainly in under 150 words, from the text that comes with the question. When the answer is not in it, say so.', IN_PARTS = ` The text is the parts of a longer file closest to the question; ${LEFT_OUT} stands where something was left out.`;
 /** The report says what is out of range, and what that means is not in it. */
+/** Every talk somebody kept: what an answer said then can be wrong, and is not made truer by being said again. */
+const ABOUT_TALKS = 'Answer plainly in under 150 words, from the earlier questions and answers that come with the question. Say which day something is from. They were answered by an AI and can be wrong, so say that they said it. When it is not in them, say so.';
 const ABOUT_LABS = 'Answer plainly in under 150 words, from the results that come with the question and from what is commonly known about such tests. Say what they measure and which belong together, and be plain about what only a doctor can tell.';
 const ABOUT_A_BILL = 'Answer plainly in under 200 words, from the charges that come with the question and from what is commonly known about them. Nobody has said yet that any of them is wrong, so write of what to ask the billing office and why, and not of errors. Use the sums as they stand, and leave a blank where a name, a date or an account number belongs.';
 /** One file of several, and what comes back is a row of a table (lib/rows). The question says how. */
@@ -65,7 +67,7 @@ const keptBack = (before: Turn[], file?: Attached | null): Hidden[] => staying((
 const requestFor = (model: string, turns: Turn[], file: Attached | null, asked: string, as?: string) => ({
   // A translation is written down, not worked out: a model left to itself drafts all of it in its head first, and that counts.
   model, stream: true, max_tokens: PRESS_OUT, ...(file?.into || thinksLong(model) ? { reasoning_effort: 'low' } : {}), signed: true, apart: APART, ...(file || turns.some((t) => t.file) ? {} : { alike: 1 }),
-  messages: [{ role: 'system', content: file || turns.some((t) => t.file) ? `${file?.folder ? ABOUT_A_FOLDER : file?.into ? TRANSLATES(file.into) : file?.row ? ABOUT_A_ROW : [file, ...turns.map((t) => t.file)].some((f) => f?.labs) ? ABOUT_LABS : [file, ...turns.map((t) => t.file)].some((f) => f?.bill) ? ABOUT_A_BILL : ABOUT_A_FILE}${file?.mail || turns.some((t) => t.file?.mail) ? A_LETTER : ''}${file?.page || turns.some((t) => t.file?.page) ? A_PAGE : ''}${file && !file.folder && isLong(file) && !(file.list || statementOf(file)) ? IN_PARTS : ''}${as ? STANDING(as) : ''}` : ORRERY_FACTS }, ...turns.flatMap((t) => [{ role: 'user', content: withFile(t.q, t.file) }, { role: 'assistant', content: t.a }]), { role: 'user', content: asked }],
+  messages: [{ role: 'system', content: file || turns.some((t) => t.file) ? `${[file, ...turns.map((t) => t.file)].some(isAll) ? ABOUT_TALKS : file?.folder ? ABOUT_A_FOLDER : file?.into ? TRANSLATES(file.into) : file?.row ? ABOUT_A_ROW : [file, ...turns.map((t) => t.file)].some((f) => f?.labs) ? ABOUT_LABS : [file, ...turns.map((t) => t.file)].some((f) => f?.bill) ? ABOUT_A_BILL : ABOUT_A_FILE}${file?.mail || turns.some((t) => t.file?.mail) ? A_LETTER : ''}${file?.page || turns.some((t) => t.file?.page) ? A_PAGE : ''}${file && !file.folder && isLong(file) && !(file.list || statementOf(file)) ? IN_PARTS : ''}${as ? STANDING(as) : ''}` : ORRERY_FACTS }, ...turns.flatMap((t) => [{ role: 'user', content: withFile(t.q, t.file) }, { role: 'assistant', content: t.a }]), { role: 'user', content: asked }],
 });
 
 /** The question with what this site says about itself, in so many bytes (lib/itself). Only the newest question brings it. */

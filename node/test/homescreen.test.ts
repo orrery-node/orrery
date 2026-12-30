@@ -72,9 +72,9 @@ describe('the page', () => {
     assert.ok(page.indexOf('<HomeScreen />') < page.indexOf('appp__home') && page.indexOf('appp__home') < page.indexOf('<TryBox'));
   });
   it('says what the phone keeps and who reads the question', () => {
-    assert.match(page, /keeps no list of what you ask\. Close it, and the conversation is gone from your phone\. Notes you wrote about yourself stay on it until you remove them\. The computer that answers does read your question/);
+    assert.match(page, /keeps no list of what you ask, unless you tell it to: then your talks stay on the phone, locked with a passkey\. Without that, close it and the conversation is gone from your phone\. Notes you wrote about yourself stay on it until you remove them\. The computer that answers does read your question/);
   });
-  it('is right about that: the box puts nothing in the browser’s storage but a holder’s passes and the notes somebody wrote down', () => {
+  it('is right about that: the box puts nothing in the browser’s storage but a holder’s passes, the notes somebody wrote down and talks that are locked', () => {
     const uses = ['components/useAsk.ts', 'components/TryBox.tsx', 'components/HomeScreen.tsx'].map(src).join('\n');
     assert.equal((uses.match(/localStorage|sessionStorage|indexedDB|document\.cookie|caches\.open/g) ?? []).length, 2);
     assert.match(uses, /try \{ if \(!onPage\) store = window\.localStorage; \} catch[^\n]*\n\s*book\.current = new PassBook\(store\);/);
@@ -82,6 +82,17 @@ describe('the page', () => {
     for (const line of uses.split('\n').filter((l) => l.includes('storeHere()'))) for (const [, by] of line.matchAll(/(\w+)\(storeHere\(\)/g)) assert.ok(['notesHere', 'keepNotes'].includes(by!), line.trim());
     const kept = src('lib/notes.ts');
     assert.deepEqual(kept.match(/store\??\.\w+Item\([^;]*/g), ["store?.getItem(KEPT) ?? '[]'))", 'store.setItem(KEPT, JSON.stringify(tidy(notes)))', 'store.removeItem(KEPT)'], 'and of those the lines alone');
+    const talks = src('components/Talks.tsx');
+    assert.equal((talks.match(/localStorage|sessionStorage|indexedDB|document\.cookie|caches\.open/g) ?? []).length, 2);
+    assert.deepEqual(talks.match(/\.put\([^)]*\)/g), ['.put(box, t.seen, still)'], 'of a talk the locked box, and nothing else');
+    assert.match(talks, /const box = await lockTalk\(lock, t\.id, head, text\);/);
+    assert.deepEqual([...new Set(talks.match(/\w+\(storeHere\(\)/g))].sort(), ['keeps(storeHere()', 'lockHere(storeHere()', 'setLock(storeHere()']);
+    assert.deepEqual(src('lib/talkplace.ts').match(/store\??!?\.\w+Item\([^;]*/g), ["store?.getItem(LOCK) ?? 'null') as Record<string, string>, l = { cred: unb64(cred!), pub: unb64(pub!), name: name! }", 'store.setItem(LOCK, JSON.stringify({ cred: b64(l.cred), pub: b64(l.pub), name: l.name }))', 'store.removeItem(LOCK)', "store!.setItem(`${LOCK}/try`, '1')", 'store!.removeItem(`${LOCK}/try`)'], 'and beside the boxes which passkey it was and the open half');
+  });
+  it('fits a phone: a row of links at the foot of a page goes on in the next line instead of making the page wider', () => {
+    const css = src('app/site.css'), rows = ['app/page.tsx', 'app/uses/page.tsx', 'app/compare/page.tsx', 'app/onchain/page.tsx', 'app/agents/page.tsx', 'app/bill/page.tsx', 'components/Pair.tsx'];
+    for (const f of rows) assert.match(src(f), /<footer className="foot">[\s\S]*<nav aria-label="Elsewhere">/, f);
+    for (const of of ['.foot', '.foot nav']) assert.match(css.split(`\n${of} {`)[1]!.split('}')[0]!, /display: flex;\s*flex-wrap: wrap;/, of);
   });
   it('is one press from both question boxes on a phone, and out of the way in the app and on a computer', () => {
     for (const f of ['components/AskBar.tsx', 'components/TryBox.tsx']) assert.match(src(f), /<Link href="\/app" className="onphone">/, f);
