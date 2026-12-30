@@ -17224,7 +17224,7 @@ const quietSince = Date.now();
 
   // A photo of a paper on the site: the browser seals it to a node with a model that reads pictures, and what comes back is
   // its words. The site hands over a box, pays the node over its own channel, and has seen neither.
-  const phLib = await import(`../../web/src/lib/${'photo'}.ts`).catch(() => null) as { readOff(picture: string, on: (e: { name: string; text: string }) => void, get: (url: string, init: { body: string }) => Promise<Response>): Promise<{ text: string; model: string; name: string }>; COPY_OUT: string } | null;
+  const phLib = await import(`../../web/src/lib/${'photo'}.ts`).catch(() => null) as { readOff(picture: string, on: (e: { name: string; text: string }) => void, get: (url: string, init: { body: string }) => Promise<Response>): Promise<{ text: string; model: string; saw: string[] }>; COPY_OUT: string } | null;
   const phSite = await import(`../../web/src/lib/${'passon'}.ts`) as { sealable(d: unknown, t: unknown, m: string | null, o: Record<string, unknown>): Promise<{ name: string; model: string }[]>; readSealed(v: unknown): unknown; passOn(d: unknown, t: unknown, s: unknown, say: (e: unknown) => void, o: Record<string, unknown>): Promise<string> };
   const [phSeal, { costOf: phCost }, { fetchNode: phFetch }, phReading] = await Promise.all([import('../src/seal.ts'), import('../src/pricing.ts'), import('../src/proxy.ts'), import('../src/reading.ts')]);
   const phWallet = Keypair.generate(), phHeld: string[] = [], phHow: string[] = [], phOn: string[] = [];
@@ -17256,7 +17256,7 @@ const quietSince = Date.now();
   const phDrawn = (await (await fetch('http://127.0.0.1:19138/pictures')).json().catch(() => [])) as { model: string; url: string; said: string; words: number }[], phTrip = phRouter.trips.at(-1), phLedger = (wdNode as unknown as { ledger: Map<string, { owed: bigint; best: { cumulative: bigint } | null }> }).ledger.get(phBook.list()[0]?.channel ?? '');
   const phConds = {
     offered: phOffered.join() === 'Wide Gate qwen4-35b-a3b',
-    read: !!phRead && phRead.text.startsWith('Requests travel from your computer') && phRead.name === 'Wide Gate' && phOn.at(-1) === phRead.text && phHow.join() === 'answered',
+    read: !!phRead && phRead.text.startsWith('Requests travel from your computer') && phRead.saw.join() === 'Wide Gate' && phOn.at(-1) === phRead.text && phHow.join() === 'answered',
     drawn: phDrawn.length === 1 && phDrawn[0]!.url === phShot && phDrawn[0]!.model === 'qwen4-35b-a3b' && phDrawn[0]!.said === phLib?.COPY_OUT,
     paid: !!phTrip && !!phLedger && phTrip.inputTokens > 1_500 && phTrip.inputTokens < 2_500 && phLedger.owed > 0n && phLedger.best?.cumulative === phLedger.owed && phBook.list()[0]?.cumulative === phLedger.owed && phLedger.owed === phCost({ input: 50_000n, output: 350_000n } as never, phTrip.inputTokens, phTrip.outputTokens),
     unseen: phHeld.length > 3 && !/YSBob3Nw|hospital|Requests travel/.test(phHeld.join('\n')),
