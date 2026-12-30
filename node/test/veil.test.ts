@@ -232,7 +232,8 @@ describe('the page', () => {
     assert.equal(use.match(/setFile\(/g)?.length, 5, 'taken, changed by whoever asks, and let go three times: taken off, after an answer, when a saved talk is opened');
     assert.equal(use.match(/setFile\(null\)/g)?.length, 3);
     assert.match(use, /alsoIn\(t\.q, x\), at\.file!\.hidden \? at\.file! : keepBack\(at\.file!\)\);/, 'the file in a saved talk is looked through as well');
-    assert.match(use, /setFile\(\(await finder\(\)\)\.keepBack\(f, f\.pair \? held\.current\?\.hidden : \[\]\)\);/);
+    assert.match(use, /setFile\(isAll\(f\) && f\.hidden \? f : \(await finder\(\)\)\.keepBack\(f, f\.pair \? held\.current\?\.hidden : \[\]\)\);/, 'the talks somebody kept have been looked through already, with the names each of them kept back');
+    assert.match(use, /const addTalks = [\s\S]{0,140}\(await finder\(\)\)\.alsoIn\(words, \{ text: '', hidden: before \}\)\.hidden/, 'in here');
     assert.match(use, /could not load the part that finds names/);
   });
 

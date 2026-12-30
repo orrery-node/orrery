@@ -82,7 +82,7 @@ export function useAsk(start: /** An answer that is there already, to go on from
     try {
       const f = await coming((s) => { said = s; });
       if (talkNow.current !== mine) return;
-      setFile(isAll(f) ? f : (await finder()).keepBack(f, f.pair ? held.current?.hidden : []));
+      setFile(isAll(f) && f.hidden ? f : (await finder()).keepBack(f, f.pair ? held.current?.hidden : []));
       setError(said);
     } catch (e) {
       // Somebody who closed a photo has nothing to be told.
