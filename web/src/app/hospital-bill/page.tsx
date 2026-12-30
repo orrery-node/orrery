@@ -48,7 +48,7 @@ export default function HospitalBillPage() {
         <h1>
           <span className="lead">Is that hospital bill right?</span> Find what to ask before you pay.
         </h1>
-        <p className="d-lead">Drop the itemized bill. Your browser goes through every charge and picks out what is worth a question, with the sum. Then a private AI helps you ask, and only the charges go. No account, and this site can&apos;t read any of it.</p>
+        <p className="d-lead">Drop the itemized bill. Your browser goes through every charge and picks out what is worth a question, with the sum. Then a private AI helps you ask, and only the charges go. Only have the paper? Take a photo and draw over your name, because a computer on the network reads that one first. No account, and this site can&apos;t read any of it.</p>
 
         <TryBox bill />
 

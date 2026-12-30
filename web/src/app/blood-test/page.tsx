@@ -46,7 +46,7 @@ export default function BloodTestPage() {
         <h1>
           <span className="lead">What does your blood test say?</span> Ask without telling anybody whose it is.
         </h1>
-        <p className="d-lead">Drop the PDF from your clinic or your laboratory, or take a photo of the paper. Your browser finds what is outside its range and says what each test measures. Ask about it, and only the tests and their numbers go. No account, and this site can&apos;t read any of it.</p>
+        <p className="d-lead">Drop the PDF from your clinic or your laboratory. Your browser finds what is outside its range and says what each test measures. Ask about it, and only the tests and their numbers go. Only have the paper? Take a photo and draw over your name, because a computer on the network reads that one first. No account, and this site can&apos;t read any of it.</p>
 
         <TryBox labs />
 

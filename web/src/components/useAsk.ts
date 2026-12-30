@@ -6,6 +6,7 @@ import { PassBook, type Kept } from '@/lib/holderpass';
 import { attachWords, PASTE_CHARS, PASTED, type Attached } from '@/lib/attach';
 import type { Page } from '@/lib/itself';
 import type { Paid, Sealing } from '@/lib/live';
+import { notesIn, type Note } from '@/lib/notes';
 import { openFile, openPages } from '@/lib/openfile';
 import type { Signature } from '@/lib/signed';
 import type { Vouch } from '@/lib/signedtalk';
@@ -43,6 +44,12 @@ export function useAsk(start: /** An answer that is there already, to go on from
   /** A file is being held over the page. */
   const [over, setOver] = useState(false);
   const t0 = useRef(0);
+  /** Which conversation is on the page. What still comes for one that was put away changes nothing here any more. */
+  const talkNow = useRef(0);
+  /** A link from another device that was opened while there was something on the page already. */
+  const [linked, setLinked] = useState<string | null>(null);
+  const taken = useRef(false);
+  useEffect(() => { taken.current = !!run || busy || !!file; }, [run, busy, file]);
   const [pass, setPass] = useState<Kept | null>(null);
   const book = useRef<PassBook | null>(null);
   const look = () => fetch(about ? `/api/try?about=${encodeURIComponent(about)}` : '/api/try').then((r) => r.json()).then(setStatus);
@@ -64,12 +71,13 @@ export function useAsk(start: /** An answer that is there already, to go on from
   /** The file that is there when another one comes. */
   const held = useRef<Attached | null>(null);
   useEffect(() => { held.current = file; }, [file]);
-  const take = async (coming: () => Promise<Attached> | Attached) => {
+  const take = async (coming: (note: (said: string) => void) => Promise<Attached> | Attached) => {
     setOpening(true);
+    let said: string | null = null;
     try {
-      const f = await coming();
+      const f = await coming((s) => { said = s; });
       setFile((await finder()).keepBack(f, f.pair ? held.current?.hidden : []));
-      setError(null);
+      setError(said);
     } catch (e) {
       // Somebody who closed a photo has nothing to be told.
       setError((e as Error).message || null);
@@ -91,10 +99,10 @@ export function useAsk(start: /** An answer that is there already, to go on from
   const addFiles = (fs: File[]) => {
     const [a, b, ...more] = [...fs].sort((x, y) => x.lastModified - y.lastModified);
     if (!b) return void (a && addFile(a));
-    void take(async () => {
+    void take(async (note) => {
       const { isStatement, monthsOf, MOST_FILES } = await import('@/lib/months');
       if (fs.length > MOST_FILES) throw new Error(`That is more than can be opened at once. Add up to ${MOST_FILES} files.`);
-      const pages = await openPages([a!, b, ...more], showPhoto);
+      const pages = await openPages([a!, b, ...more], showPhoto, note);
       if (pages) return pages;
       const all = await opened([a!, b, ...more]);
       const both = (!more.length && !all.every(isStatement) && (await import('@/lib/twice')).versionsOf(all[0]!, all[1]!)) || monthsOf(all, held.current);
@@ -115,9 +123,11 @@ export function useAsk(start: /** An answer that is there already, to go on from
         const { alsoIn, keepBack } = await finder();
         at.file = talk.turns.reduce((x, t) => alsoIn(t.q, x), at.file!.hidden ? at.file! : keepBack(at.file!));
       }
-      setRun({ ...(await import('@/lib/talkrun')).runOfTalk(talk), ...(came ? { came } : {}) });
+      const { runOfTalk } = await import('@/lib/talkrun'), mine = ++talkNow.current;
+      setBusy(false);
+      setRun({ ...runOfTalk(talk), ...(came ? { came } : {}) });
       // The talk is there at once, and what its signatures are worth comes under it when the listing has been looked up.
-      void import('@/lib/signedby').then((s) => s.vouchedFor(written)).then((vouched) => setRun((x) => (x && (x.before[0]?.q ?? x.q) === talk.turns[0]!.q ? { ...x, vouched } : x)), () => undefined);
+      void import('@/lib/signedby').then((s) => s.vouchedFor(written)).then((vouched) => { if (talkNow.current === mine) setRun((x) => x && { ...x, vouched }); }, () => undefined);
       setFile(null);
       setError(null);
       setMissed(null);
@@ -129,17 +139,24 @@ export function useAsk(start: /** An answer that is there already, to go on from
     }
     return true;
   };
-  /** And one that was left here, locked, by another device. */
-  const bring = async (secret: string | null) => {
+  /** And one that was left here, locked, by another device. Or notes, which are handed on to be looked at first. The link
+   * works once, so all it takes to open the box is there before it is fetched, and so is a yes when it would put a talk away. */
+  const bring = async (secret: string | null, sure = false): Promise<Note[] | null> => {
+    if (secret && !sure && taken.current) return setLinked(secret), null;
+    setLinked(null);
     setOpening(true);
     try {
-      const text = await (await import('@/lib/moved')).fetched(secret);
+      const [{ fetched }] = await Promise.all([import('@/lib/moved'), import('@/lib/talk'), import('@/lib/talkrun'), finder()]);
+      const text = await fetched(secret);
+      const notes = notesIn(text);
+      if (notes) return notes;
       if (!(await openTalk(new File([text], 'talk.txt'), true))) throw new Error('What came with that link is not a talk, so nothing is shown.');
     } catch (e) {
       setError((e as Error).message);
     } finally {
       setOpening(false);
     }
+    return null;
   };
   /** More months, or another account, for the statement that is there. */
   const addMonths = (fs: File[]) => void take(async () => {
@@ -191,7 +208,8 @@ export function useAsk(start: /** An answer that is there already, to go on from
   }, [ready]);
 
   const ask = (q: string, model: string | null = null) => send(q, model, null);
-  const follow = (q: string) => (run?.paid ? send(q, run.paid.model, run) : Promise.resolve(false));
+  /** With `away`, by a computer that has heard none of it, with the talk along. */
+  const follow = (q: string, away = false) => (run?.paid ? send(q, away ? null : run.paid.model, run, null, away) : Promise.resolve(false));
   /** The follow-up that found nobody, to a computer that has heard none of it, with the talk along. */
   const handOver = () => (run?.paid && alone ? send(alone, null, run, null, true) : Promise.resolve(false));
   /** The same question, sealed anew to a computer that has not answered it. What the others said stays on the page. */
@@ -210,6 +228,7 @@ export function useAsk(start: /** An answer that is there already, to go on from
     t0.current = Date.now();
     setElapsed(0);
     let settled = false;
+    const mine = ++talkNow.current, here = () => talkNow.current === mine;
     try {
       // A question about a file can name somebody the file does not, and that name stays here with the rest.
       const about = along ?? past?.turns.find((t) => t.file)?.file, now = about && !again ? (await finder()).alsoIn(q, about) : about;
@@ -217,6 +236,8 @@ export function useAsk(start: /** An answer that is there already, to go on from
       else if (past) past.turns = past.turns.map((t) => (t.file && t.file === about ? { ...t, file: now } : t));
       setRun({ before: past?.turns ?? [], also, q: q.trim(), file: along, asking: null, reading: false, both: false, node: null, text: '', paid: null, vouched: from?.vouched });
       await askSealed(q.trim(), model, (e) => {
+        if (e.t === 'paid') { settled = true; book.current?.answered(); }
+        if (!here()) return;
         if (e.t === 'about') setRun((x) => x && { ...x, pages: e.pages });
         else if (e.t === 'asking') setRun((x) => x && { ...x, asking: { name: e.name, address: e.address, outside: e.outside }, reading: false, both: false, node: null, text: '', signed: null });
         else if (e.t === 'signed') setRun((x) => x && { ...x, signed: e.signed });
@@ -224,16 +245,16 @@ export function useAsk(start: /** An answer that is there already, to go on from
         else if (e.t === 'node') setRun((x) => x && { ...x, node: { name: e.name, address: e.address, outside: e.outside, sealed: e.sealed, ms: e.ms }, text: '' });
         else if (e.t === 'text') setRun((x) => x && { ...x, text: x.text + e.d });
         else if (e.t === 'paid') {
-          settled = true;
-          book.current?.answered();
           setRun((x) => x && { ...x, paid: e });
           setStatus((s) => (s ? { ...s, spentToday: e.spentToday } : s));
         }
       }, book.current!.through((url, init) => fetch(url, init)), past, along, not, await lines?.());
+      if (!here()) return true;
       if (!settled) throw new Error('The answer broke off. Ask again.');
       setFile(null);
       return true;
     } catch (e) {
+      if (!here()) return true;
       setError(e instanceof TypeError ? 'The request did not reach the site. Try again in a moment.' : (e as Error).message);
       setRun((x) => from ?? again ?? (x?.text ? x : null));
       if (from && (over || e instanceof Alone)) setAlone(q.trim());
@@ -242,7 +263,7 @@ export function useAsk(start: /** An answer that is there already, to go on from
       return false;
     } finally {
       setPass(book.current?.held() ?? null);
-      setBusy(false);
+      if (here()) setBusy(false);
     }
   }
 
@@ -260,5 +281,5 @@ export function useAsk(start: /** An answer that is there already, to go on from
     setPass(book.current?.held() ?? null);
   };
 
-  return { run, busy: busy || opening, error, missed, status, elapsed, file, over, addFile, addFiles, bring, addMonths, turnAround, addWords, addPasted, removeFile: () => setFile(null), keepBack, paste, ask, follow, other, alone, handOver, clear, pass, hold };
+  return { run, busy: busy || opening, error, missed, status, elapsed, file, over, addFile, addFiles, bring, linked, notLinked: () => setLinked(null), addMonths, turnAround, addWords, addPasted, removeFile: () => setFile(null), keepBack, paste, ask, follow, other, alone, handOver, clear, pass, hold };
 }

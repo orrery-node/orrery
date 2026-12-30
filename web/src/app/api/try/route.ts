@@ -17,6 +17,7 @@
 // GET  /api/try — whether the demo router is up, how many providers it sees, what it has spent today, and the limits it
 //   keeps to. A page asks this when it opens, and the model that answers next is made ready then (lib/wake).
 import { askableModels, offered, theirModels } from '@/lib/askable';
+import { parsed, readUpTo } from '@/lib/body';
 import { DEMO_MODELS, DEMO_PORT, demo, demoWalletKey, sweepIfDue, warm, type Demo } from '@/lib/demo';
 import { ASKS, Largest, limitsAt, nextDay, Programs, waitSeconds } from '@/lib/free';
 import { holders } from '@/lib/holderpool';
@@ -26,7 +27,7 @@ import { eachLine, wordsIn, type LiveEvent } from '@/lib/live';
 import { newcomerHeaders, pickOutside, PRESS_OUT, pressHeaders, thinksLong, waitsOf } from '@/lib/newcomers';
 import { signCard } from '@/lib/card';
 import { capFor, DAY_CAP, dueFor, isFile, isLarge, isPicture, LONGEST, passOn, readSealed, sealable, type Passer, type Tools } from '@/lib/passon';
-import { PHOTO_BYTES, QUESTION_BYTES } from '@/lib/sealbox';
+import { charsOf, PHOTO_BYTES, QUESTION_BYTES } from '@/lib/sealbox';
 import { askNewcomerFirst, cappedHeaders, pickNewcomer } from '@/lib/newcomers';
 import { MOST, Sets } from '@/lib/sets';
 import { shortestLine, Turns, type Away } from '@/lib/turns';
@@ -40,6 +41,8 @@ export const dynamic = 'force-dynamic';
 const PER_IP = ASKS.questions;
 const WINDOW_MS = ASKS.minutes * 60_000;
 const PER_DAY = 2000;
+/** As long as a request can be: the box for a photo, the second key and a holder's pass around it. */
+const MOST_BODY = charsOf(PHOTO_BYTES) + 16_384;
 const MAX_PROMPT = 400;
 
 const hits = new Map<string, number[]>();
@@ -113,7 +116,7 @@ async function sealTargets(model: string | null, only: string | null, bytes: num
   const photo = bytes === PHOTO_BYTES, key = [only, model, photo ? 'photo' : file ? 'file' : '', ...not].join(' ');
   for (const [k, v] of listed) if (now - v.at > 10_000) listed.delete(k);
   let l = listed.get(key);
-  if (!l) listed.set(key, (l = { at: now, nodes: sealable({ ...d, registry: { usable: () => offered(d, file && !photo) } } as unknown as Passer, await toolsFor(), model, { team: TEAM_NODES, models: DEMO_MODELS, nowMs: now, coolingUntil: only ? cooling(d) : notThereYet(d, model), ...(only ? { only } : {}), not, ...(file ? { bytes: photo ? PHOTO_BYTES : LONGEST.question } : {}) }) }));
+  if (!l) listed.set(key, (l = { at: now, nodes: sealable({ ...d, registry: { usable: () => offered(d, file && !photo) } } as unknown as Passer, await toolsFor(), model, { team: TEAM_NODES, models: DEMO_MODELS, nowMs: now, coolingUntil: only ? cooling(d) : notThereYet(d, model), ...(only ? { only } : {}), not, ...(file ? { bytes: photo ? PHOTO_BYTES : LONGEST.question } : {}), blind: (a, m) => d.notNow.blind(a, m) }) }));
   return json(200, { nodes: shortestLine(await l.nodes, (a) => turns.ahead(a)), longest: LONGEST });
 }
 
@@ -170,7 +173,7 @@ async function sealed(req: Request, given: unknown, pass: unknown, more: unknown
       let how: Away | Awaited<ReturnType<typeof passOn>> = typeof place === 'string' ? place : 'missed';
       try {
         if (how !== 'left' && typeof place === 'string') say({ t: 'error', error: how === 'busy' ? `${nameOf(d, s.to, '')} has other questions to answer first.` : `${nameOf(d, s.to, '')} did not answer.` });
-        if (typeof place !== 'string') how = await passOn(d as unknown as Passer, tools, s, say, { team: TEAM_NODES, turnedAway: (address, m) => d.notNow.turnedAway(address, m, file), from: page(req) ? 'browser' : 'terminal', more: more === true, purse: pass === undefined ? purse : club!.purse() });
+        if (typeof place !== 'string') how = await passOn(d as unknown as Passer, tools, s, say, { team: TEAM_NODES, turnedAway: (address, m) => d.notNow.turnedAway(address, m, file, isPicture(s)), from: page(req) ? 'browser' : 'terminal', more: more === true, purse: pass === undefined ? purse : club!.purse() });
         const again = together ? sets.done(ip, set, s.model, how === 'answered' || how === 'over') : 1;
         // "Ask another computer" stands under the answer now, and that one may have put its model away.
         if (how === 'answered' && !together && page(req)) ready(d, due(d, null, [s.to]));
@@ -343,7 +346,9 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
-  const body = (await req.json().catch(() => null)) as { prompt?: unknown; model?: unknown; live?: unknown; to?: unknown; node?: unknown; not?: unknown; bytes?: unknown; sealed?: unknown; pass?: unknown; more?: unknown; set?: unknown } | null;
+  const words = await readUpTo(req, MOST_BODY);
+  if (words === null) return json(413, { error: 'That is more than one question holds.' });
+  const body = parsed(words) as { prompt?: unknown; model?: unknown; live?: unknown; to?: unknown; node?: unknown; not?: unknown; bytes?: unknown; sealed?: unknown; pass?: unknown; more?: unknown; set?: unknown } | null;
   if (body && 'to' in body) return sealTargets(typeof body.to === 'string' ? body.to : null, typeof body.node === 'string' ? body.node : null, typeof body.bytes === 'number' ? body.bytes : 0, body.not);
   if (body && 'sealed' in body) return sealed(req, body.sealed, body.pass, body.more, body.set);
   const prompt = typeof body?.prompt === 'string' ? body.prompt.trim() : '';

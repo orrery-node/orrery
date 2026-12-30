@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { readFileSync } from 'node:fs';
-import { billOf, leaving } from '../../web/src/lib/attach.ts';
+import { billOf, leaving, readBy } from '../../web/src/lib/attach.ts';
 import { keepBack } from '../../web/src/lib/findprivate.ts';
 import { MOST_PAGES, openFile, openPages, type Show } from '../../web/src/lib/openfile.ts';
 import { cleaned, COPY_OUT, fitting, isPhoto, PHOTO_CHARS, requestOf, SIZES } from '../../web/src/lib/photo.ts';
 import { PHOTO_BYTES } from '../../web/src/lib/sealbox.ts';
+import { talkOf, talkText } from '../../web/src/lib/talk.ts';
+import { versionsOf } from '../../web/src/lib/twice.ts';
 
 const src = (p: string) => readFileSync(new URL(`../../web/src/${p}`, import.meta.url), 'utf8');
 const bytes = (s: string) => Uint8Array.from(s, (c) => c.charCodeAt(0));
@@ -70,6 +72,32 @@ describe('several photos at once', () => {
     assert.deepEqual(await openFile(file('a.jpg', JPEG), show), { name: 'a.jpg', text: 'Words of a.jpg', photo: 'Porch' });
     assert.deepEqual(await openFile(file('note.txt', 'Rent is due on the first.'), show), { name: 'note.txt', text: 'Rent is due on the first.' });
     assert.deepEqual(shown, ['a.jpg -/-'], 'what is not a photo is read in the browser, as before');
+  });
+});
+
+describe('photos of one paper that stop halfway', () => {
+  it('leave the pages that were read, and say which are missing', async () => {
+    const all = ['a.jpg', 'b.jpg', 'c.jpg'].map((n) => file(n, JPEG)), until = (n: number): Show => async (f, at) => { if (at! > n) throw new Error(''); return { text: `Words of ${f.name}`, model: 'm', name: 'Porch', outside: true }; };
+    const got = async (n: number) => { const said: string[] = []; return [await openPages(all, until(n), (s) => void said.push(s)), said]; };
+    assert.deepEqual(await got(2), [{ name: '2 of 3 photos', text: 'Words of a.jpg\n\nWords of b.jpg', photo: 'Porch' }, ['Only the first 2 photos were read, of 3. What is on the last one is missing here.']]);
+    assert.deepEqual((await got(1))[1], ['Only the first photo was read, of 3. What is on the others is missing here.']);
+    assert.deepEqual((await got(3))[1], []);
+    await assert.rejects(openPages(all, until(0)), (e: Error) => e.message === '', 'closing the first one closes them all');
+    assert.match(src('components/useAsk.ts'), /openPages\(\[a!, b, \.\.\.more\], showPhoto, note\)/);
+  });
+});
+
+describe('who read a photo', () => {
+  it('is remembered in whatever is made out of it: two versions, several months, a saved talk', () => {
+    const lease = (rent: string) => `RESIDENTIAL LEASE\n1. Term. The lease runs for 12 months from March 1, 2026.\n2. Rent. The tenant pays $${rent} on the first of each month to the landlord at the office.\n3. Deposit. The tenant pays a deposit of $1,850 before moving in, and it is given back within 30 days.\n4. Renewal. This lease renews by itself for another 12 months unless either side gives 60 days notice.`;
+    const was = { name: 'old.jpg', text: lease('1,850'), photo: 'Porch' }, now = { name: 'new.pdf', text: lease('1,990') };
+    assert.equal(versionsOf(was, now)?.photo, 'Porch');
+    assert.equal(versionsOf({ ...now, text: lease('1,850') }, now)?.photo, undefined);
+    assert.deepEqual([readBy([was, now, { ...now, photo: 'Hall' }, was]), readBy([now])], [{ photo: 'Porch and Hall' }, {}]);
+    assert.match(src('lib/months.ts'), /\.\.\.readBy\(all\)/);
+    const talk = { on: '30 December 2026', heard: { name: 'Hall', address: '8rtiwqdgf8hH2W8BDLfYNQwpf36wPehpqi1HRgKZxLpg', model: 'm', outside: true }, turns: [{ q: 'Is it fair?', a: 'Yes.', file: { name: 'bill.jpg', text: 'CT scan  $40', photo: 'Porch' } }], also: [] };
+    assert.equal(talkOf(talkText(talk))?.turns[0]!.file?.photo, 'Porch');
+    assert.throws(() => talkOf(talkText({ ...talk, turns: [{ ...talk.turns[0]!, file: { ...talk.turns[0]!.file, photo: 7 as unknown as string } }] })), /something in the file was changed/);
   });
 });
 

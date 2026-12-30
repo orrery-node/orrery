@@ -664,6 +664,167 @@
 .saves .save1 {
   margin-top: 0;
 }
+/* A link that was opened on a page with something on it already */
+.ask__linked {
+  margin-bottom: 24px;
+  padding: 20px 0;
+  border-block: 1px solid var(--line-2);
+}
+.ask__linked p {
+  margin: 0;
+  max-width: 62ch;
+  font-size: 15px;
+  line-height: 24px;
+  color: var(--fg);
+}
+/* Notes about whoever asks: the lines that go with a question, and where they are written down */
+.along {
+  font-size: 15px;
+  line-height: 24px;
+  color: var(--fg-2);
+}
+.along > span {
+  color: var(--fg-3);
+}
+p.along {
+  margin: 8px 0 0;
+  max-width: 64ch;
+}
+.along--now {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+.along--now button {
+  max-width: 100%;
+  padding: 5px 12px;
+  font: inherit;
+  font-size: 14px;
+  line-height: 20px;
+  text-align: left;
+  color: var(--fg-3);
+  text-decoration: line-through;
+  background: none;
+  border: 1px solid var(--line-2);
+  border-radius: 8px;
+  cursor: pointer;
+}
+.along--now button[aria-pressed='true'] {
+  color: var(--fg);
+  text-decoration: none;
+  background: var(--ground-3);
+  border-color: var(--fg-3);
+}
+.along--now .along__rest {
+  padding: 0;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  border: 0;
+}
+.along--now button:focus-visible,
+.notes button:focus-visible,
+.ask__linked button:focus-visible {
+  outline: 2px solid var(--purple);
+  outline-offset: 2px;
+}
+.notes {
+  margin-top: 16px;
+  padding: 24px 0;
+  border-block: 1px solid var(--line);
+}
+.notes h3 {
+  font-size: 20px;
+  font-weight: 500;
+  line-height: 28px;
+  color: var(--fg);
+}
+.notes p {
+  margin: 8px 0 0;
+  max-width: 62ch;
+  font-size: 15px;
+  line-height: 24px;
+  color: var(--fg-2);
+}
+.notes__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+}
+.notes ul {
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.notes li {
+  display: flex;
+  align-items: flex-start;
+  gap: 20px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+.notes li p {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--fg);
+}
+.notes li small {
+  display: block;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--fg-3);
+}
+.notes li label,
+.notes li button {
+  flex: none;
+  padding: 0;
+  font-size: 14px;
+  line-height: 24px;
+}
+.notes li label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--fg-2);
+  cursor: pointer;
+}
+.notes li input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--green);
+}
+.notes .ask__own {
+  margin-top: 16px;
+}
+.notes .notes__fine {
+  margin-top: 16px;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--fg-3);
+}
+.notes + article {
+  margin-top: 24px;
+}
+.notes__do {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 20px;
+}
+@media (max-width: 640px) {
+  .notes li {
+    flex-wrap: wrap;
+    gap: 8px 20px;
+  }
+  .notes li p {
+    flex-basis: 100%;
+  }
+}
 /* A talk that goes on on another device: the code, and the link to send */
 .move {
   flex-basis: 100%;

@@ -13,6 +13,7 @@ import { staying } from '@/lib/veil';
 import KeptBack, { WhatItRead } from './KeptBack';
 import ReadOn from './ReadOn';
 import { SaveAnswer } from './SavePicture';
+import Asked from './Asked';
 import MoveTalk from './MoveTalk';
 import SaveTalk from './SaveTalk';
 import Vouched from './Vouched';
@@ -66,7 +67,7 @@ export default function AskBar() {
               <div className="bar__talk" ref={words} tabIndex={0}>
               {run.before.map((t, i) => (
                 <div className="bar__turn" key={i}>
-                  <h3>{t.q}</h3>
+                  <Asked q={t.q} as="h3" />
                   {t.file && <><FileName file={t.file} asked={t.q} /><WhatItRead file={t.file} asked={t.q} /></>}
                   <p><Words text={t.a} /></p>
                   <LookedUp answer={t.a} turns={run.before.slice(0, i + 1)} />
@@ -74,7 +75,7 @@ export default function AskBar() {
                   {i === 0 && <Also answers={run.also} asked={t} vouched={run.vouched} />}
                 </div>
               ))}
-              <h2>{run.q}</h2>
+              <Asked q={run.q} />
               {run.file && <><FileName file={run.file} asked={run.q} /><WhatItRead file={run.file} asked={run.q} /></>}
               <p className="bar__who">
                 {run.opened

@@ -12,7 +12,7 @@ const node = (address: string, ...models: string[]) => ({ address, account: { re
 function desk(answers: (n: Look) => boolean) {
   const c = { now: 1_000_000, asked: [] as string[], logged: [] as string[] };
   const d: NotNow = new NotNow(async (n) => {
-    c.asked.push(`${n.long ? 'long ' : ''}${n.address} ${n.model}`);
+    c.asked.push(`${n.photo ? 'photo ' : n.long ? 'long ' : ''}${n.address} ${n.model}`);
     d.heard(n, answers(n) ? { ok: true } : { ok: false, byModel: true });
   }, (l) => void c.logged.push(l), () => c.now);
   return Object.assign(c, { d });
@@ -140,6 +140,38 @@ describe('a model its node cannot answer with right now', () => {
     assert.equal(LONG.words, 1_000);
   });
 
+  it('is given no photo once it turned a picture of the site\u2019s own away, and every other question still', async () => {
+    let sees = false;
+    const t = desk((n) => !n.photo || sees), nodes = [node('A', 'm')];
+    for (let i = 0; i < 20; i++) { t.d.turnedAway('A', 'm', true, true); await settled(); }
+    assert.deepEqual(t.asked, ['photo A m'], 'one look in ten minutes, however many send a broken one');
+    assert.deepEqual([t.d.blind('A', 'm'), t.d.blind('A', 'other'), t.d.off('A', 'm'), t.d.off('A', 'm', true), t.d.away('A')], [true, false, false, false, []]);
+    assert.match(t.logged[0]!, /turns a photo for m away: not offered for one until it answers with it$/);
+    assert.equal(t.d.offered(nodes, true)[0], nodes[0]);
+    sees = true;
+    t.now += LOOK_AGAIN_MS;
+    t.d.look(nodes);
+    await settled();
+    assert.deepEqual([t.asked.length, t.d.blind('A', 'm')], [2, false]);
+    const fine = desk(() => true);
+    fine.d.turnedAway('A', 'm', true, true);
+    await settled();
+    assert.equal(fine.d.blind('A', 'm'), false, 'a photo nobody could read says nothing about the model');
+  });
+
+  it('is asked with a picture of one word, as a picture, for no more than a photo may cost', async () => {
+    const { ownQuestion, PHOTO } = (await import(`../../web/src/lib/${'demo'}.ts`)) as { ownQuestion: (d: unknown, n: unknown, port: number, q: unknown) => Promise<{ ok: boolean }>; PHOTO: { say: string; picture: string } };
+    const { createServer } = await import('node:http'), got: { cost: unknown; body: { messages: { content: unknown }[] } }[] = [];
+    const router = createServer(async (req, res) => { let b = ''; for await (const c of req) b += c; got.push({ cost: req.headers['x-orrery-max-cost'], body: JSON.parse(b) }); res.end(JSON.stringify({ choices: [{ message: { content: 'READY' } }] })); });
+    await new Promise<void>((r) => router.listen(0, '127.0.0.1', r));
+    const d = { router: { trips: [], stats: { all: () => new Map() } } };
+    assert.equal((await ownQuestion(d, { address: 'A', model: 'm' }, (router.address() as { port: number }).port, PHOTO)).ok, true);
+    await new Promise((r) => router.close(r));
+    assert.deepEqual(got[0]!.body.messages.at(-1)!.content, [{ type: 'text', text: PHOTO.say }, { type: 'image_url', image_url: { url: PHOTO.picture } }]);
+    assert.equal(got[0]!.cost, '0.01');
+    assert.match(PHOTO.picture, /^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]+=*$/);
+  });
+
   it('is remembered by its whole name when that has a space in it', async () => {
     const t = desk(() => false), nodes = [node('A', 'my model', 'works')];
     t.d.turnedAway('A', 'my model');
@@ -167,9 +199,9 @@ describe('a model its node cannot answer with right now', () => {
     const route = src('lib/askable.ts') + src('app/api/try/route.ts'), demo = src('lib/demo.ts');
     assert.match(route, /const offered = \(d: Demo, long = false\) => d\.notNow\.offered\(d\.registry\.usable\(\), long\);/);
     assert.match(route, /sealable\(\{ \.\.\.d, registry: \{ usable: \(\) => offered\(d, file && !photo\) \} \}/);
-    assert.match(route, /turnedAway: \(address, m\) => d\.notNow\.turnedAway\(address, m, file\)/);
+    assert.match(route, /turnedAway: \(address, m\) => d\.notNow\.turnedAway\(address, m, file, isPicture\(s\)\)/);
     assert.match(route, /takesIt\(false\) && !takesIt\(true\)\) return json\(400, \{ error: 'Nobody who serves that model takes a question this long right now\. Pick another one\.' \}\)/);
-    assert.match(demo, /q = n\.long \? LONG : OWN;[\s\S]{0,200}ownQuestion\(d, n, port, \{ \.\.\.q, again: go > 1 \}\)[\s\S]{0,260}d\.notNow\.heard\(n, r!\);/, 'it asks until the model is there, and then it judges');
+    assert.match(demo, /q = n\.photo \? PHOTO : n\.long \? LONG : OWN;[\s\S]{0,200}ownQuestion\(d, n, port, \{ \.\.\.q, again: go > 1 \}\)[\s\S]{0,260}d\.notNow\.heard\(n, r!\);/, 'it asks until the model is there, and then it judges');
     assert.match(route, /\(model === null && d\.coming\.of\(a\) \? Infinity : cooling\(d\)\(a\)\)/);
     assert.equal(route.match(/TEAM_NODES, notThereYet\(d, null\)\)/g)?.length, 2);
     assert.equal(route.match(/(pickOutside|newcomerModels)\(offered\(d\)/g)?.length, 3);

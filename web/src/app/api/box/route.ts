@@ -1,6 +1,7 @@
 // PUT  /api/box { name, box } — a talk somebody locked in their browser waits here for their other device: ten minutes, in
 //   memory. `name` is made from the secret in their link, and the secret stays in the browser.
 // POST /api/box { name }      — gives the box, once, and forgets it.
+import { parsed, readUpTo } from '@/lib/body';
 import { Boxes, MOST_CHARS } from '@/lib/boxes';
 import { USED } from '@/lib/moved';
 import { visitorOf } from '@/lib/visitor';
@@ -18,10 +19,8 @@ function boxes(): Boxes {
 }
 const json = (status: number, body: unknown) => Response.json(body, { status, headers: { 'cache-control': 'no-store' } });
 const read = async (req: Request, most: number): Promise<{ name?: unknown; box?: unknown } | null> => {
-  if (Number(req.headers.get('content-length') ?? 0) > most) return null;
-  const text = await req.text();
-  if (text.length > most) return null;
-  try { return (JSON.parse(text) as object | null) ?? {}; } catch { return {}; }
+  const text = await readUpTo(req, most);
+  return text === null ? null : ((parsed(text) as object | null) ?? {});
 };
 
 export async function PUT(req: Request) {

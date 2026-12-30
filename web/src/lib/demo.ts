@@ -9,7 +9,7 @@ import { inGenesisWeek, POOL_OPEN, TEAM_NODES } from './genesis-rows';
 import { cappedHeaders, newcomerHeaders, HEARD_FOR_MS, newcomersToAsk, OWN_OUT, PRESS_OUT, ROUND_MS, someoneNew } from './newcomers';
 import { holders } from './holderpool';
 import { NotNow, type Look } from './notnow';
-import { DAY_CAP, SEALED_CAP_UNITS } from './passon';
+import { capFor, DAY_CAP, SEALED_CAP_UNITS } from './passon';
 import { payOut, type Signed } from './payday';
 import { payListings } from './paylisting';
 import { seenFromOutside } from './outside';
@@ -45,6 +45,8 @@ const OWN = { say: 'In one sentence: why ask a model on someone else\u2019s mach
 /** The same for a model server that turned a long question away: as long as a page out of somebody's lease, with room left
  * for as long an answer as the page asks for, and answered with one word. */
 export const LONG = { say: `${Array.from({ length: 200 }, (_, i) => `Line ${i + 1}: the lamp beside the window is still on tonight.`).join('\n')}\nReply with the word ready and nothing else.`, words: PRESS_OUT, long: true };
+/** And for one that turned a photo away: a word, painted, small enough to be written down here. */
+export const PHOTO = { say: 'Write down the word in the picture and nothing else.', words: 400, picture: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAABQAQAAAADe8JaIAAAAcElEQVR42u3VsQ3AIAwEwEcUlIyQUTIaqzFKRqBMgfIYCEWq9DYU8LKuwsiAPwsbWAMAIrPsgRfAKumkI8uhCoycE2fJ1UDmZAQ8/o5UBVa7PYvEF7AfqsAqfe5BIaB01gLor7rPqAnGjNIH9sdqBjS53fG61yDwfAAAAABJRU5ErkJggg==' };
 /** How long the site waits for its own question. A computer at home may read a long one for minutes. */
 const OWN_MS = 60_000, LONG_MS = 240_000;
 /** How many questions the site asks of one node at the same time, where the node says it answers several: each over a
@@ -61,14 +63,14 @@ export const DEMO_STANDING_MS = 60 * 60_000;
 export const DEMO_SWEEP_MS = 6 * 60 * 60_000;
 
 /** The demo's own question to one node, held to the cost cap of a visitor's question and paid like one. */
-export async function ownQuestion(d: Pick<Demo, 'router'>, n: { address: string; model: string }, port = DEMO_PORT, q: { say: string; words: number; wake?: boolean; long?: boolean; /** The same question once more: what it saw is written down the first time. */ again?: boolean } = OWN): Promise<Asked> {
+export async function ownQuestion(d: Pick<Demo, 'router'>, n: { address: string; model: string }, port = DEMO_PORT, q: { say: string; words: number; wake?: boolean; long?: boolean; picture?: string; /** The same question once more: what it saw is written down the first time. */ again?: boolean } = OWN): Promise<Asked> {
   const t0 = Date.now(), rested = d.router.stats.all().get(n.address)?.cooldownUntil ?? 0;
   const missed = (said: string) => q.again || console.log(`[demo] node ${n.address.slice(0, 6)} ${q.wake ? 'is not ready yet' : 'did not answer'} (${said})`);
   try {
     const r = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', ...newcomerHeaders(n.address), ...(q.long ? cappedHeaders(Number(SEALED_CAP_UNITS)) : {}) },
-      body: JSON.stringify({ model: n.model, max_tokens: q.words, ...(q.wake ? { apart: 'the site', alike: 1 } : {}), messages: [...(q.wake ? [{ role: 'system', content: ORRERY_FACTS }] : []), { role: 'user', content: q.say }] }),
+      headers: { 'content-type': 'application/json', ...newcomerHeaders(n.address), ...(q.picture ? cappedHeaders(Number(capFor(n.address, TEAM_NODES))) : q.long ? cappedHeaders(Number(SEALED_CAP_UNITS)) : {}) },
+      body: JSON.stringify({ model: n.model, max_tokens: q.words, ...(q.wake ? { apart: 'the site', alike: 1 } : {}), messages: [...(q.wake ? [{ role: 'system', content: ORRERY_FACTS }] : []), { role: 'user', content: q.picture ? [{ type: 'text', text: q.say }, { type: 'image_url', image_url: { url: q.picture } }] : q.say }] }),
       signal: AbortSignal.timeout(q.long ? LONG_MS : OWN_MS),
     });
     const j = (await r.json().catch(() => ({}))) as { choices?: { message?: { content?: unknown } }[]; error?: { code?: string; message?: string } };
@@ -102,7 +104,7 @@ const asking = new Map<string, Promise<Asked>>();
 /** That question, asked until the model is there (lib/wake), and what comes of it says whether the page offers the model
  * (lib/notnow). `first`: what came of it just now. The same model is not asked for twice at a time. */
 export function askOwn(d: Pick<Demo, 'router' | 'notNow' | 'coming'>, n: Look, first?: Asked, port = DEMO_PORT): Promise<Asked> {
-  const key = `${n.long ? 'long' : 'any'} ${n.address} ${n.model}`, on = asking.get(key), q = n.long ? LONG : OWN;
+  const key = `${n.photo ? 'photo' : n.long ? 'long' : 'any'} ${n.address} ${n.model}`, on = asking.get(key), q = n.photo ? PHOTO : n.long ? LONG : OWN;
   if (on) return on;
   const ask = d.coming.until(n.address, (go) => (go === 1 && first ? Promise.resolve(first) : ownQuestion(d, n, port, { ...q, again: go > 1 }))).then(({ r, tries, ms, gaveUp }) => {
     if (gaveUp) console.log(`[demo] ${notThere(n.address.slice(0, 6), n.model, ms, tries)}`);

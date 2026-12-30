@@ -36,7 +36,7 @@ export type LiveEvent =
   /** A piece of an answer only the browser that asked can open (lib/sealbox). */
   | { t: 'box'; d: string }
   | ({ t: 'paid' } & Paid)
-  | { t: 'error'; error: string };
+  | { t: 'error'; error: string; /** The question had gone to that computer already. */ went?: true };
 
 /** What a visitor can post about an answer. The question is not in it, and this site could not put it there. Neither is
  * which computer answered, the model or the price: the node that answered has read the question without seeing who

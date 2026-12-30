@@ -1,7 +1,7 @@
 'use client';
 
 // A photo before it goes. Whatever is drawn over is painted black here, in this browser, and what leaves is a new picture
-// made of what can be seen: sealed, to one computer, which writes down the words that are left on it.
+// made of what can be seen: sealed, to a computer that writes down the words that are left on it.
 import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { fitting, readOff, SIZES, type Read } from '@/lib/photo';
@@ -42,7 +42,7 @@ function sheet(w: number, h: number): HTMLCanvasElement {
 }
 
 function Sheet({ file, at, of, onRead, onClose }: { file: File; at: number; of: number; onRead: (r: Read) => void; onClose: () => void }) {
-  const box = useRef<HTMLDialogElement>(null), view = useRef<HTMLCanvasElement>(null), base = useRef<HTMLCanvasElement | null>(null), strokes = useRef<Stroke[]>([]), now = useRef<Stroke | null>(null), words = useRef<HTMLPreElement>(null), title = useRef<HTMLHeadingElement>(null), there = useRef(true);
+  const box = useRef<HTMLDialogElement>(null), view = useRef<HTMLCanvasElement>(null), base = useRef<HTMLCanvasElement | null>(null), strokes = useRef<Stroke[]>([]), now = useRef<Stroke | null>(null), words = useRef<HTMLPreElement>(null), title = useRef<HTMLHeadingElement>(null), there = useRef(true), going = useRef<AbortController | null>(null);
   const [ready, setReady] = useState(false), [count, setCount] = useState(0), [error, setError] = useState<string | null>(null), [lost, setLost] = useState(false);
   const [busy, setBusy] = useState<{ name: string; text: string } | null>(null), [ms, setMs] = useState(0);
 
@@ -74,7 +74,8 @@ function Sheet({ file, at, of, onRead, onClose }: { file: File; at: number; of: 
       setReady(true);
       paint();
     }, () => { setLost(true); setError(`This browser can\u2019t open ${file.name}. Take a screenshot of it, or save it as a JPEG, and add that.`); });
-    return () => { there.current = false; };
+    // Closed on the way: whatever has not left yet stays here.
+    return () => { there.current = false; going.current?.abort(); };
   }, [file]);
 
   useEffect(() => {
@@ -115,6 +116,7 @@ function Sheet({ file, at, of, onRead, onClose }: { file: File; at: number; of: 
     setError(null);
     setMs(0);
     setBusy({ name: '', text: '' });
+    const { signal } = (going.current = new AbortController());
     try {
       const from = view.current!;
       const picture = await fitting(async (longest, quality) => {
@@ -122,7 +124,7 @@ function Sheet({ file, at, of, onRead, onClose }: { file: File; at: number; of: 
         c.getContext('2d')!.drawImage(from, 0, 0, c.width, c.height);
         return c.toDataURL('image/jpeg', quality);
       });
-      const r = await readOff(picture, (b) => { if (there.current) setBusy(b); }, (url, init) => fetch(url, init));
+      const r = await readOff(picture, (b) => { if (there.current) setBusy(b); }, (url, init) => fetch(url, init), signal);
       if (there.current) onRead(r);
     } catch (e) {
       if (!there.current) return;
@@ -148,7 +150,7 @@ function Sheet({ file, at, of, onRead, onClose }: { file: File; at: number; of: 
           ) : (
             <>
               {!lost && <p>The computer that reads this photo sees all of it, your name too, unless you cover it. What you cover is painted black before anything leaves.</p>}
-              {!lost && !error && <p>Your browser also takes out when and where it was taken.<span> Two fingers zoom in, for a finer line.</span></p>}
+              {!lost && !error && <p>Your browser also takes out when and where it was taken. Each photo is one of your five questions in ten minutes.<span> Two fingers zoom in, for a finer line.</span></p>}
               {error && <p className="photo__no" role="alert">{error}</p>}
             </>
           )}

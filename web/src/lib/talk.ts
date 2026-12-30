@@ -6,7 +6,7 @@ import type { Hidden } from './veil.ts';
 import { compared, type Compared } from './versions.ts';
 
 /** The paper a talk is about: its words, what kind it is, and what of it stayed on the computer it was read on. */
-export type Paper = { name: string; text: string; page?: true; chat?: true; twice?: true; of?: number; between?: number; mail?: string[]; pair?: { was: Paper; now: Paper; found: Compared }; hidden?: Hidden[] };
+export type Paper = { name: string; text: string; /** Who read it off a photo. */ photo?: string; page?: true; chat?: true; twice?: true; of?: number; between?: number; mail?: string[]; pair?: { was: Paper; now: Paper; found: Compared }; hidden?: Hidden[] };
 /** `signed`: by the computer that gave the answer. Null when there was a signature and somebody changed it. */
 export type Turn = { q: string; a: string; file?: Paper | null; signed?: Signature | null };
 /** The computer that answered. */
@@ -62,7 +62,8 @@ function fileIn(x: unknown, inside = false): Paper | null {
   const marks = Object.fromEntries((['page', 'chat', 'twice'] as const).filter((k) => f[k] === true).map((k) => [k, true])), counts = Object.fromEntries((['of', 'between'] as const).filter((k) => Number.isSafeInteger(f[k])).map((k) => [k, f[k]]));
   if (f.hidden !== undefined && !(Array.isArray(f.hidden) && f.hidden.length <= 20_000 && f.hidden.every(hiddenIn))) return null;
   if (f.mail !== undefined && !(Array.isArray(f.mail) && f.mail.every((l) => isText(l, 5_000)))) return null;
-  const out: Paper = { name: f.name, text: f.text, ...marks, ...counts, ...(f.mail ? { mail: f.mail } : {}), ...(f.hidden ? { hidden: f.hidden } : {}) };
+  if (f.photo !== undefined && !(isText(f.photo, 500) && f.photo)) return null;
+  const out: Paper = { name: f.name, text: f.text, ...(f.photo ? { photo: f.photo } : {}), ...marks, ...counts, ...(f.mail ? { mail: f.mail } : {}), ...(f.hidden ? { hidden: f.hidden } : {}) };
   return inside || !f.pair ? out : pairIn(out, f.pair);
 }
 function pairIn(out: Paper, p: NonNullable<Paper['pair']>): Paper | null {

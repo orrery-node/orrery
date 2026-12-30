@@ -7,6 +7,7 @@ import { ORRERY_FACTS } from './facts.ts';
 import type { Fact } from './itself.ts';
 import { eachLine, type LiveEvent } from './live.ts';
 import { PRESS_OUT, thinksLong } from './newcomers.ts';
+import { askedOf } from './notes.ts';
 import type { SealTo } from './passon.ts';
 import type { Signature } from './signed.ts';
 import { TRANSLATES } from './translate.ts';
@@ -17,13 +18,16 @@ type Fetch = (url: string, init: { method: string; headers: Record<string, strin
  * out only inside the seal, to that computer. */
 export type Turn = { q: string; a: string; file?: Attached | null; /** By the computer that answered (lib/signed). */ signed?: Signature | null };
 export type Past = { /** Null when another computer takes the talk over, which reads all that goes along of it. */ node: string | null; turns: Turn[] };
-type Chunk = { choices?: { delta?: { content?: string | null } }[]; signed?: unknown };
+type Chunk = { choices?: { delta?: { content?: string | null }; finish_reason?: string | null }[]; signed?: unknown };
 
 /** The words in one opened frame: a chunk of the answer, or a list of them from a node that keeps an even beat. */
 export function wordsOf(frame: string): string {
   const j = JSON.parse(frame) as Chunk | Chunk[];
   return (Array.isArray(j) ? j : [j]).flatMap((c) => (c.choices ?? []).map((x) => x.delta?.content ?? '')).join('');
 }
+
+/** Whether the answer stopped because it had come to the length it may have. */
+export const cutOff = (frame: string): boolean => { const j = JSON.parse(frame) as Chunk | Chunk[]; return (Array.isArray(j) ? j : [j]).some((c) => (c.choices ?? []).some((x) => x.finish_reason === 'length')); };
 
 /** The signature under an answer, which comes after its last word. */
 export const signedIn = (frame: string): unknown => { const j = JSON.parse(frame) as Chunk | Chunk[]; return (Array.isArray(j) ? j : [j]).find((c) => c.signed !== undefined)?.signed; };
@@ -106,7 +110,7 @@ export async function askSealed(question: string, model: string | null, on: (e: 
   const said = async (r: Response) => ((await r.json().catch(() => ({}))) as { error?: string }).error ?? `Something went wrong (${r.status}).`;
   // Both come with every question, whatever it is about, so that what a browser loads says nothing of it.
   const long = !!file || !!past?.turns.some((t) => t.file), [{ sealTo, QUESTION_BYTES, LONG_BYTES }, { factsFor, pagesOf, withFacts }] = await Promise.all([import('./sealbox.ts'), import('./itself.ts')]);
-  const facts: Fact[] = long ? [] : (lines?.pick ?? factsFor)(question, past?.turns.map((t) => t.q)), about: About | null = facts.length ? (q, most) => withFacts(q, facts, most, lines) : null;
+  const facts: Fact[] = long ? [] : (lines?.pick ?? factsFor)(askedOf(question).q, past?.turns.map((t) => askedOf(t.q).q)), about: About | null = facts.length ? (q, most) => withFacts(q, facts, most, lines) : null;
   // A follow-up brings what was said before it. When that is more than the smaller box holds, it goes in the larger one.
   const talk = !long && !!past && sizeOf(requestFor(model ?? '', past.turns, null, about?.(question, Infinity) ?? question)) > QUESTION_BYTES, bytes = long || talk ? LONG_BYTES : QUESTION_BYTES;
   if (facts.length) on({ t: 'about', pages: pagesOf(facts) });

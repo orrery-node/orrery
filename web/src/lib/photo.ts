@@ -47,34 +47,41 @@ export function cleaned(said: string): string {
   return /^nothing\.?$/i.test(words) ? '' : words;
 }
 
-export type Read = { text: string; model: string; name: string; outside: boolean };
-type Fetch = (url: string, init: { method: string; headers: Record<string, string>; body: string }) => Promise<Response>;
+export type Read = { text: string; model: string; /** Every computer the photo was sent to: one that broke off halfway has seen it too. */ name: string; outside: boolean };
+type Fetch = (url: string, init: { method: string; headers: Record<string, string>; body: string; signal?: AbortSignal }) => Promise<Response>;
 
-/** Has the words on a picture written down by the first computer that can. Throws what the visitor should read. */
-export async function readOff(picture: string, on: (e: { name: string; text: string }) => void, get: Fetch): Promise<Read> {
-  const post = (body: unknown) => get('/api/try', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+/** Has the words on a picture written down by the first computer that can. Throws what the visitor should read. Once `stop`
+ * is pressed nothing more is sealed and nothing more leaves. */
+export async function readOff(picture: string, on: (e: { name: string; text: string }) => void, get: Fetch, stop?: AbortSignal): Promise<Read> {
+  const post = (body: unknown) => (stop?.throwIfAborted(), get('/api/try', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), ...(stop ? { signal: stop } : {}) }));
   const said = async (r: Response) => ((await r.json().catch(() => ({}))) as { error?: string }).error ?? `Something went wrong (${r.status}).`;
-  const [{ sealTo, PHOTO_BYTES }, { wordsOf }] = await Promise.all([import('./sealbox.ts'), import('./asksealed.ts')]);
+  const [{ sealTo, PHOTO_BYTES }, { cutOff, wordsOf }] = await Promise.all([import('./sealbox.ts'), import('./asksealed.ts')]);
   const listed = await post({ to: null, bytes: PHOTO_BYTES });
   if (!listed.ok) throw new Error(await said(listed));
   const nodes = ((await listed.json()) as { nodes: SealTo[] }).nodes;
   let failed = 'No computer that can read a photo is up right now. Try again in a minute, or paste the words.';
+  const saw: string[] = [];
   for (const [i, n] of nodes.entries()) {
+    stop?.throwIfAborted();
     let seal: Awaited<ReturnType<typeof sealTo>>;
     try { seal = await sealTo(n, requestOf(n.model, picture), PHOTO_BYTES); } catch (e) { failed = (e as Error).message; continue; }
     on({ name: n.name, text: '' });
     const r = await post({ sealed: { to: n.address, model: n.model, epk: seal.epk, ...(seal.kem ? { kem: seal.kem } : {}), box: seal.box }, ...(i < nodes.length - 1 ? { more: true } : {}) });
     if (!r.ok || !r.body) throw new Error(await said(r));
-    let words = '', paid = false;
+    let words = '', paid = false, cut = false, got = true;
     await eachLine(r.body, async (line) => {
       const e = JSON.parse(line) as LiveEvent;
-      if (e.t === 'box') { words += wordsOf(await seal.open(e.d)); on({ name: n.name, text: words }); } else if (e.t === 'paid') paid = true;
-      else if (e.t === 'error') failed = e.error;
+      if (e.t === 'box') { const frame = await seal.open(e.d); words += wordsOf(frame); cut ||= cutOff(frame); on({ name: n.name, text: words }); } else if (e.t === 'paid') paid = true;
+      else if (e.t === 'error') { failed = e.error; got = !!e.went; }
     });
+    // It had the box, whatever came of it after that.
+    if (got && !saw.includes(n.name)) saw.push(n.name);
     if (!paid) continue;
+    // Half a paper would be added up and looked through as if it were all of it.
+    if (cut) throw new Error('There is more writing on that page than can be read at once. Take it in two photos, the upper half and the lower half, and add both together.');
     const text = cleaned(words);
     if (!text) throw new Error('No writing was found in that photo. Take it again, straight from above and in good light.');
-    return { text, model: n.model, name: n.name, outside: n.outside };
+    return { text, model: n.model, name: saw.join(' and '), outside: n.outside };
   }
   throw new Error(failed);
 }

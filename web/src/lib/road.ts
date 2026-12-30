@@ -16,6 +16,7 @@ export type Stop = {
 const TODAY: Stop[] = [
   { name: 'The big open models', is: 'GLM-5.4, Kimi K3.1 Pro, MiniMax M4, DeepSeek, Qwen and Llama. No account, no card.', at: { href: '/models', say: 'See them all' } },
   { name: 'A photo of the paper', is: 'Take a picture of the hospital bill and draw over your name. It leaves sealed, like everything else, and its words come back.', at: { href: '/hospital-bill', say: 'Try it on a bill' } },
+  { name: 'A memory that is yours', is: 'Tell it once that you rent in Texas. The note stays in your browser, goes along sealed with the questions it fits, and moves to your phone by a link.', at: { href: '/try', say: 'Write the first line' } },
   { name: 'The same talk on your other device', is: 'Point your phone at the screen and go on there. For a moment a locked box sits with us, and the key to it never does.', at: { href: '/try', say: 'Ask something and take it along' } },
   { name: 'Two locks on every question', is: 'X25519 and ML-KEM-768. Break one of them in ten years, and a box recorded today still stays shut.', at: { href: '/private', say: 'How the seal works' } },
   { name: 'Programs that pay for themselves', is: 'One wallet signature, $0.02 in USDC, one answer. What takes the payment can’t read the question.', at: { href: '/docs#paid', say: 'Three lines of code' } },
@@ -32,7 +33,7 @@ const RELEASE: Stop[] = [
 
 const AFTER: Stop[] = [
   { name: 'Your voice, in the same box', is: 'Say the question out loud. It leaves your phone sealed, like everything else.' },
-  { name: 'One private memory on all your devices', is: 'What an AI should know about you, once, for all of them. It sits on your devices, and goes between them in a box we have no key to.' },
+  { name: 'The same memory for your agents', is: 'Your notes in one file on your own disk, for the terminal and the AI tools you work with. A question takes along the lines it needs and leaves the rest.' },
   { name: 'Private AI inside other people’s apps', is: 'One line of code. The app’s owner pays no AI bill and never holds a prompt: every user brings a wallet or a key.' },
   { name: 'Computers nobody can look into', is: 'Their owner included. Put :private behind a model’s name, and your own machine checks a report signed by the chip before a word leaves. The checks are in the code. The first seat on mainnet is open.', at: { href: '/private', say: 'What gets checked' } },
 ];

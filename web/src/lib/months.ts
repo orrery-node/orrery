@@ -1,5 +1,5 @@
 // Several files from a bank as one statement to ask about: the months it gives one by one, or two accounts of one person.
-import { attachWords, clausesOf, type Attached } from './attach.ts';
+import { attachWords, clausesOf, readBy, type Attached } from './attach.ts';
 import { SAMPLE_STATEMENT } from './samplestatement.ts';
 import { rowsIn, together } from './statement.ts';
 
@@ -29,5 +29,5 @@ export function monthsOf(files: Attached[], held: Attached | null = null): Attac
   if ('money' in found) throw new Error(`These statements are in ${found.money.map((m) => m.trim()).join(' and ')}. Add the ones in one currency at a time.`);
   if (!rowsIn(found.text).length) return null;
   const of = all.reduce((n, f) => n + (f.of ?? 1), 0);
-  return { ...attachWords(`${of} files`, found.text), of, between: all.reduce((n, f) => n + (f.between ?? 0), found.between) };
+  return { ...attachWords(`${of} files`, found.text), ...readBy(all), of, between: all.reduce((n, f) => n + (f.between ?? 0), found.between) };
 }

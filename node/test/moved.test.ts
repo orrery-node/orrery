@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
+import { parsed, readUpTo } from '../../web/src/lib/body.ts';
 import { Boxes, MOST_CHARS } from '../../web/src/lib/boxes.ts';
 import { fromLink } from '../../web/src/lib/fromlink.ts';
 import { boxChars, fetched, GO, leave, linkOf, lock, MINUTES, nameOf, secretIn, SIZES, unlock, USED } from '../../web/src/lib/moved.ts';
@@ -73,7 +74,7 @@ describe('a talk on its way to another device', () => {
     const link = linkOf((await lock('x')).secret, 'https://orrerynode.com');
     assert.match(link, /^https:\/\/orrerynode\.com\/try#go=[A-Za-z0-9_-]{22}$/);
     assert.equal(secretIn(new URL(link).hash)?.length, 22);
-    assert.match(src('components/MoveTalk.tsx'), /link = linkOf\(secret, location\.origin\)/);
+    assert.match(src('components/MoveIt.tsx'), /link = linkOf\(secret, location\.origin\)/);
     assert.equal(qr(link).length, 29);
     for (const h of ['', '#go=', '#go=short', `${GO}${'a'.repeat(23)}`, '#q=hello', `#go=${'a'.repeat(21)}!`]) assert.equal(secretIn(h), null, h);
     for (const f of ['qr', 'moved']) assert.equal(src(`lib/${f}.ts`), readFileSync(fileURLToPath(new URL(`../src/${f}.ts`, import.meta.url)), 'utf8'), 'a page and a terminal lock it, and draw the code, with the same lines');
@@ -114,6 +115,28 @@ describe('the boxes that wait on the site', () => {
     assert.equal(b.leave('two', name(5), small, T0)?.status, 503);
     assert.equal(b.leave('one', name(5), small, T0 + 10 * MIN), null, 'ten minutes on there is room again');
     for (const n of [undefined, null, 7, {}, 'toString', '__proto__']) assert.equal(b.take(n, T0), null);
+  });
+
+  it('keep room for the small ones when somebody fills it with large ones', () => {
+    const large = 'A'.repeat(boxChars(SIZES[2])), b = new Boxes({ room: 3 * large.length, each: 9 });
+    for (let i = 0; i < 2; i++) assert.equal(b.leave('one', name(i), large, T0), null);
+    assert.equal(b.leave('two', name(2), large, T0)?.status, 503);
+    assert.equal(b.leave('two', name(3), small, T0), null);
+    assert.equal(b.take(name(0), T0), large);
+    assert.equal(b.leave('two', name(4), large, T0), null, 'and one that is fetched makes room again');
+  });
+
+  it('come in a request that is read no further than one can be long, whatever it says about its length', async () => {
+    let sent = 0;
+    const endless = () => new Request('http://site/api/box', { method: 'PUT', duplex: 'half', body: new ReadableStream({ pull(c) { sent += 1_000; c.enqueue(new Uint8Array(1_000).fill(65)); } }) } as RequestInit);
+    assert.equal(await readUpTo(endless(), 10_000), null);
+    assert.ok(sent < 20_000, String(sent));
+    const says = (body: string) => new Request('http://site/', { method: 'POST', body });
+    assert.equal(await readUpTo(says('{"name":"\u00e9"}'), 13), '{"name":"\u00e9"}');
+    assert.equal(await readUpTo(says('{"name":"\u00e9"}'), 12), null);
+    assert.equal(await readUpTo(new Request('http://site/', { method: 'POST' }), 5), '');
+    assert.deepEqual([parsed('{"a":1}'), parsed('{')], [{ a: 1 }, null]);
+    assert.match(src('app/api/try/route.ts'), /const words = await readUpTo\(req, MOST_BODY\);/);
   });
 
   it('say nothing about who left which, and the page sends them in one request each way', () => {
@@ -161,14 +184,33 @@ describe('the page a link opens', () => {
     assert.deepEqual(p.got, [secret]);
     assert.deepEqual(page('#q=hello').got, []);
   });
+  it('asks before it puts a talk away, and has all it needs before the link is used up', async () => {
+    const ask = src('components/useAsk.ts');
+    assert.match(ask, /if \(secret && !sure && taken\.current\) return setLinked\(secret\), null;/);
+    assert.ok(ask.indexOf("finder()]);\n      const text = await fetched(secret)") > 0);
+    assert.match(ask, /if \(e\.t === 'paid'\) \{ settled = true; book\.current\?\.answered\(\); \}\n        if \(!here\(\)\) return;/, 'an answer that is still coming does not land in the talk that was opened');
+    assert.match(src('components/TryBox.tsx'), /What it brings takes the place of what is on this page/);
+    const had = globalThis.DecompressionStream, asked: string[] = [], get = (async (u: string) => (asked.push(u), new Response('{"box":"AAA'))) as unknown as typeof fetch;
+    try {
+      (globalThis as { DecompressionStream?: unknown }).DecompressionStream = undefined;
+      await assert.rejects(fetched(secret, { get }), /too old to open a talk by its link/);
+      assert.deepEqual(asked, [], 'the box is still there for another browser');
+    } finally {
+      globalThis.DecompressionStream = had;
+    }
+    await assert.rejects(fetched(secret, { get }), /The connection broke while it was coming over, and a link works once\./);
+    await assert.rejects(fetched(secret, { get: (async () => new Response('gone', { status: 404 })) as unknown as typeof fetch }), /used already, or it is older than ten minutes/);
+  });
   it('says where the talk came from, and the page it is on says who holds what', () => {
-    const box = src('components/TryBox.tsx'), move = src('components/MoveTalk.tsx');
-    assert.match(box, /useEffect\(\(\) => fromLink\(\(secret\) => \{\s*void bring\(secret\)/);
-    assert.match(box, /run\.came \? <>This talk came over from another device, and its link is used up\. If somebody else sent you that link, the words here are theirs\.<\/>/);
+    const box = src('components/TryBox.tsx'), move = src('components/MoveIt.tsx');
+    assert.match(box, /useEffect\(\(\) => fromLink\(\(secret\) => arrive\(secret\)\), \[\]\)/);
+    assert.match(box, /run\.came \? <>This talk came over from another device, and its link is used up\. If somebody else sent you that link, the words here are theirs, and the computer that answered may be too\.<\/>/);
+    assert.match(box, /\{away \? 'Go back to the first one' : 'Ask another computer instead'\}/);
+    assert.match(box, /\{run\.came && <div className="saves"><SaveTalk run=\{run\} \/><MoveTalk run=\{run\} \/><\/div>\}/, 'and it can be kept here before anything is asked');
     for (const p of ['components/TryBox.tsx', 'components/AskBar.tsx']) assert.match(src(p), /<SaveTalk run=\{run!?\} \/><MoveTalk run=\{run!?\} \/>/, p);
     assert.match(move, /orrerynode\.com keeps the locked box until your other device fetches it, and has no key to it: the key is in the link, in the part a browser doesn&apos;t send\./);
-    assert.match(move, /What this site does see is the internet address of both devices\. Whoever has the link can open the talk/);
-    assert.match(move, /leave\(talkText\(await toSave\(talkOfRun\(run, /, 'the signatures go along');
+    assert.match(move, /What this site does see is the internet address of both devices\. Whoever has the link can open the box/);
+    assert.match(src('components/MoveTalk.tsx'), /talkText\(await toSave\(talkOfRun\(run, /, 'the signatures go along');
     assert.doesNotMatch(move + src('lib/moved.ts') + src('lib/fromlink.ts'), /localStorage|sessionStorage|sendBeacon|https?:\/\/(?!orrerynode\.com)/);
   });
 });

@@ -17,16 +17,22 @@ export async function openFile(f: File, show: Show): Promise<Attached> {
   return { ...attachWords(f.name, r.text), photo: r.name };
 }
 
-/** Several photos at once are the pages of one paper. Null when one of the files is something else. */
-export async function openPages(fs: readonly File[], show: Show): Promise<Attached | null> {
+/** Several photos at once are the pages of one paper. Null when one of the files is something else. When it stops halfway,
+ * the pages that were read are kept, and `note` says which are missing. */
+export async function openPages(fs: readonly File[], show: Show, note: (said: string) => void = () => undefined): Promise<Attached | null> {
   const heads = await Promise.all(fs.map((f) => bytesOf(f.slice(0, 32) as File)));
   if (fs.length < 2 || !heads.every(isPhoto)) return null;
   if (fs.length > MOST_PAGES) throw new Error(`That is more than can be read at once. Add up to ${MOST_PAGES} photos of one paper.`);
   const pages: string[] = [], by = new Set<string>();
   for (const [i, f] of fs.entries()) {
-    const r = await show(f, i + 1, fs.length);
+    let r: Read;
+    try { r = await show(f, i + 1, fs.length); } catch (e) {
+      if (!i) throw e;
+      note(`${i === 1 ? 'Only the first photo was' : `Only the first ${i} photos were`} read, of ${fs.length}. What is on the ${i + 1 === fs.length ? 'last one' : 'others'} is missing here.`);
+      break;
+    }
     pages.push(r.text);
     by.add(r.name);
   }
-  return { ...attachWords(`${fs.length} photos`, pages.join('\n\n')), photo: [...by].join(' and ') };
+  return { ...attachWords(pages.length < fs.length ? `${pages.length} of ${fs.length} photos` : `${fs.length} photos`, pages.join('\n\n')), photo: [...by].join(' and ') };
 }

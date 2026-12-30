@@ -72,10 +72,12 @@ export async function leave(text: string, way: Way = {}): Promise<{ secret: stri
   return { secret, until: Date.now() + MINUTES * 60_000 };
 }
 
-/** Fetches it on the other device and opens it there. After this the site has no box either. */
+/** Fetches it on the other device and opens it there. After this the site has no box either, so whatever could keep it from
+ * being opened is looked at first. */
 export async function fetched(secret: string | null, way: Way = {}): Promise<string> {
   if (!secret) throw new Error(USED);
-  const r = await at('POST', { name: await nameOf(secret) }, way), { box } = (await r.json().catch(() => ({}))) as { box?: unknown };
+  if (typeof DecompressionStream === 'undefined') throw new Error('This browser is too old to open a talk by its link. Save the talk as a file where it is, and open that here.');
+  const r = await at('POST', { name: await nameOf(secret) }, way), { box } = (await r.json().catch(() => { if (r.ok) throw new Error('The connection broke while it was coming over, and a link works once. Make a new one where the talk is.'); return {}; })) as { box?: unknown };
   if (!r.ok || typeof box !== 'string' || !SIZES.some((n) => boxChars(n) === box.length)) throw new Error(USED);
   return unlock(secret, box).catch(() => { throw new Error('That box does not open with this link, so nothing in it is shown. Make a new link where the talk is.'); });
 }

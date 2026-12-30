@@ -11,7 +11,7 @@ import { charsOf, LONG_BYTES, PHOTO_BYTES, QUESTION_BYTES, type SealKey } from '
 type Price = { input: number | bigint; output: number | bigint };
 type Offer = { id: string; price: Price; kind?: string; holdersOnly?: boolean; maxOutput?: number; context?: number | null };
 type Entry = {
-  address: string; unansweredAt?: number; upstream?: 'up' | 'down'; wire?: Uint8Array | null; noTools?: string[]; /** Until when a model is not given another photo, because its server turned one away. */ blind?: Record<string, number>;
+  address: string; unansweredAt?: number; upstream?: 'up' | 'down'; wire?: Uint8Array | null; noTools?: string[];
   account: { registeredAt: bigint; endpoint: string; nodeKey: { toBytes(): Uint8Array } }; manifest: { name: string; models: Offer[] } | null;
 };
 type Channel = { channel: string; cumulative: bigint; voucher: string | null; deposit: bigint };
@@ -61,8 +61,6 @@ const SEE: readonly string[] = ['qwen4-35b-a3b', 'deepseek-v4.1-flash', 'minimax
 /** What a photo of a paper comes to at most, in tokens: a node counts a picture as up to 8,192 (IMAGE_INPUT_TOKENS in
  * node/src/pricing.ts), and a page written full is some 2,000 on its way back. */
 const PHOTO_IN = 9_000;
-/** How long a model whose server turned a photo away is not given another one. */
-const BLIND_MS = 10 * 60_000;
 /** Whether this site pays for this model: a typed question within a press, one with a file within the cap, at four bytes to
  * a token. On its own node both may come to the cap of that one. */
 const fits = (m: Offer, ours: boolean, bytes: number = QUESTION_BYTES) => bytes === PHOTO_BYTES ? SEE.includes(m.id) && askable(m, PHOTO_IN, PHOTO_OUT, Number(ours ? OURS_CAP_UNITS : SEALED_CAP_UNITS)) : askable(m, bytes > QUESTION_BYTES ? bytes / 4 : PRESS_IN, PRESS_OUT, ours ? Number(OURS_CAP_UNITS) : bytes > QUESTION_BYTES ? Number(SEALED_CAP_UNITS) : PRESS_CAP_UNITS);
@@ -82,13 +80,13 @@ const at = (e: Entry, path: string) => `${e.account.endpoint.replace(/\/$/, '')}
  * follow-up is not offered to a computer that has not heard the rest. With `not`, none of those: somebody who wants a second
  * answer wants another computer's. `bytes`: how long the question is, when it is longer than a page's; a model with room for
  * all of it goes first. */
-export async function sealable(d: Passer, t: Tools, model: string | null, o: { team: readonly string[]; models: readonly string[]; nowMs: number; coolingUntil: (a: string) => number; only?: string; not?: readonly string[]; bytes?: number }): Promise<SealTo[]> {
+export async function sealable(d: Passer, t: Tools, model: string | null, o: { team: readonly string[]; models: readonly string[]; nowMs: number; coolingUntil: (a: string) => number; only?: string; not?: readonly string[]; bytes?: number; blind?: (address: string, model: string) => boolean }): Promise<SealTo[]> {
   const nodes = d.registry.usable().filter((e) => answers(e, o));
   const long = o.bytes === PHOTO_BYTES ? PHOTO_BYTES : (o.bytes ?? 0) > QUESTION_BYTES ? LONG_BYTES : null;
   return keysOf(long ? forFile(d, nodes, model, long, o) : inTurn(d, nodes, model, o), t, o.team);
 }
 
-type Asking = { team: readonly string[]; models: readonly string[]; nowMs: number; coolingUntil: (a: string) => number };
+type Asking = { team: readonly string[]; models: readonly string[]; nowMs: number; coolingUntil: (a: string) => number; /** A model whose server turned away a picture of the site's own (lib/notnow). */ blind?: (address: string, model: string) => boolean };
 /** The nodes for a typed question, the first one to try first: other people's before the team's, and of those that serve
  * the same model the one whose turn it is. */
 function inTurn(d: Passer, nodes: readonly Entry[], model: string | null, o: Asking): Picked[] {
@@ -116,10 +114,10 @@ type Picked = { e: Entry; model: string };
 type Timed = { provider: string; ttftMs?: number };
 /** The nodes for a question with a file in it: a model that has room for all of it first, other people's before the
  * team's, then the one whose turn it is. Few models read a photo, so a node that has two of them is named with both. */
-function forFile(d: Passer, nodes: readonly Entry[], model: string | null, bytes: number, { team, nowMs }: Asking): Picked[] {
+function forFile(d: Passer, nodes: readonly Entry[], model: string | null, bytes: number, { team, blind }: Asking): Picked[] {
   const turn = turnsOf(d.router.trips as Timed[]), tight = (m: Offer) => Number(!hasRoom(m, bytes)), photo = bytes === PHOTO_BYTES;
   const picks = nodes.flatMap((e) => (e.manifest?.models ?? [])
-    .filter((x) => (model === null || x.id === model) && fits(x, team.includes(e.address), bytes) && !(photo && (e.blind?.[x.id] ?? 0) > nowMs))
+    .filter((x) => (model === null || x.id === model) && fits(x, team.includes(e.address), bytes) && !(photo && blind?.(e.address, x.id)))
     .sort((x, y) => tight(x) - tight(y) || Number(x.price.output) - Number(y.price.output)).slice(0, photo ? 2 : 1)
     .map((m) => ({ e, model: m.id, tight: tight(m) })));
   return picks.sort((x, y) => x.tight - y.tight || Number(team.includes(x.e.address)) - Number(team.includes(y.e.address)) || turn(x.e.address) - turn(y.e.address));
@@ -177,23 +175,24 @@ async function* frames(body: ReadableStream<Uint8Array>, silentMs: number): Asyn
 /** Sends one sealed question to its node, hands the boxes of the answer on as they arrive, and pays for it. A visitor who
  * leaves halfway changes nothing: the node did the work, so the answer is read to its end and paid. `refused` is a node
  * that answered with a refusal, which says nothing about the node, since only it saw what was in the box. `over` is an
- * answer longer than the page ever asks for: somebody sealed a request of their own, and the caller stops taking theirs.
+ * answer longer than the page ever asks for, or a photo that was a book: somebody sealed a request of their own, and the caller stops taking theirs.
  * `more`: there is another node to seal it to, so one that is slow to begin on a typed question is not waited for as long. */
 export async function passOn(d: Passer, t: Tools, s: Sealed, say: (e: LiveEvent) => void, o: { team: readonly string[]; silentMs?: number; from?: 'browser' | 'terminal'; purse?: Purse; more?: boolean; /** Its model server turned the question away. */ turnedAway?: (address: string, model: string) => void }): Promise<'answered' | 'missed' | 'refused' | 'over'> {
   const e = d.registry.entries.get(s.to), offer = e?.manifest?.models.find((m) => m.id === s.model), size = sizeOf(s.box) ?? QUESTION_BYTES, photo = size === PHOTO_BYTES;
   if (!e || !offer || !e.wire || !fits(offer, o.team.includes(s.to), size)) return say({ t: 'error', error: 'That node is not on the list any more. Ask again.' }), 'refused';
   // What is inside cannot be checked, so what it can cost is worked out from the longest answer the node gives anyone, and
-  // two bytes to a token. A photo counts by what a node takes a picture for, not by its bytes.
-  const longest = t.costOf(offer.price, photo ? PHOTO_IN : size / 2, offer.maxOutput ?? PRESS_OUT), cap = capFor(e.address, o.team), most = longest < cap ? longest : cap;
+  // two bytes to a token. That holds for a box with a photo too: somebody can seal half a megabyte of words in one.
+  const longest = t.costOf(offer.price, size / 2, offer.maxOutput ?? PRESS_OUT), cap = capFor(e.address, o.team), most = longest < cap ? longest : cap;
   const outside = !o.team.includes(e.address), name = e.manifest?.name || e.address.slice(0, 6);
   return d.router.inLane(e.address, async (door = e.address) => {
     const t0 = Date.now();
-    let started = false;
+    let started = false, went = false;
+    const failed = (error: string) => say({ t: 'error', error, ...(went ? { went: true as const } : {}) });
     const missed = (why: string): 'missed' => {
       d.router.stats.fail(e.address);
       d.registry.noteRequest(e.address, false);
       t.log(`${name} did not answer a sealed question (${why})`);
-      say({ t: 'error', error: started ? 'The answer broke off.' : `${name} did not answer.` });
+      failed(started ? 'The answer broke off.' : `${name} did not answer.`);
       return 'missed';
     };
     const purse = o.purse ?? { spent: () => d.channels.todaySpent(), cap: DAY_CAP, over: 'The demo has spent its $0.50 for today. Run your own router with npx -y orrery-node router.', paid: () => undefined };
@@ -241,6 +240,7 @@ export async function passOn(d: Passer, t: Tools, s: Sealed, say: (e: LiveEvent)
     // counted, so the wait goes by its size, and whoever asked is told now and then.
     const there = () => (say({ t: 'reading' }), t.fetchNode(at(e, '/health'), { timeoutMs: 5_000 }).then((h) => (void h.body?.cancel().catch(() => undefined), h.ok)));
     const post = () => {
+      went = true;
       const init = { method: 'POST', headers: { ...paying(), 'x-orrery-frame-ms': '100' }, body: JSON.stringify({ wire: 1, epk: s.epk, ...(s.kem ? { kem: s.kem } : {}), box: s.box }) }, go = at(e, '/v1/chat/completions');
       return t.whileItReads((signal) => t.fetchNode(go, { ...init, signal }), { there, mostMs: o.more && !isFile(s) ? TAKE_MS : t.firstWordMs(photo ? PHOTO_IN : Math.ceil(size / 3.5)) });
     };
@@ -264,8 +264,8 @@ export async function passOn(d: Passer, t: Tools, s: Sealed, say: (e: LiveEvent)
       if (code) {
         t.log(`${name} turned a sealed question away (${code})`);
         if (code === 'tools_not_supported') e.noTools = [...new Set([...(e.noTools ?? []), s.model])];
-        if (code === 'upstream_error' || code === 'context_length_exceeded') photo ? (e.blind = { ...e.blind, [s.model]: Date.now() + BLIND_MS }) : o.turnedAway?.(e.address, s.model);
-        return say({ t: 'error', error: code === 'tools_not_supported' ? `${s.model} cannot use tools on ${name}.` : code === 'busy' ? `${name} is too busy for ${s.model} right now.` : `${name} did not take the ${photo ? 'photo' : 'question'}.` }), 'refused';
+        if (code === 'upstream_error' || code === 'context_length_exceeded') o.turnedAway?.(e.address, s.model);
+        return failed(code === 'tools_not_supported' ? `${s.model} cannot use tools on ${name}.` : code === 'busy' ? `${name} is too busy for ${s.model} right now.` : `${name} did not take the ${photo ? 'photo' : 'question'}.`), 'refused';
       }
       say({ t: 'node', name, address: e.address, outside, sealed: 'browser', ms: Date.now() - t0 });
       let ttftMs = 0, whole = false;
@@ -287,7 +287,7 @@ export async function passOn(d: Passer, t: Tools, s: Sealed, say: (e: LiveEvent)
       t.log(`sealed in a ${o.from ?? 'browser'}: ${s.model} \u2192 ${name}  ${bill?.inputTokens ?? 0}+${bill?.outputTokens ?? 0} tok  $${usd(cost)}  first word ${ttftMs} ms`);
       const now = d.registry.entries.get(e.address) ? { address: ch.channel, deposit: usd(ch.deposit), signed: usd(ch.cumulative) } : null;
       say({ t: 'paid', model: s.model, provider: { address: e.address, name }, outside, inputTokens: bill?.inputTokens ?? 0, outputTokens: bill?.outputTokens ?? 0, cost: bill === undefined ? null : usd(cost), ttftMs, totalMs, sealed: 'browser', holderOff: 0, channel: now, spentToday: usd(d.channels.todaySpent()), card: null });
-      return (bill?.outputTokens ?? 0) > (photo ? PHOTO_OUT : PRESS_OUT) + 50 ? 'over' : 'answered';
+      return (bill?.outputTokens ?? 0) > (photo ? PHOTO_OUT : PRESS_OUT) + 50 || (photo && (bill?.inputTokens ?? 0) > PHOTO_IN) ? 'over' : 'answered';
     } catch (err) {
       return missed((err as Error).name === 'AbortError' || (err as Error).name === 'TimeoutError' ? 'nothing in time' : (err as Error).message.split('\n')[0].slice(0, 120));
     }

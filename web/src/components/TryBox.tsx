@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { fromAddress } from '@/lib/addressbar';
 import { fromLink } from '@/lib/fromlink';
+import { fitting, keepNotes, notesHere, tidy, withNotes, type Note } from '@/lib/notes';
 import { fromPage } from '@/lib/thispage';
 import { SHARE_LEAVES_OUT, shareSealed } from '@/lib/live';
 import { questionsFor } from '@/lib/attach';
@@ -16,7 +17,9 @@ import LookedUp from './LookedUp';
 import ReadOn from './ReadOn';
 import { useAsk, type Run } from './useAsk';
 import { SaveAnswer } from './SavePicture';
+import Asked from './Asked';
 import MoveTalk from './MoveTalk';
+import Notes, { Along } from './Notes';
 import SaveTalk, { OpenTalk } from './SaveTalk';
 import Vouched from './Vouched';
 import Words from './Words';
@@ -30,13 +33,16 @@ const Go = () => (
   <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4" /></svg>
 );
 
+/** This browser's own store, or null in one that keeps nothing. */
+const storeHere = (): Storage | null => { try { return window.localStorage; } catch { return null; } };
+
 /** One press asks. The question goes to a node other people run when one is up, and what the page shows is what the
  * site's router says as it happens: which node took it, the words as they come in, what that node was paid. */
 export default function TryBox({ mail = false, contract = false, statement = false, labs = false, bill = false, first = null, start = null, onAgain }: { /** The page is about an email, so it asks for one. */ mail?: boolean; /** The page is about a contract. */ contract?: boolean; /** The page is about a bank statement. */ statement?: boolean; /** The page is about a blood test. */ labs?: boolean; /** The page is about a hospital bill. */ bill?: boolean; /** The model a page is about, chosen from the start. */ first?: string | null; /** An answer to go on from. */ start?: Run | null; /** What starting over means where that answer came from. */ onAgain?: () => void }) {
   const [own, setOwn] = useState('');
   const [model, setModel] = useState<string | null>(first);
   const [more, setMore] = useState(''), [all, setAll] = useState(false);
-  const { run, busy, error, missed, status, elapsed, file, over, addFile, addFiles, bring, addMonths, turnAround, addWords, addPasted, removeFile, keepBack, paste: pasteLong, ask: send, follow, other, alone, handOver, clear, pass, hold } = useAsk(start, first);
+  const { run, busy, error, missed, status, elapsed, file, over, addFile, addFiles, bring, linked, notLinked, addMonths, turnAround, addWords, addPasted, removeFile, keepBack, paste: pasteLong, ask: send, follow, other, alone, handOver, clear, pass, hold } = useAsk(start, first);
   const box = useRef<HTMLDivElement>(null), now = useRef<HTMLDivElement>(null);
 
   // /network sends people here with a model in the address, once the site says it can be asked.
@@ -50,9 +56,17 @@ export default function TryBox({ mail = false, contract = false, statement = fal
   const models = [null, ...new Set([...MODELS, ...(first ? [first] : []), ...(known ?? [])])], quiet = mail || contract || statement || labs || bill;
   const shown = all ? models : models.filter((m, i) => (quiet ? model !== null && (m === null || m === model) : i <= NEWEST || m === model));
 
+  // What it should know about whoever asks. A page about a letter or a bill sends what is on the paper and nothing else.
+  const noted = !quiet && !file && !start, [notes, setNotes] = useState<Note[]>([]), [kept, setKept] = useState(true), [turned, setTurned] = useState<string[]>([]);
+  const [writing, setWriting] = useState(false), [came, setCame] = useState<Note[] | null>(null);
+  useEffect(() => { if (noted) setNotes(notesHere(storeHere())); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const keep = (n: Note[]) => { setNotes(n); setKept(keepNotes(storeHere(), n)); };
+  const fit = (q: string): Note[] => (noted && q.trim() ? fitting(notes.length ? notes : notesHere(storeHere()), q) : []), near = fit(own);
+
   const ask = (q: string) => {
     if (!q.trim() || busy) return;
-    void send(q, model);
+    void send(withNotes(q, fit(q).filter((n) => !turned.includes(n.t))), model);
+    setTurned([]);
     box.current?.scrollIntoView({ block: 'start', behavior: 'smooth' });
   };
 
@@ -63,9 +77,10 @@ export default function TryBox({ mail = false, contract = false, statement = fal
   }), []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // A talk that was had on another device, by its link.
-  useEffect(() => fromLink((secret) => {
-    void bring(secret).then(() => box.current?.scrollIntoView({ block: 'start', behavior: 'instant' }));
-  }), []); // eslint-disable-line react-hooks/exhaustive-deps
+  const arrive = (secret: string | null, sure = false) => {
+    void bring(secret, sure).then((n) => { if (n) { setCame(n); setWriting(true); } }).then(() => box.current?.scrollIntoView({ block: 'start', behavior: 'instant' }));
+  };
+  useEffect(() => fromLink((secret) => arrive(secret)), []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The words of the page somebody was reading, from the bookmark. They wait here for a question.
   useEffect(() => fromPage((name, words) => {
@@ -93,17 +108,21 @@ export default function TryBox({ mail = false, contract = false, statement = fal
     return () => window.removeEventListener('paste', on);
   }, [mail]);
 
+  /** Somebody would rather not go on with the computer an opened talk names. */
+  const [away, setAway] = useState(false);
   const goOn = async () => {
     const q = more.trim();
     if (!q || busy) return;
     setMore('');
     now.current?.scrollIntoView({ block: 'start', behavior: 'smooth' });
-    (await follow(q)) || setMore(q);
+    if (await follow(q, away)) setAway(false);
+    else setMore(q);
   };
 
   const again = () => {
     if (onAgain) return onAgain();
     clear();
+    setAway(false);
     setMore('');
     box.current?.scrollIntoView({ block: 'nearest' });
   };
@@ -114,8 +133,22 @@ export default function TryBox({ mail = false, contract = false, statement = fal
   /** The box is out, and the node goes through all of it before its first word. */
   const reading = !!run?.reading && !run.node;
 
+  const panel = writing && (noted || came) && (
+    <Notes notes={notes} came={came} kept={kept} onKeep={keep} onClose={() => setWriting(false)} onCame={(take) => { if (take) keep(tidy([...notes, ...came!])); setCame(null); }} />
+  );
+
   return (
     <div className="ask" ref={box}>
+      {linked && (
+        <div className="ask__linked" role="alert">
+          <p>You opened a link from another device. What it brings takes the place of what is on this page{run?.paid ? ', and this talk is kept nowhere unless you save it' : ''}.</p>
+          <div className="notes__do">
+            <button type="button" className="pill" onClick={() => arrive(linked, true)}>Open it</button>
+            <button type="button" className="pill pill--gray" onClick={notLinked}>Stay here</button>
+          </div>
+        </div>
+      )}
+      {run && came && panel}
       {!run && (
         <>
           {file && (
@@ -152,6 +185,8 @@ export default function TryBox({ mail = false, contract = false, statement = fal
             <AddFile onFiles={addFiles} disabled={off || busy} />
             <button className="pill" type="submit" disabled={off || !own.trim()}>Ask</button>
           </form>
+          <Along fit={near} out={turned} more={notes.length - near.length} onTurn={(t) => setTurned((x) => (x.includes(t) ? x.filter((y) => y !== t) : [...x, t]))} onOpen={() => setWriting(true)} />
+          {panel}
           <div className="ask__foot">
             <p>
               {off
@@ -169,6 +204,7 @@ export default function TryBox({ mail = false, contract = false, statement = fal
             </div>
             {!file && <Link href="/models">Ask four at once</Link>}
             {!file && <OpenTalk onFile={addFile} disabled={busy} />}
+            {noted && !writing && <button type="button" className="ask__open" onClick={() => setWriting(true)}>{notes.length ? `Your ${notes.length === 1 ? 'note' : `${notes.length} notes`}` : 'What it should know about you'}</button>}
             <Link href="/app" className="onphone">Keep it on your phone</Link>
           </div>
           <HolderAsk pass={pass} hold={hold} />
@@ -179,7 +215,7 @@ export default function TryBox({ mail = false, contract = false, statement = fal
         <article className="ask__run" aria-live="polite" aria-busy={busy}>
           {run.before.map((t, i) => (
             <div className="ask__turn" key={i}>
-              <h3>{t.q}</h3>
+              <Asked q={t.q} as="h3" />
               {t.file && <><FileName file={t.file} asked={t.q} /><WhatItRead file={t.file} asked={t.q} /></>}
               <p><Words text={t.a} /></p>
               <LookedUp answer={t.a} turns={run.before.slice(0, i + 1)} />
@@ -188,9 +224,9 @@ export default function TryBox({ mail = false, contract = false, statement = fal
             </div>
           ))}
           <div ref={now} />
-          <h2>{run.q}</h2>
+          <Asked q={run.q} />
           {run.file && <><FileName file={run.file} asked={run.q} /><WhatItRead file={run.file} asked={run.q} /></>}
-          {run.opened && <p className="ask__opened">{run.came ? <>This talk came over from another device, and its link is used up. If somebody else sent you that link, the words here are theirs.</> : <>Saved on {run.opened}.</>} <Link href={`/address/${run.paid!.provider.address}`}>{run.paid!.provider.name}</Link> answered with {run.paid!.model}, and your next question goes back to it with the talk, sealed.</p>}
+          {run.opened && <p className="ask__opened">{run.came ? <>This talk came over from another device, and its link is used up. If somebody else sent you that link, the words here are theirs, and the computer that answered may be too.</> : <>Saved on {run.opened}.</>} <Link href={`/address/${run.paid!.provider.address}`}>{run.paid!.provider.name}</Link> answered with {run.paid!.model}. {away ? <>Your next question goes to another computer, with the talk, sealed.</> : <>Your next question goes back to it with the talk, sealed.</>} <button type="button" className="ask__retry" disabled={busy} onClick={() => setAway(!away)}>{away ? 'Go back to the first one' : 'Ask another computer instead'}</button></p>}
           {!run.opened && <ol className="ask__way">
             <li className={run.node || reading ? 'is-done' : 'is-now'}>
               <b>{run.node || reading ? (reading || run.node?.sealed ? 'Sealed' : 'Sent') : 'Sending'}</b>
@@ -221,6 +257,7 @@ export default function TryBox({ mail = false, contract = false, statement = fal
               <button className="pill" type="submit" disabled={busy || !more.trim()}>Ask</button>
             </form>
           )}
+          {run.came && <div className="saves"><SaveTalk run={run} /><MoveTalk run={run} /></div>}
           {run.opened && <div className="cta"><button type="button" className="pill pill--gray" onClick={again}>Ask something else</button></div>}
           {run.paid && !run.opened && (
             <div className="ask__paid">

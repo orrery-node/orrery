@@ -1929,7 +1929,7 @@ async function askNetwork() {
   const listedKey = listedOn(conn), purse = purseOf(conn), paidKey = site ? bookTo(site) : null, holding = site && !paidKey ? await holdingTo(site) : null;
   const turns: Turn[] = (going?.turns ?? []).map(({ q, a, signed }) => ({ q, a, signed }));
   if (site && /:private$/.test(going?.heard.model ?? '')) throw new Error(`the model in ${book!.name} ran inside an enclave, and only your own router checks one. Go on without --paid-by`);
-  if (going) said('talk', `${book!.name} from ${going.on}, ${turns.length === 1 ? '1 question' : `${turns.length} questions`} so far`);
+  if (going) said('talk', `${book!.name} from ${plain(going.on)}, ${turns.length === 1 ? '1 question' : `${turns.length} questions`} so far`);
   if (web) said('page', `${web.host}, ${web.text.split(/\s+/).length.toLocaleString('en-US')} words. This computer opened it, and its address stays here`);
   if (twice && !json) {
     said('contract', `${twice.found.changes.length === 1 ? '1 clause is' : `${twice.found.changes.length || 'no'} clauses are`} different from ${basename(flag('was')!)}, found on this computer`);
@@ -2069,7 +2069,8 @@ async function askNetwork() {
     return;
   }
   console.log(`Ask anything${papers ? ` about ${papers.docs.length === 1 ? 'the file' : `the ${papers.docs.length.toLocaleString('en-US')} files`} in ${flag('folder')}` : ''}. ${site ? 'Each question is sealed on this computer. ' : ''}An empty line ends it, and ${book ? `the talk is kept in ${book.name}` : 'nothing is kept'}${site ? '.\nAfter an answer, /another asks the same question of another computer, and /phone goes on with the talk on your phone' : ''}\n`);
-  if (turns.length) console.log(`> ${turns.at(-1)!.q}\n\n${turns.at(-1)!.a}\n`);
+  // A talk can come from somebody else, and a terminal does what some characters tell it to.
+  if (turns.length) console.log(`> ${plain(turns.at(-1)!.q)}\n\n${plain(turns.at(-1)!.a)}\n`);
   const rl = createInterface({ input: process.stdin, output: process.stdout });
   rl.on('SIGINT', () => { rl.close(); process.exit(0); });
   try {

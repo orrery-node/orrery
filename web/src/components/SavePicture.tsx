@@ -1,5 +1,6 @@
 'use client';
 
+import { askedOf } from '@/lib/notes';
 import { useState } from 'react';
 import { NAME } from '@/brand';
 import { shareSealed } from '@/lib/live';
@@ -55,8 +56,8 @@ export function SaveAnswer({ run }: { run: Run }) {
   const [real, setReal] = useState(false), paid = run.paid!, hidden = (run.file ?? run.before.find((t) => t.file)?.file)?.hidden;
   return (
     <div className="save1">
-      <SavePicture key={String(real)} {...onePicture(run.q, { model: paid.model, text: run.text }, hidden, real)} post={shareSealed(paid.outside)} />
-      {names(run.q, run.text, hidden).length > 0 && <label><input type="checkbox" checked={real} onChange={(e) => setReal(e.target.checked)} />With the real names in it</label>}
+      <SavePicture key={String(real)} {...onePicture(askedOf(run.q).q, { model: paid.model, text: run.text }, hidden, real)} post={shareSealed(paid.outside)} />
+      {names(askedOf(run.q).q, run.text, hidden).length > 0 && <label><input type="checkbox" checked={real} onChange={(e) => setReal(e.target.checked)} />With the real names in it</label>}
     </div>
   );
 }

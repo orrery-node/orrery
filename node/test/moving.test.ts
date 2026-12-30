@@ -83,6 +83,9 @@ describe('a talk that comes to a terminal by its link', () => {
     assert.equal(net.held.length, 0);
   });
 
+  it('is shown without what a terminal would take for an order', () => {
+    assert.match(readFileSync(new URL('../src/cli.ts', import.meta.url), 'utf8'), /console\.log\(`> \$\{plain\(turns\.at\(-1\)!\.q\)\}\\n\\n\$\{plain\(turns\.at\(-1\)!\.a\)\}\\n`\)/);
+  });
   it('is asked for only with a whole link, from the site or this computer', () => {
     assert.equal(linkIn('boss.txt'), null);
     assert.equal(linkIn(undefined), null);

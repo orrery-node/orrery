@@ -34,7 +34,7 @@ type How = 'busy' | 'answers' | 'model refused' | 'in the clear' | 'goes silent'
 type Owes = { requestId: string; model: string; inputTokens: number; outputTokens: number; cost: bigint; owedAfter: bigint };
 
 /** A node on this computer: signed wire key, a running total per channel, sealed frames, a bill. */
-async function standIn(name: string, o: { how?: How; tokensOut?: number; charge?: (listed: bigint) => bigint; price?: typeof PRICE; maxOutput?: number; context?: number; readsMs?: number; older?: boolean; words?: string[]; models?: string[] } = {}) {
+async function standIn(name: string, o: { how?: How; tokensIn?: number; /** Why it says the answer ended. */ finish?: string; tokensOut?: number; charge?: (listed: bigint) => bigint; price?: typeof PRICE; maxOutput?: number; context?: number; readsMs?: number; older?: boolean; words?: string[]; models?: string[] } = {}) {
   const nodeKey = Keypair.generate(), wire = { ...newEnclaveKey(), mlkem: o.older ? undefined : mlkemKey() }, address = Keypair.generate().publicKey.toBase58();
   const n = { name, address, how: o.how ?? 'answers' as How, owed: 0n, paid: 0n, open: [] as Owes[], asked: [] as Record<string, unknown>[], raw: [] as string[], keysRead: 0, looks: 0, channels: new Set<string>() };
   const price = o.price ?? PRICE;
@@ -74,11 +74,11 @@ async function standIn(name: string, o: { how?: How; tokensOut?: number; charge?
     res.write(`data: ${box({ choices: [{ delta: { role: 'assistant', content: words[0] ?? '' } }] })}\n\n`);
     if (n.how === 'goes silent') return;
     if (n.how === 'stops early') return res.end();
-    const rest = `data: ${box(words.slice(1).map((content) => ({ choices: [{ delta: { content } }] })))}\n\n`;
+    const rest = `data: ${box([...words.slice(1).map((content) => ({ choices: [{ delta: { content } }] })), ...(o.finish ? [{ choices: [{ delta: {}, finish_reason: o.finish }] }] : [])])}\n\n`;
     res.write(rest.slice(0, 40));
     await new Promise((go) => setTimeout(go, 5));
     res.write(rest.slice(40));
-    const inputTokens = 671, outputTokens = o.tokensOut ?? 27, listed = costOf(price, inputTokens, outputTokens), cost = o.charge?.(listed) ?? listed;
+    const inputTokens = o.tokensIn ?? 671, outputTokens = o.tokensOut ?? 27, listed = costOf(price, inputTokens, outputTokens), cost = o.charge?.(listed) ?? listed;
     n.owed += cost;
     if (cost > 0n) n.open.push({ requestId: `r${n.asked.length}`, model: String(asked.model), inputTokens, outputTokens, cost, owedAfter: n.owed });
     res.end(`event: orrery\ndata: ${box({ inputTokens, outputTokens, cost: String(cost) })}\n\ndata: [DONE]\n\n`);
@@ -396,7 +396,7 @@ describe('the nodes a question can be sealed to', () => {
     const to = (await sealable(s.d, s.tools, 'muse', o)).find((n) => n.name === 'Porch')!, box = await sealTo(to, { model: 'muse', stream: true, messages: [{ role: 'user', content: 'hi' }], tools: [{ type: 'function' }] }), told: LiveEvent[] = [];
     assert.equal(await passOn(s.d, s.tools, { to: porch.address, model: 'muse', epk: box.epk, kem: box.kem, box: box.box }, (e) => void told.push(e), { team: [] }), 'refused');
     // On a busy computer it may be said before that that the node is still reading.
-    assert.deepEqual(told.filter((e) => e.t !== 'reading'), [{ t: 'error', error: 'muse cannot use tools on Porch.' }]);
+    assert.deepEqual(told.filter((e) => e.t !== 'reading'), [{ t: 'error', error: 'muse cannot use tools on Porch.', went: true }]);
     assert.deepEqual(await said(), { Porch: false, Attic: undefined });
     assert.deepEqual([s.marks, s.d.channels.todaySpent()], [[], 0n]);
   });
@@ -735,7 +735,7 @@ describe('a photo of a paper', () => {
   const PAGE = ['Riverside Hospital\n', 'CT scan, head   $2,140.00\n', 'CT scan, head   $2,140.00'];
   const SEES = { price: { input: 50_000, output: 350_000 }, words: PAGE };
   const picture = (n: number) => `data:image/jpeg;base64,${'QUJD'.repeat(n)}`;
-  const read = (s: ReturnType<typeof site>, p: string) => { const on: string[] = []; return readOff(p, (e) => void on.push(`${e.name}: ${e.text}`), s.get).then((r) => ({ ...r, on, error: '' }), (e: Error) => ({ text: '', on, error: e.message, name: '', model: '', outside: false })); };
+  const read = (s: ReturnType<typeof site>, p: string, stop?: AbortSignal, get = s.get) => { const on: string[] = []; return readOff(p, (e) => void on.push(`${e.name}: ${e.text}`), get, stop).then((r) => ({ ...r, on, error: '' }), (e: Error) => ({ text: '', on, error: e.message, name: '', model: '', outside: false })); };
 
   it('is read by one computer, paid for by the site, and never seen by it', async () => {
     const node = await standIn('Porch', { ...SEES, models: ['qwen4-35b-a3b'] }), s = site([node]), small = picture(400), large = picture(120_000);
@@ -771,12 +771,12 @@ describe('a photo of a paper', () => {
   it('goes on to the next model when the first server turns pictures away, which is left out for photos and for nothing else', async () => {
     const away: string[] = [], deaf = await standIn('Porch', { ...SEES, how: 'model refused', models: ['qwen4-35b-a3b'] }), good = await standIn('Hall', { ...SEES, models: ['qwen4-35b-a3b'] });
     const s = site([deaf, good], [good.address], 300, (address) => void away.push(address)), o = { models: ['qwen4-35b-a3b'], nowMs: Date.now(), coolingUntil: () => 0, team: [good.address] };
-    assert.deepEqual([await read(s, picture(400)).then((r) => [r.text, r.name]), s.outcomes], [[PAGE.join(''), 'Hall'], ['refused', 'answered']]);
-    const names = async (nowMs: number, more: object = {}) => (await sealable(s.d, s.tools, null, { ...o, nowMs, ...more })).map((n) => n.name);
-    assert.deepEqual(await names(Date.now(), { bytes: PHOTO_BYTES }), ['Hall']);
-    assert.deepEqual(await names(Date.now()), ['Porch', 'Hall'], 'a typed question still goes there first');
-    assert.deepEqual(await names(Date.now() + 11 * 60_000, { bytes: PHOTO_BYTES }), ['Porch', 'Hall'], 'and ten minutes later so does a photo');
-    assert.deepEqual(away, [], 'the site does not ask that model a typed question over it');
+    assert.deepEqual([await read(s, picture(400)).then((r) => [r.text, r.name]), s.outcomes], [[PAGE.join(''), 'Porch and Hall'], ['refused', 'answered']]);
+    assert.deepEqual(away, [deaf.address], 'and the site looks into it with a picture of its own');
+    const names = async (more: object = {}) => (await sealable(s.d, s.tools, null, { ...o, ...more })).map((n) => n.name), blind = (a: string) => a === deaf.address;
+    assert.deepEqual(await names({ bytes: PHOTO_BYTES }), ['Porch', 'Hall'], 'which alone decides: a visitor who seals a broken photo takes nothing off the page');
+    assert.deepEqual(await names({ bytes: PHOTO_BYTES, blind }), ['Hall']);
+    assert.deepEqual(await names({ blind }), ['Porch', 'Hall'], 'a typed question still goes there first');
   });
 
   it('says so when there was nothing on it, or nobody answered', async () => {
@@ -791,6 +791,42 @@ describe('a photo of a paper', () => {
       await read(s, picture(400));
       assert.deepEqual(s.outcomes, [how]);
     }
+  });
+
+  it('is held to what a photo is: half a megabyte of words in its box is paid once, and that address waits a day', async () => {
+    const node = await standIn('Porch', { ...SEES, tokensIn: 131_000, models: ['qwen4-35b-a3b'] }), s = site([node]);
+    await read(s, picture(400));
+    assert.deepEqual(s.outcomes, ['over']);
+    for (let i = 0; i < 100 && node.paid < node.owed; i++) await new Promise((r) => setTimeout(r, 10));
+    assert.deepEqual([node.paid, node.owed], [node.owed, costOf(SEES.price, 131_000, 27)], 'and nothing of it is left for the next visitor to wait on');
+    assert.deepEqual([await read(s, picture(400)).then((r) => r.error), s.outcomes], ['', ['over', 'over']]);
+  });
+
+  it('names every computer that saw it, the one that broke off too', async () => {
+    const broke = await standIn('Porch', { ...SEES, how: 'stops early', models: ['qwen4-35b-a3b'] }), good = await standIn('Hall', { ...SEES, models: ['qwen4-35b-a3b'] }), s = site([broke, good], [good.address]);
+    const r = await read(s, picture(400));
+    assert.deepEqual([r.error, r.text, r.name, s.outcomes], ['', PAGE.join(''), 'Porch and Hall', ['missed', 'answered']]);
+    const line = async (went?: true) => { const only = site([good], [good.address]); let first = true; return (await read(only, picture(400), undefined, async (url, init) => { const b = JSON.parse(init.body) as { sealed?: unknown }; if (!b.sealed) { const l = (await (await only.get(url, init)).json()) as { nodes: { name: string }[] }; return Response.json({ nodes: [{ ...l.nodes[0]!, name: 'Porch' }, l.nodes[0]!] }); } if (!first) return only.get(url, init); first = false; return new Response(`${JSON.stringify({ t: 'error', error: 'no', ...(went ? { went } : {}) })}\n`); })).name; };
+    assert.deepEqual([await line(), await line(true)], ['Hall', 'Porch and Hall'], 'and not one the photo never got to, because others were before it');
+  });
+
+  it('is not half a paper that passes for a whole one', async () => {
+    for (const [finish, error] of [['stop', ''], ['length', 'There is more writing on that page than can be read at once. Take it in two photos, the upper half and the lower half, and add both together.']] as const) assert.equal((await read(site([await standIn('Porch', { ...SEES, finish, models: ['qwen4-35b-a3b'] })]), picture(400))).error, error);
+  });
+
+  it('does not leave any more once somebody pressed stop, whichever computer was next', async () => {
+    const one = await standIn('Porch', { ...SEES, how: 'stops early', models: ['qwen4-35b-a3b'] }), two = await standIn('Hall', { ...SEES, models: ['qwen4-35b-a3b'] });
+    for (const [after, asked] of [[1, 0], [2, 1]] as const) {
+      const s = site([one, two], [two.address]), stop = new AbortController();
+      let n = 0;
+      const r = await read(s, picture(400), stop.signal, async (url, init) => { const got = await s.get(url, init); if (++n === after) stop.abort(); return got; });
+      assert.notEqual(r.error, '');
+      assert.deepEqual([r.text, s.seen.filter((b) => b.includes('"sealed"')).length], ['', asked], `after ${after}`);
+    }
+    assert.equal(two.asked.length, 0);
+    const sheet = src('components/PhotoSheet.tsx');
+    assert.match(sheet, /return \(\) => \{ there\.current = false; going\.current\?\.abort\(\); \};/);
+    assert.match(sheet, /\(url, init\) => fetch\(url, init\), signal\)/);
   });
 
   it('is taken from the page and not from a program, which has a router for that', () => {
