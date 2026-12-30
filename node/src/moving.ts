@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { stoodIn } from './findprivate.ts';
 import { ed25519Verify } from './keys.ts';
 import { fetched, GO, leave, linkOf, secretIn, USED } from './moved.ts';
+import { notesIn, type Note } from './notes.ts';
 import { withFitting } from './signedtalk.ts';
 import { isTalk, talkName, talkOf, talkText, type Talk } from './talk.ts';
 
@@ -31,15 +32,18 @@ export function linkIn(typed: string | undefined): { site: string; secret: strin
   return { site: at![1]!, secret };
 }
 
-/** Fetches the talk a link leads to and keeps it in a new file in this folder, for its owner alone. The folder is tried
- * first: the link works once. */
-export async function fromDevice({ site, secret }: { site: string; secret: string }, folder: string, now = new Date(), get: typeof fetch = fetch): Promise<string> {
+/** Fetches what a link leads to. A talk is kept in a new file in this folder, for its owner alone, and the folder is tried
+ * first: the link works once. Notes are handed over as they came and kept nowhere yet: somebody else may have made that link,
+ * and a note goes along with questions. */
+export async function fromDevice({ site, secret }: { site: string; secret: string }, folder: string, now = new Date(), get: typeof fetch = fetch): Promise<{ talk: string } | { notes: Note[] }> {
   try { accessSync(folder, constants.W_OK); } catch { throw new Error(`nothing may be written in ${folder}, so the link was not used. Go to another folder first`); }
   const text = await fetched(secret, { site, get }).catch((e: Error) => { throw new Error(e.message === USED ? 'that link was used already, or it is older than ten minutes. Make a new one where the talk is' : e.message); });
-  if (!isTalk(text) || !talkOf(text)) throw new Error('what came with that link is not a talk, so nothing was kept');
+  const notes = notesIn(text);
+  if (notes) return { notes };
+  if (!isTalk(text) || !talkOf(text)) throw new Error('what came with that link is neither a talk nor notes, so nothing was kept');
   const plain = talkName(now);
   let name = plain;
   for (let i = 2; existsSync(join(folder, name)); i++) name = plain.replace(/(\.txt)$/, `-${i}$1`);
   writeFileSync(join(folder, name), text, { mode: 0o600, flag: 'wx' });
-  return name;
+  return { talk: name };
 }

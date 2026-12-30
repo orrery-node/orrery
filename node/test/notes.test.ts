@@ -63,6 +63,8 @@ describe('notes about whoever asks', () => {
     assert.equal(keepNotes({ ...store(), setItem: () => { throw new Error('full'); } }, mine), false);
     assert.deepEqual(tidy([{ t: '  - I  rent\n' }, { t: 'I rent', every: true }, { t: '' }, null, { t: 7 }, { t: 'x', every: 'yes' }]), [{ t: 'I rent', every: true }, { t: 'x' }]);
     assert.equal(tidy(Array.from({ length: 90 }, (_, i) => ({ t: `n${i}` }))).length, MOST_NOTES);
+    assert.deepEqual(tidy([{ t: '\u001b[31mI rent\u0007 in \u202eTexas\u2069' }]), [{ t: '[31mI rent in Texas' }], 'nothing in a line that nobody sees');
+    assert.deepEqual(tidy(tidy([{ t: '- * - I rent' }])), tidy([{ t: '- * - I rent' }]));
   });
 
   it('go to another device in the same locked box as a talk, and are looked at before they are kept', () => {
@@ -71,7 +73,9 @@ describe('notes about whoever asks', () => {
     assert.equal(notesIn('A talk with private AI, saved from orrerynode.com on 30 December 2026'), null);
     assert.deepEqual(notesIn(`${notesText([]).split('\n')[0]}\nnot json`), []);
     const box = src('components/TryBox.tsx'), panel = src('components/Notes.tsx');
-    assert.match(box, /void bring\(secret, sure\)\.then\(\(n\) => \{ if \(n\) \{ setCame\(n\); setWriting\(true\); \} \}\)/);
+    assert.match(box, /void bring\(secret, sure\)\.then\(\(n\) => \{\n\s+if \(n === 'talk'\) setAway\(false\);/, 'a link that brought no talk leaves the open one with the computer somebody chose');
+    assert.match(box, /setCame\(\(c\) => \[\.\.\.\(c \?\? \[\]\), \.\.\.n\.filter\(\(x\) => !c\?\.some\(\(y\) => y\.t === x\.t\)\)\]\); setWriting\(true\);/, 'and a second link does not take the place of the first one');
+    assert.match(src('components/useAsk.ts'), /if \(did === 'open'\) return 'talk';/);
     assert.match(box, /onCame=\{\(take\) => \{ if \(take\) keep\(\(n\) => joined\(n, came!\)\.all\); setCame\(null\); \}\}/, 'nothing is kept that nobody said yes to');
     const many = Array.from({ length: 30 }, (_, i) => ({ t: `Line ${i}` })), came: Note[] = [{ t: 'Line 3', every: true }, ...Array.from({ length: 20 }, (_, i) => ({ t: `New ${i}` }))], both = joined(many, came);
     assert.deepEqual([both.all.length, both.fresh.length, both.room, both.all[3], both.all.at(-1)], [MOST_NOTES, 20, 10, { t: 'Line 3' }, { t: 'New 9' }], 'one that is here stays as it is here, and what has no room is counted');

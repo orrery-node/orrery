@@ -85,7 +85,7 @@ import { step, summary, timeOf, type Broken, type Found } from './recorded.ts';
 import { SIGNED_MEANS, signatureOf, vouched, vouchLine, type Listed as ListedKey } from './signedtalk.ts';
 import { keepTalk, openBook } from './talkfile.ts';
 import { fromDevice, linkIn, toDevice } from './moving.ts';
-import { along, keep as keepNotes, notesFile, notesFrom, notesTo, ownNotes } from './ownnotes.ts';
+import { along, canKeep, keep as keepNotes, notesFile, notesTo, ownNotes, pastMost, textIn as notesAsWritten } from './ownnotes.ts';
 import { joined, MOST_NOTES, NOTE_CHARS, tidy, withNotes, type Note } from './notes.ts';
 import { findPrivate } from './findprivate.ts';
 import { dayOf, type Heard, type Talk, type Turn as TalkTurn } from './talk.ts';
@@ -324,6 +324,7 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
       --agent <name>            name every call with this agent, for the router's --agent-cap limits (env ORRERY_AGENT)
       --files <folder>          the agent may put a file of this folder into a question without reading it: this computer reads it, the model that answers gets it, and the agent sees the answer. Names that start with a dot are left out
       --web [<host>,...]        the agent may name a web page to ask about: this computer opens it, the model that answers gets its words without its address, and the agent sees the answer. Pages on this computer and in its own network are refused. With hosts, only those are opened, wherever they are
+      --notes                   the lines of ${CLI} notes that have to do with an agent's question go into it, unless it is about a file or a page. The agent is told how many and is not shown them, though an answer can tell something of what they say
       --keep-names              the names, emails, phone, address and account numbers in those files and in the agent's words stay on this computer. The model reads stand-ins such as Person A, and so does the agent. With --files it also gets a save tool, which writes a new file there with the real ones put back. It can miss a name
       --paid-by <site>          no wallet and no router: that site carries each question, sealed on this computer to the node that answers, and pays for it. --model, --invite, --holder <keypair.json>, --key <key> and --pay <keypair.json> work as they do for ${CLI} router --paid-by
   ${CLI} connect <${CLIENTS.join('|')}>   the settings a client needs to use your router
@@ -514,7 +515,7 @@ function recordFrom(): Recorder | null {
 
 /** `orrery mcp --paid-by <site>`: what `orrery router --paid-by` does, inside the MCP server, on a port only it is told.
  * A site that is away or refuses is said in the answer to a tool, where the person at the agent reads it. */
-async function mcpPaidBy(version: string, own: Pick<McpOptions, 'shelf' | 'web' | 'kept'>) {
+async function mcpPaidBy(version: string, own: Pick<McpOptions, 'shelf' | 'web' | 'kept' | 'notes'>) {
   for (const o of ['router', 'near', 'private', 'agent']) if (has(o)) throw new Error(`--${o} is for a router of your own, and with --paid-by there is none: ${flag('paid-by')} picks the node and pays`);
   const by = await siteThatPays(), server = by.router((line) => console.error(line));
   await new Promise<void>((up, no) => server.once('error', no).listen(0, '127.0.0.1', up));
@@ -1746,23 +1747,31 @@ async function datesAhead() {
   }
   process.stderr.write(`\nRead and counted on this computer, with no AI in it. Nothing was sent.${none ? ` ${none}.` : ''} It goes by the words papers like these are written with, so it can miss a date or take one the wrong way: read the line before you go by it.\n`);
 }
+const listed = (ns: Note[], wide: number) => ns.map((n, i) => wrap(`${i + 1}. ${n.t}${n.every ? '  (every time)' : ''}`, wide - 1).join('\n   ')).join('\n');
+/** Notes that came over by a link. Shown first and kept on a yes: a line that somebody else wrote would go along with questions
+ * from then on. */
+async function takeNotes(came: Note[]): Promise<void> {
+  const { all, fresh, room } = joined(ownNotes(), came), wide = Math.min(process.stdout.columns || 80, 100);
+  console.log(`${came.length === 1 ? 'A note' : `${came.length} notes`} came over by that link, which is used up:\n\n${listed(came, wide)}\n`);
+  if (fresh.length < came.length) console.log(`${came.length - fresh.length} of them ${came.length - fresh.length === 1 ? 'is' : 'are'} here already, and ${came.length - fresh.length === 1 ? 'stays as it is' : 'stay as they are'} here.`);
+  if (fresh.length > room) console.log(`${MOST_NOTES} are kept here, so ${room ? `the first ${room} of the new ones have` : 'none of the new ones has'} room. They are all still on the device they came from.`);
+  const rl = createInterface({ input: process.stdin, output: process.stdout }), yes = /^y(es)?$/i.test((await rl.question('Keep them? Only if you sent them yourself: they go along with your questions. [y/N] ')).trim());
+  rl.close();
+  if (!yes) return console.log('Nothing was kept.');
+  keepNotes(all);
+  console.log(listed(all, wide));
+}
 /** `orrery notes`: what an AI should know about whoever uses this computer (ownnotes.ts). */
 async function notesCommand() {
   const [what, ...rest] = argv.slice(1).filter((a, i, all) => !a.startsWith('--') && !['--paid-by', '--rpc'].includes(all[i - 1] ?? '')), json = has('json'), notes = ownNotes(), wide = Math.min(process.stdout.columns || 80, 100), words = rest.join(' ').trim();
-  const list = (ns: Note[]) => ns.map((n, i) => wrap(`${i + 1}. ${n.t}${n.every ? '  (every time)' : ''}`, wide - 1).join('\n   ')).join('\n'), link = linkIn(what);
+  const list = (ns: Note[]) => listed(ns, wide), link = linkIn(what);
   const wrote = (next: Note[]) => { keepNotes(next); if (json) console.log(JSON.stringify({ file: notesFile(), notes: next })); else console.log(next.length ? list(next) : 'No notes are left.'); };
   if (link) {
-    // Shown first and kept on a yes: a line that somebody else wrote would go along with questions from then on.
     if (!process.stdin.isTTY || !process.stdout.isTTY) throw new Error('a link with notes is opened at a terminal, where you see them before they are kept. The link was not used');
-    const came = await notesFrom(link), { all, fresh, room } = joined(notes, came);
-    console.log(`${came.length === 1 ? 'A note' : `${came.length} notes`} came over by that link, which is used up:\n\n${list(came)}\n`);
-    if (fresh.length < came.length) console.log(`${came.length - fresh.length} of them ${came.length - fresh.length === 1 ? 'is' : 'are'} here already, and ${came.length - fresh.length === 1 ? 'stays as it is' : 'stay as they are'} here.`);
-    if (fresh.length > room) console.log(`${MOST_NOTES} are kept here, so ${room ? `the first ${room} of the new ones have` : 'none of the new ones has'} room. They are all still on the device they came from.`);
-    const rl = createInterface({ input: process.stdin, output: process.stdout }), yes = /^y(es)?$/i.test((await rl.question('Keep them? Only if you sent them yourself: they go along with your questions. [y/N] ')).trim());
-    rl.close();
-    if (yes) wrote(all);
-    else console.log('Nothing was kept.');
-    return;
+    if (!canKeep()) throw new Error(`nothing may be written where ${notesFile()} belongs, so the link was not used`);
+    const came = await fromDevice(link, process.cwd());
+    if ('notes' in came) return takeNotes(came.notes);
+    return console.log(wrap(`That link had a talk, and no notes. It is kept in ${came.talk}, on this computer, and the link is used up. Go on with it: ${CLI} ask --paid-by ${new URL(link.site).host} --talk ${came.talk} "<your next question>"`, wide - 1).join('\n'));
   }
   if (what === 'add') {
     if (!words) throw new Error(`what should it know? ${CLI} notes add "I rent an apartment in Texas"`);
@@ -1798,8 +1807,9 @@ async function notesCommand() {
   }
   if (json) return console.log(JSON.stringify({ file: notesFile(), notes }));
   if (!notes.length) return console.log(`No notes yet. Write down once what an AI should know about you:\n\n  ${CLI} notes add "I rent an apartment in Texas"\n  ${CLI} notes add "Explain it without jargon" --every\n`);
+  const past = pastMost(notesAsWritten(notesFile()));
   console.log(list(notes));
-  console.error(`\n${wrap(`They are in ${notesFile()}, which you can edit. ${CLI} ask takes along the ones that have to do with a question.`, wide - 1).join('\n')}`);
+  console.error(`\n${wrap(`They are in ${notesFile()}, which you can edit. ${CLI} ask takes along the ones that have to do with a question.${past ? ` ${past === 1 ? 'One more line is' : `${past} more lines are`} in that file past the ${MOST_NOTES} that are kept, and ${past === 1 ? 'goes' : 'go'} nowhere.` : ''}`, wide - 1).join('\n')}`);
 }
 /** `orrery verify boss.txt`: whether the answers in a saved talk are still what the computers signed. Solana says whose key a
  * signature is, and nobody else is asked. 1 says that one of them is not what was signed. */
@@ -1860,7 +1870,14 @@ async function askNetwork() {
   let question = askedIn();
   // A talk in a file goes on where it stopped, with the paper it was about and what stayed here of it.
   // Or one that was had in a browser, or on another computer, by its link: it is kept in a new file here, and goes on.
-  const link = has('talk') ? linkIn(flag('talk')) : null, came = link && await fromDevice(link, process.cwd());
+  const link = has('talk') ? linkIn(flag('talk')) : null, brought = link && await fromDevice(link, process.cwd());
+  if (brought && 'notes' in brought) {
+    // The other kind of link. It is used up as well, so what came is looked at now where somebody can say yes to it.
+    if (has('json') || !process.stdin.isTTY || !process.stdout.isTTY) throw new Error(`that link had notes, and no talk. It is used up, and nothing was kept: make a new one where the notes are, and open it with ${CLI} notes '<link>'`);
+    await takeNotes(brought.notes);
+    return console.error('\nThat link had notes, and no talk, so nothing was asked.');
+  }
+  const came = brought?.talk ?? null;
   // Said at once: the link is used up, whatever comes of the question.
   if (came && !has('json')) process.stderr.write(`${row('talk', `came over from your other device and is kept in ${came}, on this computer. Its link is used up`, process.stderr.columns || 80, process.stderr.isTTY ? inkOf(process.env) : PLAIN)}\n`);
   const book = has('talk') ? openBook(came ?? (flag('talk') && expand(flag('talk')!))) : null, going = book?.talk ?? null, paper = going?.turns.find((t) => t.file)?.file ?? null;
@@ -1906,6 +1923,14 @@ async function askNetwork() {
   if (kept) for (const t of going?.turns ?? []) { kept.out(t.q); kept.out(t.a); }
   // A whole folder: what goes along is picked for each question, from the papers read above.
   const shelf = papers ? aboutFolder(papers, kept) : null;
+  // What you keep about yourself goes with a question on its own, and is said first. It goes by itself only where somebody
+  // typed the question and reads that line: a program that runs this has to ask for it.
+  const alone = !piped && !shelf && !going, typedHere = !has('json') && !!process.stdin.isTTY && (has('look') || (!!process.stdout.isTTY && !!process.stderr.isTTY));
+  if (has('notes') && !alone) throw new Error('--notes goes with a question on its own, written after the command. One about a file, a page or a talk goes without your notes, and so does whatever comes in a pipe');
+  const own = alone && !has('no-notes') && (has('notes') || typedHere) ? ownNotes() : [];
+  if (has('notes') && !own.length) throw new Error(`there are no notes on this computer yet: ${CLI} notes add "I rent an apartment in Texas"`);
+  // Somebody at a terminal who sends the answer into a file looks like a program from here, and would miss them.
+  const stayed = alone && !own.length && !has('no-notes') && !has('json') && !!process.stdin.isTTY && !!process.stderr.isTTY && ownNotes().length > 0;
   if (shelf && has('look')) {
     if (!question) throw new Error(`--look shows what would go with a question, so ask one: ${CLI} ask --look --folder ${flag('folder')} "\u2026"`);
     const parts = shelf.picks(question)(has('paid-by') ? SITE_PARTS : ROUTER_PARTS);
@@ -1916,7 +1941,13 @@ async function askNetwork() {
   // Found here, before anything is sent, and shown whatever is asked.
   const early = going || twice || lab || charged || books ? [] : contractLines(under ?? (has('look') ? piped : ''));
   if (has('look')) {
+    const mine = own.length && question ? along(own, question) : null, notesSay = mine && (mine.goes.length || has('notes')) ? `${mine.says.replace(/^./, (c) => c.toUpperCase())}. ` : '';
     if (!kept) {
+      if (mine) {
+        console.log(withNotes(question, mine.goes));
+        process.stderr.write(`\n${notesSay}Nothing was sent.\n`);
+        return;
+      }
       if (twice) {
         if (twice.found.changes.length) console.log(changesText(twice.found, process.stdout.columns || 80, process.stdout.isTTY ? inkOf(process.env) : PLAIN));
         process.stderr.write(`${twice.found.changes.length ? '\n' : 'Nothing was changed. '}${sameIn(twice.found)}. Compared on this computer, word by word. Nothing was sent.\n`);
@@ -1947,8 +1978,8 @@ async function askNetwork() {
       process.stderr.write('\nPicked out on this computer, by the words such lines are written with. Nothing was sent. It can miss one, so read the rest too.\n');
       return;
     }
-    console.log([kept.out(question), about].filter(Boolean).join('\n\n'));
-    process.stderr.write(`\n${kept.list().map((h) => `${h.as}  ${h.show}`).join('\n') || 'no names or numbers were found'}\n\nNothing was sent. It can miss a name: look before you ask.\n`);
+    console.log([kept.out(withNotes(question, mine?.goes ?? [])), about].filter(Boolean).join('\n\n'));
+    process.stderr.write(`\n${kept.list().map((h) => `${h.as}  ${h.show}`).join('\n') || 'no names or numbers were found'}\n\n${notesSay}Nothing was sent. It can miss a name: look before you ask.\n`);
     return;
   }
   const talk = !question && !!process.stdin.isTTY && !!process.stdout.isTTY;
@@ -1977,10 +2008,6 @@ async function askNetwork() {
     else if (came && !has('phone')) said('go on', `${CLI} ask --paid-by ${site?.host ?? 'orrerynode.com'} --talk ${came} "<your next question>"`);
     return;
   }
-  // What you keep about yourself goes with a question on its own, and is said first. A program that runs this has to ask for it.
-  const alone = !under && !shelf && !going, own = alone && !has('no-notes') && (has('notes') || !!process.stderr.isTTY) ? ownNotes() : [];
-  if (has('notes') && !alone) throw new Error('--notes goes with a question on its own. One about a file, a page or a talk goes without your notes');
-  if (has('notes') && !own.length) throw new Error(`there are no notes on this computer yet: ${CLI} notes add "I rent an apartment in Texas"`);
   let went: Note[] = [];
   let page: ReturnType<typeof forTerminal> | null = null;
   const put = (d: string) => { if (page) page.add(d); else if (!json) process.stdout.write(d); };
@@ -1997,6 +2024,7 @@ async function askNetwork() {
   const listedKey = listedOn(conn), purse = purseOf(conn), paidKey = site ? bookTo(site) : null, holding = site && !paidKey ? await holdingTo(site) : null;
   const turns: Turn[] = (going?.turns ?? []).map(({ q, a, signed }) => ({ q, a, signed }));
   if (site && /:private$/.test(going?.heard.model ?? '')) throw new Error(`the model in ${book!.name} ran inside an enclave, and only your own router checks one. Go on without --paid-by`);
+  if (stayed) said('notes', 'stay here, since the answer goes into a file. --notes takes along the ones that fit');
   if (going) said('talk', `${book!.name} from ${plain(going.on)}, ${turns.length === 1 ? '1 question' : `${turns.length} questions`} so far`);
   if (web) said('page', `${web.host}, ${web.text.split(/\s+/).length.toLocaleString('en-US')} words. This computer opened it, and its address stays here`);
   if (twice && !json) {
@@ -2110,7 +2138,8 @@ async function askNetwork() {
     // Another computer is asked the very words the first one was, with the notes under them already.
     const mine = own.length && !turns.length ? along(own, typed) : null, q = withNotes(typed, mine?.goes ?? []);
     if (!again) went = mine?.goes ?? [];
-    if (mine && (went.length || has('notes'))) said('notes', mine.says);
+    // Also for a program that asked for them, on the way that isn't its answer.
+    if (mine && (went.length || has('notes'))) process.stderr.write(`${row('notes', mine.says, wide, ink)}\n`);
     page = !json && process.stdout.isTTY ? forTerminal(process.stdout.columns || 80, (s) => process.stdout.write(s), inkOf(process.env) !== PLAIN) : null;
     const first = heard, r = await (site ? bySite(q, again) : byRouter(q)).finally(() => page?.end());
     if (again && first) also = [...also, { ...first, text: turns[0].a, signed: turns[0].signed }];
@@ -3101,7 +3130,7 @@ async function main() {
     if (!has('paid-by') && has('pay')) throw new Error('--pay goes with --paid-by and a site that charges for its answers. Your own router pays from its own wallet');
     const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string }, folder = flag('files'), hosts = flag('web');
     if (has('files') && (!folder || folder.startsWith('--'))) throw new Error('--files takes the folder an agent may ask about, e.g. --files ~/Documents/contracts');
-    const own = { ...(folder ? { shelf: new Shelf(expand(folder)) } : {}), ...(has('web') ? { web: new Web(hosts?.startsWith('--') ? '' : hosts) } : {}), ...(has('keep-names') ? { kept: agentKeeper() } : {}) };
+    const own = { ...(folder ? { shelf: new Shelf(expand(folder)) } : {}), ...(has('web') ? { web: new Web(hosts?.startsWith('--') ? '' : hosts) } : {}), ...(has('keep-names') ? { kept: agentKeeper() } : {}), ...(has('notes') ? { notes: () => ownNotes() } : {}) };
     if (has('paid-by')) return mcpPaidBy(version, own);
     return serveMcp(flag('router', process.env.ORRERY_ROUTER_URL ?? `http://127.0.0.1:${ROUTER_PORT}`)!, version, undefined, agent, { near: mcpNear(process.argv, process.env), private: mcpPrivate(process.argv, process.env), ...own });
   }

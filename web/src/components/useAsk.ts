@@ -115,7 +115,7 @@ export function useAsk(start: /** An answer that is there already, to go on from
     });
   };
   /** A talk that was saved goes on where it stopped. Whether the file was one. */
-  const openTalk = async (f: File, came?: true): Promise<boolean> => {
+  const openTalk = async (f: File, came?: true): Promise<boolean | 'open'> => {
     const talks = import('@/lib/talk');
     if (!(await talks).isTalk(await f.slice(0, 200).text().catch(() => ''))) return false;
     setOpening(true);
@@ -136,6 +136,7 @@ export function useAsk(start: /** An answer that is there already, to go on from
       setError(null);
       setMissed(null);
       setAlone(null);
+      return 'open';
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -145,7 +146,7 @@ export function useAsk(start: /** An answer that is there already, to go on from
   };
   /** And one that was left here, locked, by another device. Or notes, which are handed on to be looked at first. The link
    * works once, so all it takes to open the box is there before it is fetched, and so is a yes when it would put a talk away. */
-  const bring = async (secret: string | null, sure = false): Promise<Note[] | null> => {
+  const bring = async (secret: string | null, sure = false): Promise<Note[] | 'talk' | null> => {
     if (secret && !sure && taken.current) return setLinked(secret), null;
     setLinked(null);
     setOpening(true);
@@ -154,7 +155,9 @@ export function useAsk(start: /** An answer that is there already, to go on from
       const text = await fetched(secret);
       const notes = notesIn(text);
       if (notes) return notes;
-      if (!(await openTalk(new File([text], 'talk.txt'), true))) throw new Error('What came with that link is not a talk, so nothing is shown.');
+      const did = await openTalk(new File([text], 'talk.txt'), true);
+      if (!did) throw new Error('What came with that link is not a talk, so nothing is shown.');
+      if (did === 'open') return 'talk';
     } catch (e) {
       setError((e as Error).message);
     } finally {

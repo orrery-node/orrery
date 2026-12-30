@@ -5,8 +5,8 @@ import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { fetched, leave, linkOf, secretIn } from '../src/moved.ts';
 import { notesIn, notesText } from '../src/notes.ts';
-import { along, notesFrom, notesOf, ownNotes, textWith } from '../src/ownnotes.ts';
-import { talkOf, talkText } from '../src/talk.ts';
+import { along, notesOf, ownNotes, pastMost, textWith } from '../src/ownnotes.ts';
+import { talkOf } from '../src/talk.ts';
 import { at, network, open, run, skip, words } from './talknet.ts';
 
 const src = (p: string) => readFileSync(fileURLToPath(new URL(`../${p}`, import.meta.url)), 'utf8');
@@ -47,6 +47,22 @@ describe('orrery notes', () => {
     const long = Array.from({ length: 60 }, (_, i) => `Line ${i}\n`).join('');
     assert.equal(textWith(long, notesOf(long).slice(1)), long.replace('Line 0\n', ''), 'also what is past the most that go anywhere');
     assert.throws(() => ownNotes(at('.')), /could not be opened, and your notes are in it\. ask --no-notes goes without them/);
+    assert.deepEqual([pastMost(long), pastMost(mine)], [20, 0]);
+  });
+
+  it('writes nothing that reads as something else the next time', () => {
+    const odd = [{ t: '#1 fan of short answers' }, { t: '*Plain* words' }, { t: '*Plain* words, always', every: true as const }, { t: '**Never** a table' }], text = textWith('', odd);
+    assert.deepEqual(notesOf(text), odd);
+    assert.equal(textWith(text, notesOf(text)), text);
+    assert.deepEqual(notesOf('*Explain it\n**Bold** as it is\n'), [{ t: 'Explain it', every: true }, { t: '**Bold** as it is' }], 'a star without a space means the same');
+    const twice = 'I rent\n* I rent\nI have a dog\n';
+    assert.equal(textWith(twice, notesOf(twice)), twice, 'a line that is there twice stays, too');
+    assert.equal(textWith(twice, notesOf(twice).slice(0, 1)), 'I rent\n* I rent\n');
+    assert.equal(textWith(twice, [{ t: 'I rent' }]), 'I rent\nI rent\n');
+    const windows = '\ufeff# mine\r\nI rent\r\n';
+    assert.equal(textWith(windows, [...notesOf(windows), { t: 'I have a dog' }]), `${windows}I have a dog\r\n`);
+    writeFileSync(at('latin.txt'), Buffer.from([0x49, 0x20, 0x72, 0xe9, 0x0a]));
+    assert.throws(() => ownNotes(at('latin.txt')), /is not saved as UTF-8, so its letters can't be told apart/);
   });
 
   it('shows which lines would go with a question, and sends nothing', { skip }, async () => {
@@ -54,6 +70,8 @@ describe('orrery notes', () => {
     assert.equal(r.out, 'Can my landlord keep my deposit?\n\nAbout me:\n- Explain it without jargon\n- I rent an apartment in Texas\n');
     assert.match(flat(r.err), /“Explain it without jargon”, “I rent an apartment in Texas” go along, 1 stays here\. Nothing was sent\./);
     assert.equal(along(notesOf('I have a dog\n'), 'Write a haiku').says, 'nothing in your notes has to do with this, so none goes along');
+    const every = Array.from({ length: 12 }, (_, i) => ({ t: `${String.fromCharCode(97 + i)} ${'x'.repeat(197)}`, every: true as const }));
+    assert.match(along(every, 'Write a haiku').says, /\u201d go along, 4 stay here\. 4 of those are for every question, and this one has no room left$/);
   });
 });
 
@@ -67,6 +85,7 @@ describe('a question from a terminal', () => {
     for (const carried of [...net.held, ...net.waited]) assert.ok(!/Texas|jargon|lisinopril/.test(carried), 'and the site reads none of it');
     const json = JSON.parse((await run(`${h.sh} $O ask --notes --json ${net.by} "Can my landlord keep my deposit?"`)).out) as { notes: string[] };
     assert.deepEqual(json.notes, ['Explain it without jargon', 'I rent an apartment in Texas']);
+    assert.match(flat((await run(`${h.sh} $O ask --notes --json ${net.by} "Can my landlord keep my deposit?"`)).err), /notes \u201cExplain it without jargon\u201d, \u201cI rent an apartment in Texas\u201d go along/, 'a program is told before they leave as well');
   });
 
   it('goes without them from a program that did not ask for them, with a paper, and with --no-notes', { skip }, async () => {
@@ -82,7 +101,23 @@ describe('a question from a terminal', () => {
     const both = await run(`${h.sh} $O ask --notes ${net.by} "Can my landlord keep my deposit?" < lease.txt`), none = await run(`${homeWith('empty').sh} $O ask --notes ${net.by} "Hi"`);
     assert.match(flat(both.err), /--notes goes with a question on its own/);
     assert.match(flat(none.err), /there are no notes on this computer yet/);
-    assert.match(src('src/cli.ts'), /own = alone && !has\('no-notes'\) && \(has\('notes'\) \|\| !!process\.stderr\.isTTY\) \? ownNotes\(\) : \[\];/, 'somebody at a terminal reads which ones go');
+    // By themselves only where somebody typed the question, reads the answer and reads which ones go.
+    assert.match(src('src/cli.ts'), /typedHere = !has\('json'\) && !!process\.stdin\.isTTY && \(has\('look'\) \|\| \(!!process\.stdout\.isTTY && !!process\.stderr\.isTTY\)\);/);
+    assert.match(src('src/cli.ts'), /const own = alone && !has\('no-notes'\) && \(has\('notes'\) \|\| typedHere\) \? ownNotes\(\) : \[\];/);
+    assert.match(src('src/cli.ts'), /if \(stayed\) said\('notes', 'stay here, since the answer goes into a file\./, 'and it is said where somebody would miss them');
+    const before = net.nodes[0]!.read.length, whole = await run(`${h.sh} $O ask --notes ${net.by} < lease.txt`);
+    assert.match(flat(whole.err), /goes without your notes, and so does whatever comes in a pipe/, 'a paper on its own is no question of theirs');
+    assert.equal(net.nodes[0]!.read.length, before);
+  });
+
+  it('is shown whole by --look, with the lines under it and the names out of both', { skip }, async () => {
+    const h = homeWith('looks', `${LINES}My landlord is Priya Raman\n`), r = await run(`${h.sh} $O ask --look --notes "Can my landlord keep my deposit?"`);
+    assert.deepEqual([r.code, r.out], [0, 'Can my landlord keep my deposit?\n\nAbout me:\n- Explain it without jargon\n- My landlord is Priya Raman\n- I rent an apartment in Texas\n'], r.err);
+    assert.match(flat(r.err), /go along, 1 stays here\. Nothing was sent\./);
+    const k = await run(`${h.sh} $O ask --look --notes --keep-names "Can my landlord keep my deposit?"`);
+    assert.equal(k.code, 0, k.err);
+    assert.ok(k.out.includes('- My landlord is ') && !/Priya|Raman/.test(k.out), k.out);
+    assert.match(flat(k.err), /Priya Raman.*Nothing was sent\. It can miss a name/);
   });
 
   it('keeps them in the talk, and a follow-up adds none', { skip }, async () => {
@@ -109,9 +144,10 @@ describe('notes on their way between a terminal and a browser', () => {
     assert.notEqual(r.code, 0);
     assert.match(flat(r.err), /opened at a terminal, where you see them before they are kept\. The link was not used/);
     assert.equal(net.waited.length, waited);
-    assert.deepEqual(await notesFrom({ site: net.site, secret: secretIn(new URL(link).hash)! }), [{ t: 'I have a dog' }]);
-    const talk = (await leave(talkText({ on: '30 December 2026', heard: { name: 'Porch', address: '8rtiwqdgf8hH2W8BDLfYNQwpf36wPehpqi1HRgKZxLpg', model: 'm', outside: true }, turns: [{ q: 'a', a: 'b' }], also: [] }), { site: net.site })).secret;
-    await assert.rejects(notesFrom({ site: net.site, secret: talk }), /what came with that link are not notes, so nothing was kept/);
+    const wrong = await run(`${h.sh} $O ask --talk '${link}' ${net.by} "And now?"`);
+    assert.notEqual(wrong.code, 0);
+    assert.match(flat(wrong.err), /that link had notes, and no talk\. It is used up, and nothing was kept: make a new one where the notes are, and open it with .* notes '<link>'/);
+    assert.match(src('src/cli.ts'), /if \(!canKeep\(\)\) throw new Error\([^\n]+so the link was not used`\);\n\s+const came = await fromDevice\(link, process\.cwd\(\)\);\n\s+if \('notes' in came\) return takeNotes\(came\.notes\);/);
   });
 });
 

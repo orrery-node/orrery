@@ -25,6 +25,7 @@ const TODAY: Stop[] = [
 ];
 
 const RELEASE: Stop[] = [
+  { name: 'The same memory for your agents', is: 'Your notes in one file on your own disk. When an agent of yours asks, the lines that fit go into the sealed question, and the agent is told how many and not which.', at: { href: '/docs#notes', say: 'How it is kept' }, since: '1.23.0' },
   { name: 'An API key its seller never sees', is: 'Pay once for 50, 250 or 1,000 answers. Your browser makes the key, and we sign numbers we can’t read.', at: { href: '/key', say: 'How it stays yours' }, since: '1.23.0' },
   { name: 'Answers that carry a signature', is: 'The computer that wrote the words signs them. Change one, and anybody can tell.', at: { href: '/signed', say: 'Check one' }, since: '1.23.0' },
   { name: 'A flight recorder for agents', is: 'Every answer your agent got and every command it was told to run, in one file on your own disk, signed line by line.', at: { href: '/signed', say: 'Open a record' }, since: '1.23.0' },
@@ -33,7 +34,6 @@ const RELEASE: Stop[] = [
 
 const AFTER: Stop[] = [
   { name: 'Your voice, in the same box', is: 'Say the question out loud. It leaves your phone sealed, like everything else.' },
-  { name: 'The same memory for your agents', is: 'The terminal keeps your notes in one file on your own disk. The AI tools you work with come next: a question of theirs takes along the lines it needs and leaves the rest.' },
   { name: 'Private AI inside other people’s apps', is: 'One line of code. The app’s owner pays no AI bill and never holds a prompt: every user brings a wallet or a key.' },
   { name: 'Computers nobody can look into', is: 'Their owner included. Put :private behind a model’s name, and your own machine checks a report signed by the chip before a word leaves. The checks are in the code. The first seat on mainnet is open.', at: { href: '/private', say: 'What gets checked' } },
 ];

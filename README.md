@@ -171,7 +171,7 @@ npx -y orrery-node notes add "Explain it without jargon" --every
 npx -y orrery-node ask --paid-by orrerynode.com "Can my landlord keep my deposit?"
 ```
 
-A question on its own takes along up to four lines that have to do with it, found by their words on your computer, and the ones for every question. They leave inside the seal, and the terminal prints which. The computer that answers reads them and is not told who you are, though the same line in two questions can show it that one person asked both. `orrery notes for "<question>"` shows them and sends nothing, `--no-notes` leaves them all at home, and a program that runs `ask` gets none along unless it says `--notes`. [The page](https://orrerynode.com/try) keeps the same kind of lines in your browser, and `orrery notes --phone --paid-by orrerynode.com` takes yours there by a code that works once.
+A question on its own takes along up to four lines that have to do with it, found by their words on your computer, and the ones for every question, as far as there is room. They leave inside the seal, and the terminal prints which. What comes in a pipe, a file or a page goes without them. The computer that answers reads them and is not told who you are, though the same line in two questions can show it that one person asked both. `orrery notes for "<question>"` shows them and sends nothing, `--no-notes` leaves them all at home, and a program that runs `ask` gets none along unless it says `--notes`. [The page](https://orrerynode.com/try) keeps the same kind of lines in your browser, and `orrery notes --phone --paid-by orrerynode.com` takes yours there by a code that works once.
 
 `--talk` keeps the talk in a file on your computer (from 1.23.0), and the same command goes on with it tomorrow:
 
@@ -283,6 +283,8 @@ A fourth tool, `dates`, lists what is coming up in the papers of that folder: th
 Add `--keep-names` and the agent does not learn who is in the file either. The names, companies, emails, phone numbers, addresses and account numbers in it stay on your computer: the node reads `Person A`, and the answer the agent gets says `Person A` too. A name the agent wrote itself comes back to it as it wrote it. When you need a text with the real names in it, the agent writes it with the stand-ins and hands it to one more tool, `save`: your computer puts the names back and writes a new file into the folder, which the agent is not shown. It never writes over a file. It can miss a name, and an agent that has another tool for reading files can still open the originals, so keep the folder out of its reach.
 
 Web pages work the same way from 1.23.0. Start the server with `--web`, and the agent can put the address of a page into `page`: your computer opens it, leaves out the menus and what the page hides, and seals its words in with the question. The model gets no address, and the agent gets the answer without taking in the page. A page can hold orders meant for an agent that reads it. This way they reach a model that can answer and do nothing else. The answer can still repeat them, so the agent is told under it that this is the page speaking and not you. Pages on your computer and in its network are refused, except that the address your router has on the internet looks like any other from here. `--web docs.example.com` allows that site and no other, and behind `--proxy` it takes such a name, because a proxy looks names up by itself. An agent with another tool for reading the web can still use that one, so turn it off if you want it to go this way.
+
+`orrery mcp --notes` (from 1.23.0) gives an agent's questions what `orrery notes` keeps about you. The lines that have to do with a question go into it on your computer, inside the seal, and the agent, which is often a hosted AI, is told how many went and not what they say. The answer can still tell something of them. A question about a file or a page goes without.
 
 **1. Install** (Node.js 22 or newer)
 
@@ -925,7 +927,7 @@ OpenAI Chat Completions (`/v1/chat/completions`, streaming or not), the OpenAI R
 - [ ] A question said out loud on orrerynode.com, sealed like a typed one
 - [x] Notes about whoever asks, kept in their browser: the lines that have to do with a question go along inside its seal, and the page shows which. They move to another device the way a talk does
 - [x] A talk on orrerynode.com goes on on another device: the site holds a locked box for up to ten minutes, and the key is in the link, in the part a browser doesn't send
-- [ ] The same notes for the AI tools you work with, out of the one file on your own disk
+- [x] The same notes for the terminal and the AI tools you work with, in one file on your own disk: a question takes along the lines that have to do with it, and an agent is told how many went and not which
 - [ ] Private AI inside other people's apps with one line of code, paid by each user's own wallet or key
 - [x] Anthropic Messages API (`/v1/messages`) on the router, tool use included (orrery-node 0.1.3)
 - [x] OpenAI Responses API, MCP server, model aliases, resumed streams, `orrery provider init` (orrery-node 0.1.4)

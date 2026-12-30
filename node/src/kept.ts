@@ -62,8 +62,10 @@ export function agentKeeper() {
   /** What a model wrote, as the agent may have it. */
   const back = (text: string): string => unveil(text, k.list().flatMap((h) => (told.has(h.as) ? [{ ...h, show: told.get(h.as)! }] : [])));
   return {
-    /** One question: the agent's own words, and the files it named. */
-    ask(own: string[], pages: Page[] | null) {
+    /** One question: the agent's own words, the files it named, and what this computer puts under the question. Whoever is
+     * named there is no more the agent's to know than somebody in a file. */
+    ask(own: string[], pages: Page[] | null, beside = '') {
+      const under = k.out(beside);
       const files = (pages ?? []).map((p, i) => {
         const [, file, part = ''] = /^(.*?)(, lines \d+ to \d+ of \d+)?$/s.exec(p.name)!;
         return { file, part, web: p.web, as: p.web ? p.name : `file ${i + 1}${/\.\w{1,5}$/.exec(file)?.[0] ?? ''}`, text: k.out(p.text) };
@@ -72,6 +74,7 @@ export function agentKeeper() {
       const called = [...files.filter((f) => !f.web).map((f) => [f.file, f.as]), ...(pages ?? []).flatMap((p) => (p.was ? [[p.was, 'the version before']] : []))].flatMap(([n, as]): [string, string][] => [[n, as], [n.split('/').at(-1)!, as]]);
       return {
         words: words(own.map(unnamed(called))),
+        under: k.again(under),
         pages: pages && files.map((f) => ({ name: `${f.as}${f.part}`, text: k.again(f.text), ...(f.web ? { web: f.web } : {}) })),
         note: k.note(),
         /** The answer as the agent may have it. */

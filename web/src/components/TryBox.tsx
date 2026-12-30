@@ -94,8 +94,11 @@ export default function TryBox({ mail = false, contract = false, statement = fal
   const [away, setAway] = useState(false);
   // A talk that was had on another device, by its link.
   const arrive = (secret: string | null, sure = false) => {
-    setAway(false);
-    void bring(secret, sure).then((n) => { if (n) { setCame(n); setWriting(true); } }).then(() => box.current?.scrollIntoView({ block: 'start', behavior: 'instant' }));
+    void bring(secret, sure).then((n) => {
+      if (n === 'talk') setAway(false);
+      // Beside the ones of an earlier link that nobody has said yes or no to yet.
+      else if (n) { setCame((c) => [...(c ?? []), ...n.filter((x) => !c?.some((y) => y.t === x.t))]); setWriting(true); }
+    }).then(() => box.current?.scrollIntoView({ block: 'start', behavior: 'instant' }));
   };
   useEffect(() => fromLink((secret) => arrive(secret)), []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -199,7 +202,7 @@ export default function TryBox({ mail = false, contract = false, statement = fal
             <label className="sr" htmlFor="try-prompt">Your question</label>
             <input id="try-prompt" value={own} maxLength={400} autoComplete="off" placeholder={file ? 'Or ask your own about it' : mail ? 'Paste the email or text here' : contract ? 'Paste the contract here' : statement ? 'Or paste its lines here' : labs ? 'Paste the results here' : bill ? 'Paste the charges here' : 'Or ask your own'} onChange={(e) => setOwn(e.target.value)} onPaste={paste} />
             <AddFile onFiles={addFiles} disabled={off || busy} />
-            <button ref={go} className="pill" type="submit" aria-describedby={near.length ? 'along' : undefined} disabled={off || !own.trim()}>Ask</button>
+            <button ref={go} className="pill" type="submit" aria-describedby={near.length ? 'along-says' : undefined} disabled={off || !own.trim()}>Ask</button>
           </form>
           <Along fit={near} out={turned} more={notes.length - near.length} onTurn={(t) => setTurned((x) => (x.includes(t) ? x.filter((y) => y !== t) : [...x, t]))} onOpen={() => setWriting(true)} />
           {panel}

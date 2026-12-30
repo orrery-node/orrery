@@ -4,6 +4,7 @@ import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from '
 import { describe, it } from 'node:test';
 import { fetched, leave, linkOf, secretIn } from '../src/moved.ts';
 import { fromDevice, linkIn, staysHere } from '../src/moving.ts';
+import { notesText } from '../src/notes.ts';
 import { talkOf, talkText, type Talk } from '../src/talk.ts';
 import { at, dir, network, open, run, skip } from './talknet.ts';
 
@@ -101,10 +102,12 @@ describe('a talk that comes to a terminal by its link', () => {
     assert.equal(asked, 0);
     writeFileSync(at('talk-2026-12-30-0905.txt'), 'mine');
     const net = await network([], open), link = linkOf((await leave(talkText(talk()), { site: net.site })).secret, net.site);
-    assert.equal(await fromDevice(linkIn(link)!, dir, now), 'talk-2026-12-30-0905-2.txt');
+    assert.deepEqual(await fromDevice(linkIn(link)!, dir, now), { talk: 'talk-2026-12-30-0905-2.txt' });
     assert.equal(readFileSync(at('talk-2026-12-30-0905.txt'), 'utf8'), 'mine');
     const other = linkOf((await leave('A shopping list', { site: net.site })).secret, net.site);
-    await assert.rejects(fromDevice(linkIn(other)!, dir, now), /is not a talk, so nothing was kept/);
+    await assert.rejects(fromDevice(linkIn(other)!, dir, now), /is neither a talk nor notes, so nothing was kept/);
+    const lines = linkOf((await leave(notesText([{ t: 'I have a dog' }]), { site: net.site })).secret, net.site);
+    assert.deepEqual(await fromDevice(linkIn(lines)!, dir, now), { notes: [{ t: 'I have a dog' }] }, 'the other kind of link is not lost');
     assert.ok(!existsSync(at('talk-2026-12-30-0905-3.txt')));
     await assert.rejects(fromDevice({ site: 'http://localhost', secret: SECRET }, dir, now, get({})), /that link was used already/);
   });

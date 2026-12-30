@@ -13,8 +13,10 @@ const sizeOf = (t: string): number => new TextEncoder().encode(JSON.stringify(t)
 type Store = { getItem(key: string): string | null; setItem(key: string, value: string): void; removeItem(key: string): void };
 const KEPT = 'orrery-notes', HEAD = 'Notes for my AI, from my other device';
 
+/** What a line can hold that nobody sees: control characters, and the marks that turn the direction of the text around. */
+const UNSEEN = /(?!\s)\p{Cc}|[\u202a-\u202e\u2066-\u2069]/gu;
 /** One line of somebody's own, without what a list puts in front of it. */
-const line = (t: unknown): string => (typeof t === 'string' ? t.replace(/\s+/g, ' ').replace(/^ ?(?:[-*\u2022] )?/, '').trim().slice(0, NOTE_CHARS) : '');
+const line = (t: unknown): string => (typeof t === 'string' ? t.replace(UNSEEN, '').replace(/\s+/g, ' ').replace(/^ ?(?:[-*\u2022] )*/, '').trim().slice(0, NOTE_CHARS) : '');
 /** Notes out of anything, each once. */
 export function tidy(list: unknown): Note[] {
   const out = new Map<string, Note>();
@@ -57,8 +59,10 @@ export function fitting(notes: Note[], question: string): Note[] {
 }
 
 const MARK = '\n\nAbout me:\n- ';
+/** Those lines as they stand under a question. */
+export const under = (notes: Note[]): string => (notes.length ? `${MARK}${notes.map((n) => n.t).join('\n- ')}` : '');
 /** The question as it goes, with those lines under it. They are part of what is asked, so a saved talk has them too. */
-export const withNotes = (question: string, notes: Note[]): string => (notes.length ? `${question.trim()}${MARK}${notes.map((n) => n.t).join('\n- ')}` : question);
+export const withNotes = (question: string, notes: Note[]): string => (notes.length ? `${question.trim()}${under(notes)}` : question);
 /** And taken apart again, to be shown. */
 export function askedOf(question: string): { q: string; about: string[] } {
   const i = question.indexOf(MARK);

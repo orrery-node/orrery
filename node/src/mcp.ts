@@ -24,7 +24,9 @@ import type { AgentKeeper } from './kept.ts';
 import { ROUTER_PARTS } from './folders.ts';
 import { aboutFolder, asksFolder, DATES_TOOL, datesIn } from './mcp-folder.ts';
 import { beside, carriedLines, FILE_INPUTS, FILE_LINE, FILES_TOOL, foundIn, KEEP_LINE, LARGEST, paidByCall, paidByTools, quotesIn, SAVE_TOOL, saveCall, shelfFor, sumsIn } from './mcp-paidby.ts';
+import { NOTES_INPUT, NOTES_LINE, ownLines } from './mcp-notes.ts';
 import { asksPage, NotOpened, PAGE_INPUT, PAGE_LINE, unaddressed, type Web } from './mcp-web.ts';
+import type { Note } from './notes.ts';
 import { NotRead, pagesWithin, shelfText, withPages, type Shelf } from './shelf.ts';
 
 type Json = Record<string, unknown>;
@@ -498,7 +500,7 @@ export const imageType = (b64: string): string => (b64.startsWith('/9j/') ? 'ima
  * and pays, when no wallet is behind this. `shelf`: the folder whose files an agent may put into a question unread.
  * `web`: the web pages an agent may ask about unread (`--web`). `kept`: names and numbers stay on this computer, and both
  * the node and the agent read stand-ins (`--keep-names`). */
-export type McpOptions = { near?: boolean; private?: boolean; paidBy?: string; shelf?: Shelf; web?: Web; kept?: AgentKeeper };
+export type McpOptions = { near?: boolean; private?: boolean; paidBy?: string; shelf?: Shelf; web?: Web; kept?: AgentKeeper; /** The lines somebody keeps about themselves, as they stand now (`--notes`). */ notes?: () => Note[] };
 
 /** The tools that hand the network words of the agent's as they are. With --keep-names they are not offered. */
 const AS_WRITTEN = ['agent', 'embed', 'rerank', 'image'];
@@ -531,17 +533,17 @@ export const PRIVATE_TOOL_LINE = ' This server runs with --private: every call g
 
 /** The tools as this server lists them: with --private, each tool that asks the network says so. */
 export function toolsFor(opts: McpOptions = {}) {
-  if (opts.paidBy) return paidByTools(opts.paidBy, opts.shelf, !!opts.kept, !!opts.web);
+  if (opts.paidBy) return paidByTools(opts.paidBy, opts.shelf, !!opts.kept, !!opts.web, !!opts.notes);
   const mine = opts.kept ? TOOLS.filter((t) => !AS_WRITTEN.includes(t.name)).map((t) => (t.name === 'ask' ? { ...t, description: t.description + KEEP_LINE } : t)) : TOOLS;
-  const says = `${opts.shelf ? FILE_LINE : ''}${opts.web ? PAGE_LINE : ''}`, inputs = { ...(opts.shelf ? FILE_INPUTS : {}), ...(opts.web ? PAGE_INPUT : {}) };
+  const says = `${opts.shelf ? FILE_LINE : ''}${opts.web ? PAGE_LINE : ''}${opts.notes ? NOTES_LINE : ''}`, inputs = { ...(opts.shelf ? FILE_INPUTS : {}), ...(opts.web ? PAGE_INPUT : {}), ...(opts.notes ? NOTES_INPUT : {}) };
   const tools = !says ? mine : [...mine.map((t) => (t.name === 'ask' ? { ...t, description: t.description + says, inputSchema: { ...t.inputSchema, properties: { ...t.inputSchema.properties, ...inputs } } } : t)), ...(opts.shelf ? [FILES_TOOL, DATES_TOOL, ...(opts.kept ? [SAVE_TOOL] : [])] : [])];
   return opts.private ? tools.map((t) => (['ask', 'agent', 'embed', 'rerank', 'image'].includes(t.name) ? { ...t, description: t.description + PRIVATE_TOOL_LINE } : t)) : tools;
 }
 
 /** What a client may tell its model about this server before any tool is called. */
-export function aboutThis({ paidBy, shelf, web, kept }: McpOptions): string | null {
-  if (!paidBy && !shelf && !web && !kept) return null;
-  return `${paidBy ? `Private answers from open models: a question is sealed on this computer, and ${paidBy} pays without being able to read it. ` : ''}${shelf ? 'When the user wants something from a file you should not see, name it in the "files" of ask rather than reading it yourself, and for something that may be in any of them put "." in its "folder". What is due or coming up in them is in dates, which sends nothing. ' : ''}${web ? 'When the user wants something from a web page, put its address in the "page" of ask: you get the answer without taking in the page. ' : ''}${kept ? `Names and numbers stay on this computer: the model reads stand-ins such as Person A, and so do you.${shelf ? ' When the user needs a text with the real ones in it, write it with the stand-ins and hand it to save. ' : ''}` : ''}`.trim();
+export function aboutThis({ paidBy, shelf, web, kept, notes }: McpOptions): string | null {
+  if (!paidBy && !shelf && !web && !kept && !notes) return null;
+  return `${paidBy ? `Private answers from open models: a question is sealed on this computer, and ${paidBy} pays without being able to read it. ` : ''}${shelf ? 'When the user wants something from a file you should not see, name it in the "files" of ask rather than reading it yourself, and for something that may be in any of them put "." in its "folder". What is due or coming up in them is in dates, which sends nothing. ' : ''}${web ? 'When the user wants something from a web page, put its address in the "page" of ask: you get the answer without taking in the page. ' : ''}${notes ? 'What this server should know about the user is on this computer, and goes into the questions of ask that it has to do with, without being shown to you. ' : ''}${kept ? `Names and numbers stay on this computer: the model reads stand-ins such as Person A, and so do you.${shelf ? ' When the user needs a text with the real ones in it, write it with the stand-ins and hand it to save. ' : ''}` : ''}`.trim();
 }
 
 /** The site behind a router that has no wallet (`orrery router --paid-by`), as its /health names it. Asked when a client lists
@@ -590,7 +592,7 @@ const reachLine = (j: { error?: object }) => {
 async function call(name: string, a: Json, router: string, fetchFn: Fetch, agent: string | null, opts: McpOptions = {}) {
   try {
     const host = opts.paidBy ?? (opts.private ? undefined : sites.get(router));
-    if (host) return await paidByCall(name, a, router, fetchFn, host, opts.shelf, opts.kept, opts.web);
+    if (host) return await paidByCall(name, a, router, fetchFn, host, opts.shelf, opts.kept, opts.web, opts.notes);
     if (name === 'files' && opts.shelf) return text(shelfText(opts.shelf.list()));
     if (name === 'dates' && opts.shelf) return text(await datesIn(a, opts.shelf));
     if (name === 'save' && opts.shelf && opts.kept) return saveCall(a, opts.shelf, opts.kept);
@@ -608,9 +610,10 @@ async function call(name: string, a: Json, router: string, fetchFn: Fetch, agent
       const all = asksFolder(a) ? await aboutFolder(a, shelfFor(opts.shelf), opts.kept) : null;
       const read = all ? null : await beside(a, opts.shelf, opts.web);
       if (asksPage(a)) a = unaddressed(a);
-      const veiled = all ? undefined : opts.kept?.ask([String(a.prompt), typeof a.system === 'string' ? a.system : ''], read);
+      const own = ownLines(a, !all && !read, opts.notes);
+      const veiled = all ? undefined : opts.kept?.ask([String(a.prompt), typeof a.system === 'string' ? a.system : ''], read, own.under);
       // A web page can be of any length, so of a long one the parts closest to the question go.
-      const pages = veiled ? veiled.pages : read, fits = pages?.map((p) => (p.web ? pagesWithin(String(a.prompt), [p], LARGEST) : { pages: [p], said: [] })), system = veiled && typeof a.system === 'string' ? veiled.words[1] : a.system, prompt = veiled ? [veiled.words[0], veiled.note].filter(Boolean).join('\n\n') : a.prompt;
+      const pages = veiled ? veiled.pages : read, fits = pages?.map((p) => (p.web ? pagesWithin(String(a.prompt), [p], LARGEST) : { pages: [p], said: [] })), system = veiled && typeof a.system === 'string' ? veiled.words[1] : a.system, prompt = veiled ? [veiled.words[0] + veiled.under, veiled.note].filter(Boolean).join('\n\n') : `${a.prompt}${own.under}`;
       const messages = all ? all.out(ROUTER_PARTS).messages : [...(typeof system === 'string' ? [{ role: 'system', content: system }] : []), { role: 'user', content: fits ? withPages(String(prompt), fits.flatMap((f) => f.pages)) : prompt }];
       const headers = callHeaders(a, agent, opts);
       const noSuchNode = await pinNode(a, headers, router, fetchFn);
@@ -629,7 +632,7 @@ async function call(name: string, a: Json, router: string, fetchFn: Fetch, agent
       // go before a word of the answer: the agent is told which, instead of handed an empty or half answer in silence.
       const cap = Number(a.max_tokens ?? 1024), ranOut = j.choices?.[0]?.finish_reason === 'length';
       const shown = answer.trim() ? answer : ranOut ? `(no answer: the model used all ${cap} output tokens before it wrote one. A reasoning model thinks first and that counts. Ask again with a larger max_tokens.)` : '(the model returned an empty answer)';
-      const cutOff = `${all ? all.under(said) : `${foundIn(read)}${sumsIn(answer, read, String(a.prompt))}${veiled ? veiled.back(quotesIn(said, pages, veiled.words[0])) : quotesIn(said, pages, String(a.prompt))}${(fits ?? []).flatMap((f) => f.said).map((l) => `\n— ${l}`).join('')}`}${answer.trim() && ranOut ? `\n— stopped at max_tokens ${cap}, so the answer is cut off: ask with a larger max_tokens for all of it` : ''}${opts.kept ? opts.kept.line(!!opts.shelf) : ''}`;
+      const cutOff = `${all ? all.under(said) : `${foundIn(read)}${sumsIn(answer, read, String(a.prompt))}${veiled ? veiled.back(quotesIn(said, pages, veiled.words[0])) : quotesIn(said, pages, String(a.prompt))}${(fits ?? []).flatMap((f) => f.said).map((l) => `\n— ${l}`).join('')}`}${answer.trim() && ranOut ? `\n— stopped at max_tokens ${cap}, so the answer is cut off: ask with a larger max_tokens for all of it` : ''}${own.line}${opts.kept ? opts.kept.line(!!opts.shelf) : ''}`;
       // A router with no wallet: a site carried the question and paid.
       const carrier = r.headers.get('x-orrery-paid-by');
       if (carrier) return text(`${shown}\n\n${carriedLines(r, (j as { model?: string }).model, carrier)}${cutOff}`);

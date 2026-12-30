@@ -6,6 +6,8 @@ import { datedLine, lookUpDays } from './days.ts';
 import { lookUpQuotes, quotedLine } from './quotes.ts';
 import type { AgentKeeper } from './kept.ts';
 import { aboutFolder, asksFolder, DATES_TOOL, datesIn } from './mcp-folder.ts';
+import { NOTES_INPUT, NOTES_LINE, ownLines } from './mcp-notes.ts';
+import type { Note } from './notes.ts';
 import { asksPage, PAGE_INPUT, PAGE_LINE, unaddressed, webFor, type Web } from './mcp-web.ts';
 import { SITE_PARTS } from './folders.ts';
 import { NotRead, pagesSize, pagesWithin, shelfText, withPages, type Page, type Shelf } from './shelf.ts';
@@ -53,11 +55,11 @@ export function saveCall(a: Json, shelf: Shelf, kept: AgentKeeper): Said {
   return say(`saved as ${as}${n ? `, with ${n === 1 ? 'one stand-in' : `${n} stand-ins`} turned back into what ${n === 1 ? 'it stands' : 'they stand'} for` : '. No stand-in was in it'}. The user can open it in the folder; tell them its name`);
 }
 
-export function paidByTools(host: string, shelf?: Shelf, keeps = false, web = false) {
+export function paidByTools(host: string, shelf?: Shelf, keeps = false, web = false, notes = false) {
   return [
     {
       name: 'ask',
-      description: `Ask a private model. The question is sealed on this computer to the key of the computer that answers. ${host} carries it there and pays for the answer, and cannot read it; the computer that answers reads the question and is not told who asked. No account and no API key. Use it for what the user wants answered without sending it to a hosted AI service.${shelf ? FILE_LINE : ''}${web ? PAGE_LINE : ''}${keeps ? KEEP_LINE : ''}`,
+      description: `Ask a private model. The question is sealed on this computer to the key of the computer that answers. ${host} carries it there and pays for the answer, and cannot read it; the computer that answers reads the question and is not told who asked. No account and no API key. Use it for what the user wants answered without sending it to a hosted AI service.${shelf ? FILE_LINE : ''}${web ? PAGE_LINE : ''}${notes ? NOTES_LINE : ''}${keeps ? KEEP_LINE : ''}`,
       inputSchema: {
         type: 'object',
         properties: {
@@ -67,6 +69,7 @@ export function paidByTools(host: string, shelf?: Shelf, keeps = false, web = fa
           max_tokens: { type: 'number', description: `optional: cap on the answer's length. ${host} has a cap of its own` },
           ...(shelf ? FILE_INPUTS : {}),
           ...(web ? PAGE_INPUT : {}),
+          ...(notes ? NOTES_INPUT : {}),
         },
         required: ['prompt'],
       },
@@ -95,7 +98,7 @@ export function carriedLines(r: Answer, model: string | undefined, host: string)
 }
 
 /** One call of a tool, when a site pays. `router` is the address on this computer that seals (`paidRouter`). */
-export async function paidByCall(name: string, a: Json, router: string, fetchFn: Fetch, host: string, shelf?: Shelf, kept?: AgentKeeper, web?: Web): Promise<Said> {
+export async function paidByCall(name: string, a: Json, router: string, fetchFn: Fetch, host: string, shelf?: Shelf, kept?: AgentKeeper, web?: Web, notes?: () => Note[]): Promise<Said> {
   if (name === 'files' && shelf) return say(shelfText(shelf.list()));
   if (name === 'dates' && shelf) return say(await datesIn(a, shelf));
   if (name === 'save' && shelf && kept) return saveCall(a, shelf, kept);
@@ -109,8 +112,9 @@ export async function paidByCall(name: string, a: Json, router: string, fetchFn:
   const all = asksFolder(a) ? await aboutFolder(a, shelfFor(shelf), kept) : null;
   const read = all ? null : await beside(a, shelf, web);
   if (asksPage(a)) a = unaddressed(a);
-  const veiled = all ? undefined : kept?.ask([String(a.prompt), typeof a.system === 'string' ? a.system : ''], read);
-  const whole = veiled ? veiled.pages : read, asked = veiled ? veiled.words[0] : String(a.prompt), system = veiled ? veiled.words[1] : a.system, prompt = veiled?.note ? `${asked}\n\n${veiled.note}` : asked;
+  const mine = ownLines(a, !all && !read, notes);
+  const veiled = all ? undefined : kept?.ask([String(a.prompt), typeof a.system === 'string' ? a.system : ''], read, mine.under);
+  const whole = veiled ? veiled.pages : read, asked = veiled ? veiled.words[0] : String(a.prompt), system = veiled ? veiled.words[1] : a.system, prompt = `${asked}${veiled ? veiled.under : mine.under}${veiled?.note ? `\n\n${veiled.note}` : ''}`;
   const messages = (pages: Page[] | null) => [...(typeof system === 'string' && system ? [{ role: 'system', content: system }] : []), { role: 'user', content: pages ? withPages(prompt, pages) : prompt }];
   /** The question with what goes beside it, in so many bytes: what goes, how long it is, and what the names over it take. */
   const lay = (room: number): { messages: Json[]; bytes: number; spare: number; parts: string[] } => {
@@ -132,7 +136,7 @@ export async function paidByCall(name: string, a: Json, router: string, fetchFn:
   if (!r.ok) return say(`no answer: ${j.error?.message ?? r.status}`, true);
   const back = veiled?.back ?? ((t: string) => t), one = j.choices?.[0], own = one?.message?.content?.trim() ?? '', answer = all ? all.answer(own) : back(own), out = one?.finish_reason === 'length';
   const cut = out ? `\n— the answer reached its cap${j.usage?.completion_tokens ? ` of ${j.usage.completion_tokens} tokens` : ''} and stops there` : '';
-  return say(`${answer || (out ? '(no answer: the model used its whole cap before it wrote one. A reasoning model thinks first and that counts)' : '(the model returned an empty answer)')}\n\n${carriedLines(r, j.model, host)}${all ? all.under(own) : `${foundIn(read)}${sumsIn(answer, read, String(a.prompt))}${back(quotesIn(own, whole, asked))}`}${now.parts.map((p) => `\n— ${back(p)}`).join('')}${cut}${kept ? kept.line(!!shelf) : ''}`);
+  return say(`${answer || (out ? '(no answer: the model used its whole cap before it wrote one. A reasoning model thinks first and that counts)' : '(the model returned an empty answer)')}\n\n${carriedLines(r, j.model, host)}${all ? all.under(own) : `${foundIn(read)}${sumsIn(answer, read, String(a.prompt))}${back(quotesIn(own, whole, asked))}`}${now.parts.map((p) => `\n— ${back(p)}`).join('')}${cut}${mine.line}${kept ? kept.line(!!shelf) : ''}`);
 }
 
 export const asksFiles = (a: Json) => a.files !== undefined || a.lines !== undefined || a.was !== undefined;

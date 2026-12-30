@@ -14973,6 +14973,21 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
   const tfText = () => { try { return readFileSync(tfFile, 'utf8'); } catch { return ''; } }, tfBy = () => /^Address: (\S+)$/m.exec(tfText())?.[1] ?? '', tfAsked = () => [...tfText().matchAll(/^=== You ===\n(.+)$/gm)].map((m) => m[1]);
   const tfBoxes = (from: number) => anHeld.slice(from).flatMap((h) => { const x = JSON.parse(h) as { sealed?: { to: string } }; return x.sealed ? [x.sealed.to] : []; });
   const tfOne = await tfAsk('--keep-names', 'Does Odalys Brennecke hum at night?'), tfHeard = tfBy(), tfTwo = await tfAsk('And in the winter?'), tfSame = tfBoxes(tfFrom), tfTwice = tfAsked();
+  // What somebody keeps about themselves on this computer: the lines that fit go inside the seal, and nobody on the way has them.
+  const ntFile = join(WORK, 'talks', 'noted.txt'), ntHome = join(WORK, 'noted-home'), ntFrom = anHeld.length;
+  mkdirSync(ntHome, { recursive: true });
+  writeFileSync(join(ntHome, 'notes.txt'), '# mine\nMy lighthouse is in Maine\n* Explain it without jargon\nMy violin is from Cremona\n');
+  const ntRun = (...args: string[]) => new Promise<{ out: string; err: string; code: number | null }>((done) => {
+    const q = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), ...args, '--rpc', RPC], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ORRERY_HOME: ntHome, NO_COLOR: '1' } });
+    let out = '', err = '';
+    q.stdout!.on('data', (d) => (out += d)); q.stderr!.on('data', (d) => (err += d));
+    q.on('close', (code) => done({ out, err: err.replace(/\s+/g, ' '), code }));
+  });
+  const ntSite = anArgs[anArgs.indexOf('--paid-by') + 1]!, ntAsk = await ntRun('ask', '--notes', '--paid-by', ntSite, '--talk', ntFile, 'Does a lighthouse hum at night?'), ntText = (() => { try { return readFileSync(ntFile, 'utf8'); } catch { return ''; } })(), ntSigned = await ntRun('verify', ntFile), ntSent = anHeld.slice(ntFrom);
+  check('orrery notes: the lines somebody keeps on their computer that have to do with a question go to the node inside the seal, the site that carries it has none of them, the line that has nothing to do with it stays, and the node signed the question with them in it',
+    ntAsk.code === 0 && /\u201cExplain it without jargon\u201d, \u201cMy lighthouse is in Maine\u201d go along, 1 stays here/.test(ntAsk.err) && /Does a lighthouse hum at night\?\n\nAbout me:\n- Explain it without jargon\n- My lighthouse is in Maine\n/.test(ntText) && !/Cremona/.test(ntText)
+      && ntSent.length > 0 && !/Maine|jargon|Cremona|About me/.test(ntSent.join('\n')) && ntSigned.code === 0 && /asked exactly the question above/.test(ntSigned.out.replace(/\s+/g, ' ')),
+    `exit ${ntAsk.code} \u00b7 ${ntAsk.err.slice(0, 220)} \u00b7 ${ntSent.length} things passed the site \u00b7 ${ntSigned.out.replace(/\s+/g, ' ').slice(0, 220)}${ntSigned.code === 0 ? '' : ` \u00b7 ${ntSigned.err.slice(-300)}`}`);
   // Whoever gets that file can check it: each answer is signed by the node that gave it, with the key it has on chain.
   const sgFile = join(WORK, 'talks', 'given.txt'), sgText = tfText(), sgPut = (t: string) => writeFileSync(sgFile, t), sgBoxed = anHeld.length;
   const sgRun = () => new Promise<{ out: string; err: string; code: number | null }>((done) => {

@@ -10,7 +10,7 @@ export function Along({ fit, out, more, onTurn, onOpen }: { fit: Note[]; /** Lef
   return (
     <>
     {/* Said to somebody who can't see the lines, before they press Ask, and only when their number changes. */}
-    <p className="sr" role="status">{go ? `${go === 1 ? '1 of your notes goes' : `${go} of your notes go`} along. After the Ask button you can leave out what should stay.` : fit.length ? 'None of your notes goes along.' : ''}</p>
+    <p className="sr" role="status" id="along-says">{go ? `${go === 1 ? '1 of your notes goes' : `${go} of your notes go`} along. After the Ask button you can leave out what should stay.` : fit.length ? 'None of your notes goes along.' : ''}</p>
     {fit.length > 0 && <div className="along along--now" id="along">
       <span>Goes along, sealed:</span>
       {fit.map((n) => <button key={n.t} type="button" aria-pressed={!out.includes(n.t)} onClick={() => onTurn(n.t)}>{n.t}</button>)}
@@ -73,7 +73,7 @@ export default function Notes({ notes, came, onKeep, onCame, onClose, kept }: { 
           )}
           {fitting(every, '').length < every.length && <p className="notes__no">One question has no room for all the lines marked Every time. It takes the first ones that fit.</p>}
           {!kept && <p className="notes__no">This browser keeps nothing for this site, so the notes are gone when you close the page.</p>}
-          <p className="notes__fine">orrerynode.com never gets these lines: they leave inside the sealed question. The computer that answers reads the ones that go along, and is not told who you are. The same line in two questions can show it that one person asked both. A follow-up adds none: that computer has your first question with them.</p>
+          <p className="notes__fine">orrerynode.com never gets these lines: they leave inside the sealed question. The computer that answers reads the ones that go along, and is not told who you are. The same line in two questions can show it that one person asked both. A follow-up adds none.</p>
           {notes.length > 0 && <div className="notes__do"><MoveIt make={async () => notesText(notes)} upTo={JSON.stringify(notes)} label="Take them to another device" what="Your notes" there="Your notes open there." /></div>}
         </>
       )}

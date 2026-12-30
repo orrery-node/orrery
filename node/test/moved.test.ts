@@ -89,7 +89,7 @@ describe('a talk on its way to another device', () => {
     await assert.rejects(fetched('a'.repeat(22), { get: odd }), { message: USED });
     const no = (async () => Response.json({ error: 'There is no room.' }, { status: 503 })) as unknown as typeof fetch;
     await assert.rejects(leave('x', { get: no }), { message: 'There is no room.' });
-    assert.match(src('components/useAsk.ts'), /if \(!\(await openTalk\(new File\(\[text\], 'talk\.txt'\), true\)\)\) throw new Error\('What came with that link is not a talk, so nothing is shown\.'\);/);
+    assert.match(src('components/useAsk.ts'), /const did = await openTalk\(new File\(\[text\], 'talk\.txt'\), true\);\n\s+if \(!did\) throw new Error\('What came with that link is not a talk, so nothing is shown\.'\);/);
   });
 });
 
