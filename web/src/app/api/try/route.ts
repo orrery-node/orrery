@@ -20,6 +20,7 @@
 import { askableModels, offered, theirModels } from '@/lib/askable';
 import { parsed, readUpTo } from '@/lib/body';
 import { DEMO_MODELS, DEMO_PORT, demo, demoWalletKey, sweepIfDue, warm, type Demo } from '@/lib/demo';
+import { countedAs, UsedAnswers } from '@/lib/appdoor';
 import { fromElsewhere, maySend, notFromThere, readable } from '@/lib/elsewhere';
 import { ASKS, Largest, limitsAt, nextDay, OnPages, Programs, waitSeconds } from '@/lib/free';
 import { holders } from '@/lib/holderpool';
@@ -132,12 +133,12 @@ let files = 0;
 const FILES_AT_ONCE = 2;
 
 /** Carries one sealed question to its node and the boxes of its answer back. */
-async function sealed(req: Request, given: unknown, pass: unknown, more: unknown, set: unknown): Promise<Response> {
+async function sealed(req: Request, given: unknown, pass: unknown, more: unknown, set: unknown, visitor: string = visitorOf(req.headers)): Promise<Response> {
   const s = readSealed(given);
   if (!s) return json(400, { error: 'That is not a sealed question.' });
   if (inAdvance(pass)) {
     const at = paidDesk();
-    return (at && await handOver(at, given, { payment: null, visitor: visitorOf(req.headers), at: ASKED_AT, pass, more: more === true })) ?? json(503, { error: 'Keys are not taken here right now. None of its answers was used.' });
+    return (at && await handOver(at, given, { payment: null, visitor, at: ASKED_AT, pass, more: more === true })) ?? json(503, { error: 'Keys are not taken here right now. None of its answers was used.' });
   }
   const desk = page(req) ? null : paidDesk(), payment = desk && paymentIn(req.headers), who = { visitor: visitorOf(req.headers), at: ASKED_AT };
   if (desk && payment) return (await handOver(desk, given, { ...who, payment })) ?? json(503, { error: 'Payments are not taken here right now. Nothing was charged.' });
@@ -359,8 +360,14 @@ export async function GET(req: Request) {
 async function fromAnApp(req: Request): Promise<Response> {
   const words = await readUpTo(req, MOST_BODY), body = (words === null ? null : parsed(words)) as { to?: unknown; bytes?: unknown; node?: unknown; not?: unknown; sealed?: unknown; pass?: unknown; more?: unknown } | null;
   if (body && 'to' in body) return sealTargets(typeof body.to === 'string' ? body.to : null, typeof body.node === 'string' ? body.node : null, typeof body.bytes === 'number' ? body.bytes : 0, body.not, false);
-  return body && 'sealed' in body && inAdvance(body.pass) ? sealed(req, body.sealed, body.pass, body.more, undefined) : notFromThere();
+  if (!body || !('sealed' in body) || !inAdvance(body.pass)) return notFromThere();
+  const visitor = visitorOf(req.headers);
+  if (used.over(visitor)) return later('Too many used answers from this address. Try again in an hour.', 3_600);
+  const r = await sealed(req, body.sealed, body.pass, body.more, undefined, countedAs(visitor, req.headers.get('origin')));
+  if (r.status === 409) used.add(visitor);
+  return r;
 }
+const used = new UsedAnswers();
 export const OPTIONS = maySend;
 
 export async function POST(req: Request) {

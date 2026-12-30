@@ -28,7 +28,7 @@ const client = new OpenAI({ ...ai, dangerouslyAllowBrowser: true });`;
 const HOLDS = [
   { k: 'Your app', v: 'So many signed numbers, each good for one answer. With none left it has to ask again. It never sees the key they came from, and nobody can take more with what it holds.' },
   { k: 'Your server', v: 'Nothing. A question is sealed in the browser and goes to the computer that answers it by way of orrerynode.com. Your server isn\u2019t on that road, so it has no key to guard and no prompt to lose.' },
-  { k: 'orrerynode.com', v: 'A box it can\u2019t open, the model that was asked for, your app\u2019s web address and the internet address it was sent from. It can tell that the answer was paid for, and not with which key.' },
+  { k: 'orrerynode.com', v: 'A box it can\u2019t open, the model that was asked for, your app\u2019s web address and the internet address it was sent from. The number says that an answer was paid for, and not with which key.' },
   { k: 'The computer that answers', v: 'The question. Not who asked, nor in which app: the box reaches it from orrerynode.com.' },
 ];
 
@@ -37,6 +37,7 @@ const CODES = [
   { k: 'refused', v: 'The answer was no.' },
   { k: 'closed', v: 'The window was closed before anything was given.' },
   { k: 'empty', v: 'None of the answers are left. Call connect() again.' },
+  { k: 'no_answer', v: 'No computer answered, or orrerynode.com said no. The message says why.' },
 ];
 
 const code = (text: string, label: string) => (
@@ -103,12 +104,12 @@ export default function AppsPage() {
           <h2><span className="lead">You have the OpenAI library already?</span> Keep it.</h2>
           <div>
             {code(SDK, 'The lines for the OpenAI library')}
-            <p>Text messages go through as they are, streamed or whole. Tools, pictures and set formats don&apos;t, and the library is told so. A program on a server uses <Link href="/docs#paid"><code>sealed()</code></Link> from the package with a key of its own.</p>
+            <p>Text messages go through as they are, streamed or whole. Tools, pictures and set formats don&apos;t, and the library is told so. The model a request names is not the one that answers, and settings like temperature are left out: say <code>connect({'{'} model: &apos;gpt-oss-120b&apos; {'}'})</code>, or the site picks one that is up. A program on a server uses <Link href="/docs#paid"><code>sealed()</code></Link> from the package with a key of its own.</p>
           </div>
         </section>
 
         <section className="scam__how" aria-label="When it doesn't work out">
-          <h2><span className="lead">Four ways it can end</span> without an answer.</h2>
+          <h2><span className="lead">Five ways it can end</span> without an answer.</h2>
           <dl className="apps__codes">
             {CODES.map((c) => (
               <div key={c.k}>
@@ -123,6 +124,7 @@ export default function AppsPage() {
           <h2><span className="lead">Before you ship it,</span> what it can&apos;t do.</h2>
           <div>
             <p>Your page can read what people type into it and what comes back, like any page. We can&apos;t keep you from sending that to your server. If your visitors should be able to ask without your page reading along, put <Link href="/embed">the question box</Link> on it instead: a browser keeps that one apart.</p>
+            <p>The first time a key is used in a browser, its list is signed again. orrerynode.com sees that, and a question from the same internet address a moment later, so it could guess that the two belong together. What was asked it can&apos;t read.</p>
             <p>An answer an app was given is spent like cash. What it doesn&apos;t use stays in its storage in that browser, so ask for a few at a time.</p>
             <p>The two files are <a href="/app.js">short</a> <a href="/ask.js">and served as they were written</a>. Your app has to come over https. If it names the hosts it trusts, add orrerynode.com to <code>script-src</code> and <code>connect-src</code>. If it sends <code>Cross-Origin-Opener-Policy</code>, use <code>same-origin-allow-popups</code>, or the window can&apos;t answer.</p>
             <p>The answers come from an open model and can be wrong.</p>

@@ -96,6 +96,7 @@ export default function EmbedPage() {
           <h2><span className="lead">Free for you and for them.</span> Up to a point.</h2>
           <div>
             <p>orrerynode.com pays the computers that answer, about {BOXES_USD} a day for all websites together, and {ASKS.questions} questions in {ASKS.minutes} minutes from one address. An answer costs a small part of a cent, so that goes a long way, and it does run out.</p>
+            <p>You build an app and not a page? <Link href="/apps">Its users can bring the answers themselves.</Link></p>
             <p>A busy website pays for its own: <Link href="/docs#website"><code>orrery desk</code></Link> runs beside it with your wallet and gives the page a box of the same kind, with your limits. You see what you paid, and not what for.</p>
           </div>
         </section>

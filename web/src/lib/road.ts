@@ -20,7 +20,6 @@ const TODAY: Stop[] = [
   { name: 'The same talk on your other device', is: 'Point your phone at the screen and go on there. For a moment a locked box sits with us, and the key to it never does.', at: { href: '/try', say: 'Ask something and take it along' } },
   { name: 'Two locks on every question', is: 'X25519 and ML-KEM-768. Break one of them in ten years, and a box recorded today still stays shut.', at: { href: '/private', say: 'How the seal works' } },
   { name: 'Private AI on any website', is: 'One line of HTML puts a question box on it. The website can’t read what you ask there, and neither can we.', at: { href: '/embed', say: 'Copy the line' } },
-  { name: 'Private AI inside other people’s apps', is: 'Its owner imports one file and pays no AI bill. You say how many answers the app may use, and it never sees your key.', at: { href: '/apps', say: 'See what it asks' } },
   { name: 'Programs that pay for themselves', is: 'One wallet signature, $0.02 in USDC, one answer. What takes the payment can’t read the question.', at: { href: '/docs#paid', say: 'Three lines of code' } },
   { name: `Something for holding ${TICKER}`, is: 'Free questions every day, with a pass that says a holder is asking and not which one. And half of what is paid here goes to holders, in USDC.', at: { href: '/try#holders', say: 'Ask as a holder' } },
   { name: 'Anybody’s computer', is: 'One command puts a Mac or a GPU box on Solana and gets it paid. The program that moves the money takes nothing.', at: { href: '/run', say: 'Put yours on' } },
@@ -29,6 +28,7 @@ const TODAY: Stop[] = [
 const RELEASE: Stop[] = [
   { name: 'The same memory for your agents', is: 'Your notes in one file on your own disk. When an agent of yours asks, the lines that fit go into the sealed question, and the agent is told how many and not which.', at: { href: '/docs#notes', say: 'How it is kept' }, since: '1.23.0' },
   { name: 'An API key its seller never sees', is: 'Pay once for 50, 250 or 1,000 answers. Your browser makes the key, and we sign numbers we can’t read.', at: { href: '/key', say: 'How it stays yours' }, since: '1.23.0' },
+  { name: 'Private AI inside other people’s apps', is: 'Its owner imports one file and pays no AI bill. You say how many answers the app may use, and it never sees your key.', at: { href: '/apps', say: 'See what it asks' }, since: '1.23.0' },
   { name: 'Answers that carry a signature', is: 'The computer that wrote the words signs them. Change one, and anybody can tell.', at: { href: '/signed', say: 'Check one' }, since: '1.23.0' },
   { name: 'A flight recorder for agents', is: 'Every answer your agent got and every command it was told to run, in one file on your own disk, signed line by line.', at: { href: '/signed', say: 'Open a record' }, since: '1.23.0' },
   { name: 'Whole contracts, translated', is: 'The names come out on your computer before anything leaves, and every number is looked up in the original.', at: { href: '/translate', say: 'Try it on a letter' }, since: '1.23.0' },

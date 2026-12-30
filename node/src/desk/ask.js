@@ -284,8 +284,9 @@ export async function ask(question, { desk = HOME, model = null, instructions = 
       };
     }
     failed = broke || (paid ? 'The model spent its whole answer thinking and said nothing. Ask again.' : 'The answer broke off.');
-    // Words are on the page already: another computer would start over, so the visitor decides.
-    if (answer) break;
+    // Words are on the page already: another computer would start over, so the visitor decides. And one question never uses up
+    // a second pass, nor is it paid for twice.
+    if (answer || (paid && (used || r.headers.get('payment-response')))) break;
   }
   throw new Error(failed);
 }

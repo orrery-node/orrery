@@ -2,8 +2,9 @@
 // that wants AI. The app opens a window of this site (public/app.js, /allow), the person says how many answers it may use,
 // and it is handed that many signed numbers out of the key's list. The key stays here.
 //   Each number is good for one answer and matches nothing else: the app can't make more of them or find the key, and this
-// site can't tell from one which key it came from. They are taken from the end of the list, because a terminal that has the
-// same key uses them from the front.
+// site can't tell from one which key it came from. Which ones it gets is left to chance: a terminal or another browser that
+// has the same key uses them too, and nobody tells one what the other gave.
+import { sha256 } from '@noble/hashes/sha2.js';
 import type { SentPass } from './holderday.ts';
 
 export const MOST_AT_ONCE = 100;
@@ -30,24 +31,30 @@ export function choices(asked: number, left: number): number[] {
 type Said = { source: unknown; origin: string; data: unknown };
 type Opener = { postMessage(message: unknown, origin: string): void };
 export type Frame = { opener: Opener | null; addEventListener(t: 'message', f: (e: Said) => void): void; removeEventListener(t: 'message', f: (e: Said) => void): void };
-/** Listens to the app that opened this window and to nobody else. Null when none did. */
+/** Listens to the app that opened this window and to nobody else. What it asks for first is what counts: it can't change the
+ * number under the hand of somebody who is about to press. Null when no app opened this window. */
 export function fromApp(on: (a: App | null) => void, frame: Frame): (() => void) | null {
   const by = frame.opener;
   if (!by) return null;
-  const hear = (e: Said) => { if (e.source === by && 'answers' in Object(e.data)) on(appFrom(e.data, e.origin)); };
+  const stop = () => frame.removeEventListener('message', hear);
+  const hear = (e: Said) => {
+    if (e.source !== by || !('answers' in Object(e.data))) return;
+    stop();
+    on(appFrom(e.data, e.origin));
+  };
   frame.addEventListener('message', hear);
   by.postMessage({ allow: 'ready' }, '*');
-  return () => frame.removeEventListener('message', hear);
+  return stop;
 }
-/** Hands them to that website and waits until it says it has them. Another website that took its place in the tab gets nothing:
- * the browser delivers only to the one that asked. */
-export function hand(app: App, passes: SentPass[], frame: Frame, mostMs = 4_000): Promise<boolean> {
+/** Says something to that website and waits for its answer. Another website that took its place in the tab hears nothing: the
+ * browser delivers only to the one that asked. */
+function told(app: App, frame: Frame, message: unknown, heard: (data: object) => boolean, mostMs: number): Promise<boolean> {
   return new Promise((done) => {
     const end = (ok: boolean) => { clearTimeout(t); frame.removeEventListener('message', hear); done(ok); };
-    const hear = (e: Said) => { if (e.source === frame.opener && e.origin === app.origin && 'got' in Object(e.data)) end((e.data as { got: unknown }).got === passes.length); };
+    const hear = (e: Said) => { if (e.source === frame.opener && e.origin === app.origin && heard(Object(e.data) as object)) end(true); };
     const t = setTimeout(() => end(false), mostMs);
     frame.addEventListener('message', hear);
-    frame.opener?.postMessage({ allow: 'given', passes: passes.map(({ i, o }) => ({ i, o })) }, app.origin);
+    frame.opener?.postMessage(message, app.origin);
   });
 }
 
@@ -66,13 +73,28 @@ export function dropList(store: Store | null, line: string): void {
   const { [line]: _, ...rest } = lists(store);
   try { if (Object.keys(rest).length) store?.setItem(LISTS, JSON.stringify(rest)); else store?.removeItem(LISTS); } catch { /* nothing was kept */ }
 }
-/** So many answers off the end of a key's list. They are off it before an app sees them, so none is handed out twice. */
-export function takeFrom(store: Store | null, line: string, n: number): SentPass[] {
-  const all = listOfKey(store, line) ?? [], taken = all.slice(Math.max(0, all.length - n));
-  return taken.length && keepList(store, line, all.slice(0, all.length - taken.length)) ? taken : [];
+
+/** Which numbers of a key were handed out from this browser, in short. It outlives the key: somebody who forgets it here and
+ * pastes it again gets the whole list signed anew, and these are not to be handed to a second app. */
+export const HANDED = 'orrery.handed/1';
+const nameOf = (line: string): string => Array.from(sha256(new TextEncoder().encode(`orrery/handed/1 ${line}`)).slice(0, 8), (x) => x.toString(16).padStart(2, '0')).join('');
+const short = (p: SentPass): string => p.i.slice(0, 8);
+type Handed = Record<string, string[]>;
+const handed = (store: Store | null): Handed => { const all = read<Handed>(store, HANDED, {}); return typeof all === 'object' && !Array.isArray(all) ? all : {}; };
+/** Keeps a list that was signed just now, without what was handed out before, by this window or another one meanwhile. */
+export function keepSigned(store: Store | null, line: string, passes: SentPass[]): boolean {
+  const gone = new Set(handed(store)[nameOf(line)]);
+  return keepList(store, line, passes.filter((p) => !gone.has(short(p)))) && listOfKey(store, line) !== null;
 }
-/** The app never said it has them. */
-export const putBack = (store: Store | null, line: string, passes: SentPass[]): boolean => keepList(store, line, [...(listOfKey(store, line) ?? []), ...passes]);
+/** So many answers off a key's list, any of them. They are off it before an app sees them, so none is handed out twice, and
+ * nothing is taken when there are fewer than that. */
+export function takeFrom(store: Store | null, line: string, n: number, chance: () => number = Math.random): SentPass[] {
+  const all = listOfKey(store, line) ?? [], taken: SentPass[] = [];
+  if (n < 1 || all.length < n) return [];
+  const was = handed(store), name = nameOf(line);
+  while (taken.length < n) taken.push(...all.splice(Math.floor(chance() * all.length), 1));
+  return write(store, HANDED, { ...was, [name]: [...(was[name] ?? []), ...taken.map(short)] }) && keepList(store, line, all) ? taken : [];
+}
 
 /** Which website was given how many, for the person to look up. Only this browser has it. */
 export const GIVEN = 'orrery.given/1';
@@ -80,3 +102,28 @@ export type Given = { at: string; answers: number; when: string };
 export const givenTo = (store: Store | null): Given[] => { const all = read<Given[]>(store, GIVEN, []); return Array.isArray(all) ? all.filter((g) => typeof g?.at === 'string' && Number.isInteger(g.answers) && typeof g.when === 'string') : []; };
 export const noteGiven = (store: Store | null, g: Given): void => { write(store, GIVEN, [g, ...givenTo(store)].slice(0, 50)); };
 export const forgetGiven = (store: Store | null): void => { try { store?.removeItem(GIVEN); } catch { /* nothing was kept */ } };
+
+/** What a press on "Give" does. The list is signed first when this browser has none (`signed`). The app has to answer before
+ * anything is taken for it. From the moment the numbers go out they count as given, whatever the app says after that: it could
+ * keep them and say nothing. True once it has said that it has them. */
+export async function give(o: { store: Store | null; line: string; app: App; n: number; frame: Frame; signed(): Promise<SentPass[]>; now?: () => Date; waitMs?: number }): Promise<boolean> {
+  const { store, line, app, n, frame } = o, waitMs = o.waitMs ?? 6_000;
+  if (!listOfKey(store, line) && !keepSigned(store, line, await o.signed())) throw new Error('This browser keeps nothing for this site, so nothing can be given from here.');
+  if (!(await told(app, frame, { allow: 'there?' }, (d) => 'here' in d, waitMs))) throw new Error(`${app.at} isn\u2019t answering any more. Nothing was given. Go back to it and start again there.`);
+  const passes = takeFrom(store, line, n);
+  if (!passes.length) throw new Error('This key has fewer left now: another window gave some away. Look again.');
+  noteGiven(store, { at: app.at, answers: n, when: (o.now?.() ?? new Date()).toISOString() });
+  return told(app, frame, { allow: 'given', passes: passes.map(({ i, o: out }) => ({ i, o: out })) }, (d) => 'got' in d, waitMs);
+}
+
+/** A press this soon after the window came up was meant for what was there before. */
+export const TOO_SOON_MS = 700;
+type Focusing = { addEventListener(t: 'focus', f: () => void): void; removeEventListener(t: 'focus', f: () => void): void };
+/** Says false now and true after a moment, and the same again whenever the window comes back to the front. */
+export function afterAMoment(on: (ready: boolean) => void, frame: Focusing, ms = TOO_SOON_MS): () => void {
+  let t: ReturnType<typeof setTimeout>;
+  const wait = () => { on(false); clearTimeout(t); t = setTimeout(() => on(true), ms); };
+  wait();
+  frame.addEventListener('focus', wait);
+  return () => { clearTimeout(t); frame.removeEventListener('focus', wait); };
+}

@@ -24,10 +24,12 @@ export async function appSite(says: (asked: Asked) => string[] | null = () => ['
   const nodeKey = Keypair.generate(), wire = { ...seal.newEnclaveKey(), mlkem: seal.mlkemKey() }, address = Keypair.generate().publicKey.toBase58();
   const node = { address, name: 'Orrery One', model: 'gpt-oss-120b', outside: false, context: 131_072, key: hex(wire.publicKey), sig: hex(signerOf(nodeKey)(seal.wireMessage(wire.publicKey))), node: hex(nodeKey.publicKey.toBytes()) };
   const json = (status: number, body: unknown) => Response.json(body, { status }), asked: Asked[] = [], carried: string[] = [];
-  return {
+  const it = {
+    /** How many more computers could answer, and what happens while the list is on its way. */
+    others: 0, listed: (): void => undefined,
     /** What the computer that answers read, and everything the site was sent. */
     asked, carried, desk, mint: mint.toBase58(),
-    list: () => json(200, { nodes: [node], longest: { question: 16_384, answer: 1_000 } }),
+    list: () => { it.listed(); return json(200, { nodes: Array.from({ length: 1 + it.others }, () => node), longest: { question: 16_384, answer: 1_000 } }); },
     /** One sealed question with an answer that was paid for. */
     async take(body: { sealed: Record<string, unknown>; pass: unknown }): Promise<Response> {
       carried.push(JSON.stringify(body));
@@ -47,4 +49,5 @@ export async function appSite(says: (asked: Asked) => string[] | null = () => ['
     /** A wallet in a browser that signs whatever it is shown. */
     wallet: (k = Keypair.generate()) => ({ address: k.publicKey.toBase58(), async sign(tx: Uint8Array) { const t = VersionedTransaction.deserialize(tx); t.sign([k]); return t.serialize(); } }),
   };
+  return it;
 }

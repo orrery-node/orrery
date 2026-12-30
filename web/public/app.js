@@ -21,26 +21,28 @@ import { ask as askThere } from './ask.js';
 
 const SITE = new URL('.', import.meta.url).href, ORIGIN = new URL(SITE).origin, KEPT = 'orrery.answers/1';
 
-/** What went wrong, with a `code` for the app to go by: blocked, closed, refused, or empty when no answers are left. */
+/** What went wrong, with a `code` for the app to go by: blocked, closed, refused, empty when no answers are left, and no_answer
+ * when nobody gave one. */
 const problem = (code, message) => Object.assign(new Error(message), { code });
 
 // The answers this app was given, kept in its own storage. In a browser that keeps nothing they last as long as the page.
-let here = [];
+let here = [], stuck = false;
 const whole = (p) => typeof p?.i === 'string' && p.i.length === 44 && typeof p.o === 'string' && p.o.length === 88;
 const held = () => {
-  try {
-    const all = JSON.parse(localStorage.getItem(KEPT) ?? 'null');
-    return Array.isArray(all) ? all.filter(whole) : here;
-  } catch {
-    return here;
-  }
+  if (stuck) return here;
+  let kept;
+  try { kept = localStorage.getItem(KEPT); } catch { return here; }
+  try { return JSON.parse(kept ?? '[]').filter(whole); } catch { return []; }
 };
-const keep = (all) => { here = all; try { localStorage.setItem(KEPT, JSON.stringify(all)); } catch { /* they stay in `here` */ } };
+const keep = (all) => {
+  here = [...new Map(all.map((p) => [p.i, p])).values()];
+  try { localStorage.setItem(KEPT, JSON.stringify(here)); stuck = false; } catch { stuck = true; }
+};
 
 /** How many answers this app has left in this browser. */
 export const left = () => held().length;
 /** Puts away what is left of them, for a person who signs out. They are not given back. */
-export const forget = () => { here = []; try { localStorage.removeItem(KEPT); } catch { /* nothing was kept */ } };
+export const forget = () => { here = []; stuck = false; try { localStorage.removeItem(KEPT); } catch { /* nothing was kept */ } };
 
 const out = new Set();
 /** One answer for one question. It is used once the model has answered, and stays with the app when nobody did. */
@@ -66,7 +68,14 @@ function oneAnswer() {
 /** Asks one question. Takes what `ask` of ask.js takes: `model`, `instructions`, `conversation`, `turns`, `on`, `signal`. */
 export async function ask(question, o = {}) {
   const pass = oneAnswer();
-  try { return await askThere(question, { ...o, desk: SITE, pass }); } finally { pass.done(); }
+  try {
+    return await askThere(question, { ...o, desk: SITE, pass });
+  } catch (e) {
+    if (e?.name === 'AbortError' || e?.code === 'empty') throw e;
+    throw Object.assign(new Error(e?.message ?? 'No answer came.', { cause: e }), { code: 'no_answer', ...(e?.status ? { status: e.status } : {}) });
+  } finally {
+    pass.done();
+  }
 }
 
 /** What an OpenAI request says, as `ask` takes it, or null when it holds more than text. */
@@ -83,9 +92,11 @@ function saidIn(messages) {
   return { question: q.join('\n\n'), turns, instructions: all.filter((m) => m.role === 'system').map((m) => m.text).join('\n\n') };
 }
 
-const refusal = (status, code, message) => Response.json({ error: { message, type: 'orrery', code } }, { status });
+/** The library would ask again by itself, and each time could use up an answer. That is the app's to decide. */
+const refusal = (status, code, message) => Response.json({ error: { message, type: 'orrery', code } }, { status, headers: { 'x-should-retry': 'false' } });
 
-/** A `fetch` for the OpenAI library. The address the library calls is not called: only what it asks for is read. */
+/** A `fetch` for the OpenAI library. The address the library calls is not called: only the messages of its request are read,
+ * and whether it wants the answer as it is written. The model is the one connect() was given. */
 function fetchOf(model) {
   return async (input, init) => {
     const r = new Request(input, init), { signal } = r;
@@ -126,30 +137,38 @@ function fetchOf(model) {
 /** What an app goes on with: `ask`, `left`, and for the OpenAI library what it is made with. */
 const aiOf = (model) => ({ ask: (question, o) => ask(question, { ...(model ? { model } : {}), ...o }), left, apiKey: 'none', fetch: fetchOf(model) });
 
+/** The window that is open, and what comes of it: a second call waits for the first. */
+let asking = null;
+
 /**
  * Asks the person for so many answers, in a window of orrerynode.com. Call it in a click, or the browser blocks the window.
  * When this app still has some, there is no window; `again` asks for more all the same. `model` is the one to ask, and
  * without it the site picks one that is up.
  */
 export function connect({ answers = 20, model = null, again = false } = {}) {
+  if (asking) { asking.w.focus(); return asking.given.then(() => aiOf(model)); }
   if (!again && left() > 0) return Promise.resolve(aiOf(model));
   const w = window.open(`${SITE}allow`, 'orrery-allow', 'popup,width=460,height=700');
   if (!w) return Promise.reject(problem('blocked', 'The browser blocked the window. Call connect() in a click.'));
-  return new Promise((done, no) => {
-    const end = () => { removeEventListener('message', hear); clearInterval(watch); };
+  const given = new Promise((done, no) => {
+    const end = () => { removeEventListener('message', hear); clearInterval(watch); asking = null; };
     const hear = (e) => {
       if (e.source !== w || e.origin !== ORIGIN) return;
       if (e.data?.allow === 'ready') w.postMessage({ answers }, ORIGIN);
+      // The window asks this before it takes anything off the key.
+      else if (e.data?.allow === 'there?') w.postMessage({ here: true }, ORIGIN);
       else if (e.data?.allow === 'no') { end(); no(problem('refused', 'The answer was no.')); }
       else if (e.data?.allow === 'given') {
         const all = (Array.isArray(e.data.passes) ? e.data.passes : []).filter(whole).map(({ i, o }) => ({ i, o }));
         keep([...held(), ...all]);
         w.postMessage({ got: all.length }, ORIGIN);
         end();
-        done(aiOf(model));
+        done();
       }
     };
     const watch = setInterval(() => { if (w.closed) { end(); no(problem('closed', 'The window was closed.')); } }, 500);
     addEventListener('message', hear);
   });
+  asking = { w, given };
+  return given.then(() => aiOf(model));
 }

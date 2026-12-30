@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { buy, canBuy, dropKey, keepKey, KEPT, keptKeys, listOf, markOf, newKey, NotPaid, signOnly, type Kept, type OnSale, type Step } from '@/lib/keybuy';
-import { keepList } from '@/lib/allowance';
+import { keepSigned, listOfKey } from '@/lib/allowance';
 import { connectWallet, discoverWallets, type StandardWallet } from '@/lib/walletpay';
 
 const SAYS: Record<Step, string> = { making: 'Making your key\u2026', signing: 'Your wallet is asking\u2026', paying: 'Paying on Solana\u2026', checking: 'Checking what came back\u2026' };
@@ -78,8 +78,10 @@ export default function KeyShop({ onHave }: { onHave?: () => void }) {
       if (w && !account) return;
       // Written down before the wallet signs, so a page that closes right then loses nothing.
       if (!k) { k = { ...newKey(location.host, size), paid: false }; hold(k); }
+      // In an app's window the key is never on the screen, so a browser that writes nothing down would lose it.
+      if (onHave && !keptKeys(store()).some((x) => x.line === k!.line)) throw new Error('This browser keeps nothing for this site, so a key bought here would be lost. Nothing was paid. Open the app in an ordinary window.');
       const bought = k, got = await buy(k, sale, (u, i) => fetch(u, i), w && account ? { address: account.address, sign: async (tx) => { const t = await signOnly(w, account, tx); signed = true; keepKey(store(), bought); return t; } } : null, setStep);
-      keepList(store(), k.line, got.passes);
+      keepSigned(store(), k.line, got.passes);
       hold({ ...k, paid: true, ...(got.transaction ? { transaction: got.transaction } : {}) });
       onHave?.();
     } catch (e) {
@@ -94,11 +96,13 @@ export default function KeyShop({ onHave }: { onHave?: () => void }) {
   };
 
   if (mine?.paid && !onHave) {
+    const left = listOfKey(store(), mine.line)?.length ?? mine.answers;
     return (
       <div className="keys keys--have">
         <section className="keys__box" aria-label="Your key">
-          <h2>Your key, good for {count(mine.answers)} answers</h2>
+          <h2>Your key, {left < mine.answers ? <>{count(left)} of {count(mine.answers)} answers left</> : <>good for {count(mine.answers)} answers</>}</h2>
           <Line text={mine.line} label="your key" />
+          {left < mine.answers && <p>The others went to apps you gave them to from this browser.</p>}
           <p>Keep it like a password. This site can&rsquo;t show it to you again, because it never had it.{mine.transaction && <> <a href={`https://solscan.io/tx/${mine.transaction}`} rel="noopener noreferrer" target="_blank">The payment</a> is on Solana.</>}</p>
           <div className="keys__go">
             <a className="pill" href={file} download="orrery-key.txt">Save as a file</a>

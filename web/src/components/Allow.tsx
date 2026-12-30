@@ -4,14 +4,12 @@ import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import AllowCard from './AllowCard';
 import KeyShop from './KeyShop';
-import { choices, forgetGiven, fromApp, givenTo, hand, keepList, listOfKey, noteGiven, putBack, takeFrom, type App, type Frame, type Given } from '@/lib/allowance';
+import { afterAMoment, choices, forgetGiven, fromApp, give, givenTo, listOfKey, type App, type Frame, type Given } from '@/lib/allowance';
 import { buy, dropKey, keepKey, keptKeys, keyIn, NotPaid, type Kept, type OnSale } from '@/lib/keybuy';
 
 const store = () => { try { return localStorage; } catch { return null; } };
 const frame = () => window as unknown as Frame;
 const s = (n: number) => (n === 1 ? '' : 's');
-/** A press this soon after the window came up was meant for what was there before. */
-const TOO_SOON_MS = 700;
 
 type Mine = { key: Kept; left: number; signed: boolean };
 /** The first key in this browser that has answers left. One whose list was never signed here counts as full. */
@@ -42,7 +40,7 @@ function Alone({ quiet }: { quiet: boolean }) {
 /** The window an app opens to be given answers. */
 export default function Allow() {
   const [app, setApp] = useState<App | null | undefined>(undefined), [alone, setAlone] = useState<'opened by hand' | 'quiet' | null>(null), [mine, setMine] = useState<Mine | null | undefined>(undefined), [n, setN] = useState(0);
-  const [doing, setDoing] = useState<'signing' | 'giving' | 'given' | null>(null), [said, setSaid] = useState<string | null>(null), [ripe, setRipe] = useState(false), [pasted, setPasted] = useState('');
+  const [doing, setDoing] = useState<'signing' | 'giving' | 'given' | 'sent' | null>(null), [said, setSaid] = useState<string | null>(null), [ripe, setRipe] = useState(false), [pasted, setPasted] = useState('');
   const heard = useRef(false);
 
   const look = useCallback(() => setMine(find()), []);
@@ -54,39 +52,28 @@ export default function Allow() {
     return () => { stop(); clearTimeout(t); };
   }, [look]);
   // The first look at what is asked takes a moment, and so does the one after the window was behind another.
-  useEffect(() => {
-    if (!app) return;
-    let t: ReturnType<typeof setTimeout>;
-    const wait = () => { setRipe(false); clearTimeout(t); t = setTimeout(() => setRipe(true), TOO_SOON_MS); };
-    wait();
-    window.addEventListener('focus', wait);
-    return () => { clearTimeout(t); window.removeEventListener('focus', wait); };
-  }, [app, mine]);
+  useEffect(() => (app ? afterAMoment(setRipe, window) : undefined), [app, mine]);
   useEffect(() => { if (app && mine) setN((was) => { const c = choices(app.answers, mine.left); return c.includes(was) ? was : c.includes(app.answers) ? app.answers : (c.at(-1) ?? 0); }); }, [app, mine]);
 
   const no = () => { frame().opener?.postMessage({ allow: 'no' }, app!.origin); window.close(); };
-  const give = async () => {
+  const press = async () => {
     if (!app || !mine || !n || doing) return;
     setSaid(null);
+    setDoing('giving');
     const { key } = mine;
-    try {
-      if (!mine.signed) {
-        setDoing('signing');
-        const sale = await fetch('/api/key').then((r) => (r.ok ? (r.json() as Promise<OnSale>) : null), () => null);
-        if (!sale) throw new Error('This site doesn\u2019t take keys right now. Nothing was given.');
-        const got = await buy(key, sale, (u, i) => fetch(u, i), null);
-        if (!keepList(store(), key.line, got.passes)) throw new Error('This browser keeps nothing for this site, so nothing can be given from here.');
-      }
+    // The first time a key is used in this browser its list is signed again. It was paid for, so nothing is paid now.
+    const signed = async () => {
+      setDoing('signing');
+      const sale = await fetch('/api/key').then((r) => (r.ok ? (r.json() as Promise<OnSale>) : null), () => null);
+      if (!sale) throw new Error('This site doesn\u2019t take keys right now. Nothing was given.');
+      const got = await buy(key, sale, (u, i) => fetch(u, i), null);
       setDoing('giving');
-      const passes = takeFrom(store(), key.line, n);
-      if (passes.length !== n) throw new Error('Those answers were given from another window. Look again.');
-      if (!(await hand(app, passes, frame()))) {
-        putBack(store(), key.line, passes);
-        throw new Error(`${app.at} didn\u2019t take them, so they are back on your key.`);
-      }
-      noteGiven(store(), { at: app.at, answers: n, when: new Date().toISOString() });
-      setDoing('given');
-      setTimeout(() => window.close(), 1_800);
+      return got.passes;
+    };
+    try {
+      const has = await give({ store: store(), line: key.line, app, n, frame: frame(), signed });
+      setDoing(has ? 'given' : 'sent');
+      if (has) setTimeout(() => window.close(), 1_800);
     } catch (e) {
       if (e instanceof NotPaid) dropKey(store(), key.line);
       setSaid((e as Error).message);
@@ -100,7 +87,8 @@ export default function Allow() {
       const k = keyIn(pasted, location.host);
       keepKey(store(), { ...k, paid: true });
       setPasted('');
-      setSaid(null);
+      const l = listOfKey(store(), k.line);
+      setSaid(l?.length === 0 ? 'All the answers of that key were given away from this browser.' : null);
       look();
     } catch (err) {
       setSaid((err as Error).message);
@@ -128,18 +116,19 @@ export default function Allow() {
       </section>
     );
   }
-  const given = doing === 'given';
+  const given = doing === 'given' || doing === 'sent';
   return (
     <AllowCard at={app.at} asked={app.answers} total={mine.key.answers} left={mine.left} n={n} onPick={setN} gone={given} busy={doing !== null}>
-      {given ? <p role="status">You can close this window.</p> : (
+      {given ? <p role="status">{doing === 'given' ? 'You can close this window.' : `They were sent. ${app.at} hasn\u2019t said that it has them, and they are off your key.`}</p> : (
         <>
           <p>It gets {n === 1 ? 'one number that is' : `${n} numbers, each`} good for one answer, and never your key. For more it has to ask you here again. What it doesn&rsquo;t use stays with it.</p>
           <div className="alw__go">
-            <button type="button" className="pill" disabled={!ripe || doing !== null || !n} onClick={() => void give()}>{doing === 'signing' ? 'Getting them signed\u2026' : doing === 'giving' ? 'Giving\u2026' : `Give ${n} answer${s(n)}`}</button>
+            <button type="button" className="pill" disabled={!ripe || doing !== null || !n} onClick={() => void press()}>{doing === 'signing' ? 'Getting them signed\u2026' : doing === 'giving' ? 'Giving\u2026' : `Give ${n} answer${s(n)}`}</button>
             <button type="button" className="pill pill--gray" disabled={doing !== null} onClick={no}>No</button>
           </div>
           {said && <p className="alw__said" role="alert">{said}</p>}
-          <p className="alw__fine">What you type in {app.at}, its page can read. From there a question leaves in a box that this site can&rsquo;t open.</p>
+          <p className="alw__fine">What you type in {app.at}, its page can read. From there a question leaves in a box that this site can&rsquo;t open.{!mine.key.transaction && ' If you used this key somewhere else too, some of these are gone already.'}</p>
+          <p className="alw__fine">Your key is kept in this browser and nowhere else. <a href="/key" target="_blank">Save it too</a>.</p>
         </>
       )}
     </AllowCard>

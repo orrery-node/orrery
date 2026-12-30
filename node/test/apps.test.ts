@@ -6,9 +6,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { appFrom, choices, dropList, forgetGiven, fromApp, givenTo, hand, keepList, listOfKey, noteGiven, putBack, takeFrom, type App, type Frame } from '../../web/src/lib/allowance.ts';
+import { afterAMoment, appFrom, choices, dropList, forgetGiven, fromApp, give, givenTo, keepList, keepSigned, listOfKey, noteGiven, takeFrom, TOO_SOON_MS, type App, type Frame } from '../../web/src/lib/allowance.ts';
+import { countedAs, USED_AN_HOUR, UsedAnswers } from '../../web/src/lib/appdoor.ts';
 import { buy, dropKey, keepKey, keptKeys, keyIn, newKey, type OnSale } from '../../web/src/lib/keybuy.ts';
 import { fromElsewhere, maySend, notFromThere, readable } from '../../web/src/lib/elsewhere.ts';
+import { visitorOf as visitorAtDesk } from '../src/desk/desk.ts';
+import { networkOf } from '../../web/src/lib/visitor.ts';
 import { appSite } from './appsite.ts';
 
 const web = (p: string) => fileURLToPath(new URL(`../../web/${p}`, import.meta.url)), read = (p: string) => readFileSync(web(p), 'utf8');
@@ -28,15 +31,15 @@ type Ai = { ask(q: string, o?: object): Promise<{ answer: string; model: string 
 type AppFile = { connect(o?: object): Promise<Ai>; ask: Ai['ask']; left(): number; forget(): void };
 let files = 0;
 /** app.js on a page of its own, as orrerynode.com serves it: what it calls the page, the window and the site are given here. */
-async function page(site: Awaited<ReturnType<typeof appSite>>, o: { allow?(w: Win, app: App): void; open?: boolean; full?: boolean } = {}) {
-  const store = shelf(o.full), here = win(), opened: string[] = [], sent: { url: string; body: string }[] = [];
+async function page(site: Awaited<ReturnType<typeof appSite>>, o: { allow?(w: Win, app: App): void; open?: boolean; full?: boolean; store?: ReturnType<typeof shelf> } = {}) {
+  const store = o.store ?? shelf(o.full), here = win(), opened: string[] = [], sent: { url: string; body: string }[] = [];
   const g = {
     localStorage: store, addEventListener: here.addEventListener, removeEventListener: here.removeEventListener,
     window: { open(url: string) {
       opened.push(url);
       if (o.open === false) return null;
       const w = win({ postMessage: (data: unknown, to: string) => { if (to === '*' || to === APP) queueMicrotask(() => here.tell({ source: w, origin: SITE, data })); } });
-      const outside = Object.assign(w, { postMessage: (data: unknown, to: string) => { if (to === SITE) queueMicrotask(() => w.tell({ source: w.opener, origin: APP, data })); } });
+      const outside = Object.assign(w, { focus: () => undefined, postMessage: (data: unknown, to: string) => { if (to === SITE) queueMicrotask(() => w.tell({ source: w.opener, origin: APP, data })); } });
       queueMicrotask(() => fromApp((a) => o.allow?.(w, a!), w));
       return outside;
     } },
@@ -59,9 +62,10 @@ async function person(site: Awaited<ReturnType<typeof appSite>>, answers = 50) {
   const store = shelf(), key = newKey('orrerynode.com', answers), sale = (await (await site.keys()).json()) as OnSale;
   const got = await buy(key, sale, (_, i) => site.sell(i.body, i.headers['payment-signature'] ?? null), site.wallet(), undefined, site.mint);
   keepKey(store, { ...key, paid: true });
-  keepList(store, key.line, got.passes);
-  const yes = (n?: number) => async (w: Win, app: App) => { const p = takeFrom(store, key.line, n ?? app.answers); if (!(await hand(app, p, w, 200))) putBack(store, key.line, p); };
-  return { store, key, yes, passes: got.passes };
+  keepSigned(store, key.line, got.passes);
+  const again = async () => (await buy(key, sale, (_, i) => site.sell(i.body, i.headers['payment-signature'] ?? null), null, undefined, site.mint)).passes;
+  const yes = (n?: number) => (w: Win, app: App) => void give({ store, line: key.line, app, n: n ?? app.answers, frame: w, signed: again, waitMs: 200 });
+  return { store, key, yes, again, passes: got.passes };
 }
 
 describe('an app that asks with its user’s answers', () => {
@@ -87,7 +91,7 @@ describe('an app that asks with its user’s answers', () => {
   it('keeps an answer nobody gave, skips one that was used elsewhere, and says when none is left', async () => {
     let up = false;
     const site = await appSite(() => (up ? ['Yes.'] : null)), me = await person(site), { app, store } = await page(site, { allow: me.yes() }), ai = await app.connect({ answers: 3 });
-    await assert.rejects(ai.ask('Is it up?'), /No computer answered in time/);
+    await assert.rejects(ai.ask('Is it up?'), (e: Error & { code?: string }) => e.code === 'no_answer' && /No computer answered in time/.test(e.message));
     assert.equal(ai.left(), 3);
     up = true;
     // The person used two of the three in a terminal, with the same key.
@@ -101,6 +105,35 @@ describe('an app that asks with its user’s answers', () => {
     const site = await appSite(), me = await person(site), { app } = await page(site, { allow: me.yes() }), ai = await app.connect({ answers: 5 });
     await Promise.all(['a', 'b', 'c', 'd'].map((q) => ai.ask(q)));
     assert.deepEqual([site.asked.map((a) => a.messages[0]!.content).sort(), site.carried.length, ai.left()], [['a', 'b', 'c', 'd'], 4, 1]);
+  });
+
+  it('opens one window for two calls, and counts each answer once', async () => {
+    const site = await appSite(), me = await person(site), { app, opened } = await page(site, { allow: me.yes() });
+    const [a, b] = await Promise.all([app.connect({ answers: 20 }), app.connect({ answers: 20 })]);
+    assert.deepEqual([opened.length, a.left(), b.left(), listOfKey(me.store, me.key.line)!.length], [1, 20, 20, 30]);
+    // The next one opens a window of its own again.
+    await app.connect({ answers: 5, again: true });
+    assert.deepEqual([opened.length, a.left()], [2, 25]);
+  });
+
+  it('is one app in two tabs: what one uses or puts away is gone in the other', async () => {
+    const site = await appSite(), me = await person(site), store = shelf(), one = await page(site, { allow: me.yes(), store }), two = await page(site, { store });
+    const ai = await one.app.connect({ answers: 3 }), same = await two.app.connect();
+    assert.deepEqual([two.opened.length, same.left()], [0, 3]);
+    await same.ask('From the other tab?');
+    assert.deepEqual([ai.left(), same.left()], [2, 2]);
+    one.app.forget();
+    assert.deepEqual([ai.left(), same.left()], [0, 0]);
+    await assert.rejects(same.ask('Still?'), (e: { code?: string }) => e.code === 'empty');
+    assert.equal(store.m.size, 0);
+  });
+
+  it('uses up one answer for one question, also when the model only thought', async () => {
+    const site = await appSite(() => []), me = await person(site), { app } = await page(site, { allow: me.yes() });
+    site.others = 2;
+    const ai = await app.connect({ answers: 9 });
+    await assert.rejects(ai.ask('Hard one?'), (e: Error & { code?: string }) => e.code === 'no_answer' && /spent its whole answer thinking/.test(e.message));
+    assert.deepEqual([ai.left(), site.carried.length], [8, 1]);
   });
 
   it('goes on in a browser that keeps nothing', async () => {
@@ -120,7 +153,7 @@ describe('an app that asks with its user’s answers', () => {
     const site = await appSite(), p = await page(site, { allow: (w) => {
       p.here.tell({ source: {}, origin: SITE, data: { allow: 'given', passes: [pass(1)] } });
       p.here.tell({ source: w, origin: 'https://evil.example', data: { allow: 'given', passes: [pass(2)] } });
-      w.opener!.postMessage({ allow: 'given', passes: [pass(3), { i: 'x', o: 'y' }, null, { ...pass(4), key: 'ork-' }] }, APP);
+      w.opener!.postMessage({ allow: 'given', passes: [pass(3), { i: 'x', o: 'y' }, null, { ...pass(4), key: 'ork-' }, pass(3)] }, APP);
     } });
     assert.equal((await p.app.connect({ answers: 4 })).left(), 2);
     assert.deepEqual(JSON.parse(p.store.m.get('orrery.answers/1')!), [pass(3), pass(4)]);
@@ -149,7 +182,7 @@ describe('the OpenAI library in an app', () => {
 
   it('is told by the status when nothing comes of it, streamed or not', async () => {
     const site = await appSite(() => null), me = await person(site), { app } = await page(site, { allow: me.yes() }), ai = await app.connect({ answers: 1 });
-    for (const stream of [false, true]) { const r = await ai.fetch(at, chat({ stream, messages: TALK })); assert.deepEqual([r.status, ((await r.json()) as { error: { code: string } }).error.code], [503, 'no_answer']); }
+    for (const stream of [false, true]) { const r = await ai.fetch(at, chat({ stream, messages: TALK })); assert.deepEqual([r.status, ((await r.json()) as { error: { code: string } }).error.code], [503, 'no_answer']); assert.equal(r.headers.get('x-should-retry'), 'false'); }
     app.forget();
     for (const stream of [false, true]) assert.equal((await ai.fetch(at, chat({ stream, messages: TALK }))).status, 402);
     const why = async (b: object) => { const r = await ai.fetch(at, chat({ messages: TALK, ...b })); return [r.status, ((await r.json()) as { error: { code: string } }).error.code]; };
@@ -158,8 +191,16 @@ describe('the OpenAI library in an app', () => {
   });
 
   it('stops when the app stops it', async () => {
-    const site = await appSite(), me = await person(site), { app } = await page(site, { allow: me.yes() }), ai = await app.connect({ answers: 1 }), stop = AbortSignal.abort();
+    const site = await appSite(), me = await person(site), { app, sent } = await page(site, { allow: me.yes() }), ai = await app.connect({ answers: 1 }), stop = AbortSignal.abort();
     for (const stream of [false, true]) await assert.rejects(ai.fetch(at, { ...chat({ stream, messages: TALK }), signal: stop }), { name: 'AbortError' });
+    assert.equal(sent.length, 0);
+    // In the middle of it: the list of computers was fetched, and the question no longer goes out.
+    for (const stream of [false, true]) {
+      const c = new AbortController();
+      site.listed = () => c.abort();
+      await assert.rejects(ai.fetch(at, { ...chat({ stream, messages: TALK }), signal: c.signal }), { name: 'AbortError' });
+    }
+    assert.deepEqual([site.carried.length, ai.left()], [0, 1]);
   });
 });
 
@@ -185,34 +226,82 @@ describe('what the window goes by', () => {
     w.tell({ source: opener, origin: APP, data: { got: 1 } });
     w.tell({ source: opener, origin: APP, data: { answers: 20 } });
     assert.deepEqual([said, heard], [[[{ allow: 'ready' }, '*']], [app]]);
-    stop();
-    w.tell({ source: opener, origin: APP, data: { answers: 20 } });
+    // It can't ask for another number once somebody is looking at the first.
+    w.tell({ source: opener, origin: APP, data: { answers: 100 } });
     assert.equal(heard.length, 1);
+    stop();
   });
 
-  it('hands them to that website only, and knows when they did not arrive', async () => {
-    const said: unknown[] = [], opener = { postMessage: (d: unknown, to: string) => said.push([d, to]) }, w = win(opener), p = [pass(1), pass(2)];
-    const ok = hand(app, p.map((x) => ({ ...x, paid: true })), w);
-    assert.deepEqual(said, [[{ allow: 'given', passes: p }, APP]]);
-    w.tell({ source: opener, origin: 'https://evil.example', data: { got: 2 } });
-    w.tell({ source: opener, origin: APP, data: { got: 2 } });
-    assert.equal(await ok, true);
-    const fewer = hand(app, p, w); w.tell({ source: opener, origin: APP, data: { got: 1 } });
-    assert.deepEqual([await fewer, await hand(app, p, w, 20)], [false, false]);
+  /** A window on a key with `left` answers, and an app that answers as `does` says. */
+  const desk = (left: number, does: (m: { allow?: string }) => unknown) => {
+    const s = shelf(), said: { allow?: string; passes?: unknown[] }[] = [], opener = { postMessage: (d: unknown, to: string) => { assert.equal(to, APP); said.push(d as object); const back = does(d as object); if (back) queueMicrotask(() => w.tell({ source: opener, origin: APP, data: back })); } }, w = win(opener);
+    keepList(s, 'k', Array.from({ length: left }, (_, i) => pass(i + 1)));
+    return { s, said, w, opener, go: (n: number, signed = async () => [] as ReturnType<typeof pass>[]) => give({ store: s, line: 'k', app, n, frame: w, signed, waitMs: 30 }) };
+  };
+  const honest = (m: { allow?: string }) => (m.allow === 'there?' ? { here: true } : { got: 1 });
+
+  it('hands over nothing before the app has answered', async () => {
+    const d = desk(5, () => null);
+    setTimeout(() => d.w.tell({ source: d.opener, origin: 'https://evil.example', data: { here: true } }), 5);
+    await assert.rejects(d.go(2), /notes\.example isn\u2019t answering any more\. Nothing was given/);
+    assert.deepEqual([d.said, listOfKey(d.s, 'k')!.length, givenTo(d.s)], [[{ allow: 'there?' }], 5, []]);
   });
 
-  it('takes answers off the list before anybody sees them, from the end, and puts them back whole', () => {
-    const s = shelf(), all = [1, 2, 3, 4, 5].map(pass);
-    keepList(s, 'a', all); keepList(s, 'b', [pass(9)]);
-    assert.deepEqual([takeFrom(s, 'a', 2), listOfKey(s, 'a')!.length, takeFrom(s, 'none', 2)], [all.slice(3), 3, []]);
-    putBack(s, 'a', all.slice(3));
-    assert.deepEqual([listOfKey(s, 'a'), takeFrom(s, 'a', 99).length, listOfKey(s, 'a')], [all, 5, []]);
-    dropList(s, 'a'); dropList(s, 'b');
-    assert.equal(s.m.size, 0);
-    // What can't be written down as gone is not handed out.
-    const stuck = shelf(); keepList(stuck, 'a', all); stuck.setItem = () => { throw new Error('full'); };
-    assert.deepEqual([takeFrom(stuck, 'a', 2), listOfKey(stuck, 'a')!.length], [[], 5]);
-    for (const bad of ['', '{', '[]', '7', 'null']) { const x = shelf(); x.m.set('orrery.lists/1', bad); x.m.set('orrery.given/1', bad); assert.deepEqual([listOfKey(x, 'a'), givenTo(x)], [null, []]); }
+  it('counts them as given from the moment they go out, whatever the app says then', async () => {
+    const silent = desk(5, (m) => (m.allow === 'there?' ? { here: true } : null));
+    assert.equal(await silent.go(2), false);
+    assert.deepEqual([silent.said[1]!.passes!.length, listOfKey(silent.s, 'k')!.length, givenTo(silent.s).map((g) => [g.at, g.answers])], [2, 3, [['notes.example', 2]]]);
+    // What went out and what is left are the whole list, with nothing in both.
+    assert.deepEqual([...silent.said[1]!.passes as { i: string }[], ...listOfKey(silent.s, 'k')!].map((x) => x.i).sort(), Array.from({ length: 5 }, (_, i) => pass(i + 1).i).sort());
+    assert.equal(await desk(5, honest).go(2), true);
+  });
+
+  it('gives nothing, and loses nothing, when another window left fewer than that', async () => {
+    const d = desk(3, honest);
+    await assert.rejects(d.go(4), /another window gave some away/);
+    assert.deepEqual([d.said.length, listOfKey(d.s, 'k')!.length, givenTo(d.s)], [1, 3, []]);
+  });
+
+  it('never hands one number to two apps, also when the key was forgotten and pasted again', async () => {
+    const site = await appSite(), me = await person(site), first = takeFrom(me.store, me.key.line, 20);
+    dropKey(me.store, me.key.line);
+    assert.ok(!JSON.stringify([...me.store.m]).includes(me.key.line.split('-')[2]!));
+    // Two windows had the list signed again: the second does not put back what the first gave away.
+    assert.ok(keepSigned(me.store, me.key.line, await me.again()));
+    const second = takeFrom(me.store, me.key.line, 20);
+    assert.ok(keepSigned(me.store, me.key.line, await me.again()));
+    const third = takeFrom(me.store, me.key.line, 10);
+    assert.deepEqual([new Set([...first, ...second, ...third].map((p) => p.i)).size, listOfKey(me.store, me.key.line)!.length, takeFrom(me.store, me.key.line, 1)], [50, 0, []]);
+    // In a browser that does not know what this one gave, chance keeps the two mostly apart.
+    const all = Array.from({ length: 250 }, (_, i) => pass(i % 250)), there = shelf(), here = shelf();
+    keepList(there, 'k', all); keepList(here, 'k', all);
+    assert.notDeepEqual(takeFrom(there, 'k', 20), takeFrom(here, 'k', 20));
+  });
+
+  it('gives nothing from a browser that keeps nothing', async () => {
+    const d = desk(0, honest), site = await appSite(), me = await person(site);
+    const none = shelf(true);
+    await assert.rejects(give({ store: none, line: me.key.line, app, n: 1, frame: d.w, signed: me.again, waitMs: 30 }), /keeps nothing for this site/);
+    await assert.rejects(give({ store: null, line: me.key.line, app, n: 1, frame: d.w, signed: me.again, waitMs: 30 }), /keeps nothing for this site/);
+    assert.equal(d.said.length, 0);
+    const stuck = shelf(); keepList(stuck, 'a', [pass(1), pass(2)]); stuck.setItem = () => { throw new Error('full'); };
+    assert.deepEqual([takeFrom(stuck, 'a', 1), listOfKey(stuck, 'a')!.length], [[], 2]);
+    for (const bad of ['', '{', '[]', '7', 'null']) { const x = shelf(); for (const n of ['lists', 'given', 'handed']) x.m.set(`orrery.${n}/1`, bad); assert.deepEqual([listOfKey(x, 'a'), givenTo(x)], [null, []]); assert.ok(keepSigned(x, 'a', [pass(1)])); assert.equal(takeFrom(x, 'a', 1).length, 1); }
+    dropList(stuck, 'a');
+  });
+
+  it('takes no press in the first moment, nor right after it came back to the front', async () => {
+    const heard: boolean[] = [], on = new Set<() => void>(), frame = { addEventListener: (_: 'focus', f: () => void) => void on.add(f), removeEventListener: (_: 'focus', f: () => void) => void on.delete(f) }, rest = (ms: number) => new Promise((go) => setTimeout(go, ms));
+    const stop = afterAMoment((x) => heard.push(x), frame, 40);
+    await rest(15); assert.deepEqual(heard, [false]);
+    for (const f of on) f();
+    await rest(30); assert.deepEqual(heard, [false, false]);
+    await rest(30); assert.deepEqual(heard, [false, false, true]);
+    for (const f of on) f();
+    assert.equal(heard.at(-1), false);
+    stop();
+    await rest(60); assert.deepEqual([heard.at(-1), on.size], [false, 0]);
+    assert.ok(TOO_SOON_MS >= 500);
   });
 
   it('writes down who got how many, and forgets it', () => {
@@ -245,19 +334,31 @@ describe('the door for apps on the site', () => {
   });
   it('carries a question from there only with an answer that was paid for', () => {
     const route = read('src/app/api/try/route.ts'), door = route.slice(route.indexOf('async function fromAnApp'), route.indexOf('export const OPTIONS = maySend;'));
-    assert.match(door, /'sealed' in body && inAdvance\(body\.pass\) \? sealed\(req, body\.sealed, body\.pass, body\.more, undefined\) : notFromThere\(\);/);
+    assert.match(door, /if \(!body \|\| !\('sealed' in body\) \|\| !inAdvance\(body\.pass\)\) return notFromThere\(\);/);
+    assert.match(door, /await sealed\(req, body\.sealed, body\.pass, body\.more, undefined, countedAs\(visitor, req\.headers\.get\('origin'\)\)\);\n {2}if \(r\.status === 409\) used\.add\(visitor\);/);
     assert.match(route, /export async function POST\(req: Request\) \{\n {2}if \(fromElsewhere\(req\)\) return readable\(await fromAnApp\(req\)\);\n/);
     // With such an answer it goes to the desk before the visitor's five are looked at.
     const carry = route.slice(route.indexOf('async function sealed(')), paid = carry.indexOf('if (inAdvance(pass)) {');
     assert.ok(paid > 0 && paid < carry.indexOf('allow(') && /^ {4}return /m.test(carry.slice(paid, carry.indexOf('const desk = page(req)'))));
   });
+  it('counts an app by address and website, so none can lock the person out of their own key', () => {
+    const salt = new Uint8Array(16), at = (v: string, o: string | null, x = salt) => networkOf(countedAs(v, o, x)), mine = at('203.0.113.9', APP);
+    assert.match(countedAs('203.0.113.9', APP), /^fd[0-9a-f]{2}(:[0-9a-f]{4}){3}::1$/);
+    assert.equal(mine, at('203.0.113.9', APP));
+    assert.equal(new Set([mine, at('203.0.113.9', 'https://evil.example'), at('203.0.113.10', APP), at('203.0.113.9', null), at('203.0.113.9', APP, new Uint8Array(16).fill(1)), networkOf('203.0.113.9')]).size, 6);
+    assert.equal(visitorAtDesk(countedAs('203.0.113.9', APP, salt)), mine);
+    const u = new UsedAnswers(), t = 1_000_000_000;
+    for (let i = 0; i < USED_AN_HOUR; i++) { assert.equal(u.over('a', t), false); u.add('a', t); }
+    assert.deepEqual([u.over('a', t), u.over('b', t), u.over('a', t + 3_600_001)], [true, false, false]);
+  });
   it('serves both files as they were written, readable from any page', () => {
     assert.equal(read('public/ask.js'), readFileSync(new URL('../src/desk/ask.js', import.meta.url), 'utf8'));
     assert.match(read('next.config.ts'), /\['\/app\.js', '\/ask\.js'\]\.map\(\(source\) => \(\{ source, headers: \[\{ key: 'Access-Control-Allow-Origin', value: '\*' \}/);
   });
-  it('never puts the window in a frame, and takes no press meant for something else', () => {
+  it('never puts the window in a frame, and a press waits for its moment', () => {
     assert.match(read('next.config.ts'), /source: '\/\(\(\?!embed\/box\$\)\.\*\)', headers: \[\{ key: 'Content-Security-Policy', value: "frame-ancestors 'self'" \}\]/);
     assert.match(read('src/components/Allow.tsx'), /disabled=\{!ripe \|\| doing !== null \|\| !n\}/);
+    assert.match(read('src/components/Allow.tsx'), /useEffect\(\(\) => \(app \? afterAMoment\(setRipe, window\) : undefined\), \[app, mine\]\);/);
   });
 });
 

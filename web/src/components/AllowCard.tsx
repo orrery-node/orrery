@@ -7,7 +7,7 @@ const count = (n: number) => n.toLocaleString('en-US');
 const ACROSS: Record<number, number> = { 50: 10, 250: 25, 1000: 40 };
 const dots = (from: number, to: number, across: number) => Array.from({ length: Math.max(0, to - from) }, (_, i) => `M${((from + i) % across) + 0.18} ${Math.floor((from + i) / across) + 0.5}a.32 .32 0 1 0 .64 0a.32 .32 0 1 0-.64 0`).join('');
 
-/** Every answer of a key as a dot, and in green the ones that go to the app. They come off the end. */
+/** Every answer of a key as a dot, and in green as many as go to the app. */
 function Answers({ total, left, n, gone }: { total: number; left: number; n: number; gone: boolean }) {
   const across = ACROSS[total] ?? 25;
   return (
