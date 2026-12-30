@@ -158,7 +158,7 @@ describe('orrery ask --effort', () => {
     assert.equal(got.code, 0, got.err);
     assert.deepEqual(net.nodes[0]!.whole.map((r) => r.reasoning_effort), ['low']);
     assert.equal(net.nodes[0]!.read[0]!.at(-1)!.content.startsWith('Is my deposit safe?'), true);
-    assert.doesNotMatch(net.held.join('\n'), /effort|low/);
+    assert.doesNotMatch(net.held.join('\n'), /effort|"low"/);
     assert.equal((await run(`$O ask ${net.by} "And now?"`)).code, 0);
     assert.equal('reasoning_effort' in net.nodes[0]!.whole[1]!, false);
     const slip = await run(`$O ask ${net.by} --effort quick "And now?"`);

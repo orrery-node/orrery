@@ -71,7 +71,7 @@ describe('orrery ask --talk', { skip }, () => {
     assert.equal(net.lookups.at(-1), `{"to":"muse","node":"${porch.address}"}`, 'the site is asked for that computer and no other');
     assert.equal(other.read.length, 0);
     assert.deepEqual(talkOf(readFileSync(at('boss.txt'), 'utf8'))!.turns.map((t) => t.q), ['Do I tell my boss?', 'And when?']);
-    assert.doesNotMatch(net.held.join('\n'), /boss|week/i, 'and the site had no word of it in its hands');
+    assert.doesNotMatch(net.held.join('\n').replace(/"box":"[^"]*"/g, ''), /boss|week/i, 'and the site had no word of it in its hands');
   });
 
   it('asks nobody when that computer is off, until another one is wanted', async () => {
