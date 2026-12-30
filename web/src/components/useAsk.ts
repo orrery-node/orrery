@@ -15,7 +15,7 @@ import { showPhoto } from './showPhoto';
 type Node = { name: string; address: string; outside: boolean };
 /** What a computer said to a question that another one was asked after it. */
 export type Answer = { text: string; paid: Paid; signed?: Signature | null };
-export type Run = { before: Past['turns']; also: Answer[]; q: string; file: Attached | null; asking: Node | null; reading: boolean; /** Sealed to both of its keys. */ both: boolean; node: (Node & { sealed: Sealing; ms: number }) | null; text: string; paid: Paid | null; /** Where this site says more, when the question was about it. */ pages?: Page[]; /** The day it is from, when it came out of a file. */ opened?: string; /** By the computer that answered. */ signed?: Signature | null; /** What the signatures in an opened file came to: the other computers' first, then each answer's. */ vouched?: Vouch[] };
+export type Run = { before: Past['turns']; also: Answer[]; q: string; file: Attached | null; asking: Node | null; reading: boolean; /** Sealed to both of its keys. */ both: boolean; node: (Node & { sealed: Sealing; ms: number }) | null; text: string; paid: Paid | null; /** Where this site says more, when the question was about it. */ pages?: Page[]; /** The day it is from, when it came out of a file. */ opened?: string; /** Not from a file, but by a link from another device. */ came?: true; /** By the computer that answered. */ signed?: Signature | null; /** What the signatures in an opened file came to: the other computers' first, then each answer's. */ vouched?: Vouch[] };
 export type Status = { online: boolean; providers?: number; spentToday?: string; cap?: string; newModels?: string[]; /** How long each model usually takes to begin, in milliseconds. */ waits?: Record<string, number>; next?: { name: string; address: string; model: string } | null };
 
 /** An answer that came some other way than through useAsk, as a run that a follow-up can go on from. */
@@ -103,7 +103,7 @@ export function useAsk(start: /** An answer that is there already, to go on from
     });
   };
   /** A talk that was saved goes on where it stopped. Whether the file was one. */
-  const openTalk = async (f: File): Promise<boolean> => {
+  const openTalk = async (f: File, came?: true): Promise<boolean> => {
     const talks = import('@/lib/talk');
     if (!(await talks).isTalk(await f.slice(0, 200).text().catch(() => ''))) return false;
     setOpening(true);
@@ -115,7 +115,7 @@ export function useAsk(start: /** An answer that is there already, to go on from
         const { alsoIn, keepBack } = await finder();
         at.file = talk.turns.reduce((x, t) => alsoIn(t.q, x), at.file!.hidden ? at.file! : keepBack(at.file!));
       }
-      setRun((await import('@/lib/talkrun')).runOfTalk(talk));
+      setRun({ ...(await import('@/lib/talkrun')).runOfTalk(talk), ...(came ? { came } : {}) });
       // The talk is there at once, and what its signatures are worth comes under it when the listing has been looked up.
       void import('@/lib/signedby').then((s) => s.vouchedFor(written)).then((vouched) => setRun((x) => (x && (x.before[0]?.q ?? x.q) === talk.turns[0]!.q ? { ...x, vouched } : x)), () => undefined);
       setFile(null);
@@ -128,6 +128,18 @@ export function useAsk(start: /** An answer that is there already, to go on from
       setOpening(false);
     }
     return true;
+  };
+  /** And one that was left here, locked, by another device. */
+  const bring = async (secret: string | null) => {
+    setOpening(true);
+    try {
+      const text = await (await import('@/lib/moved')).fetched(secret);
+      if (!(await openTalk(new File([text], 'talk.txt'), true))) throw new Error('What came with that link is not a talk, so nothing is shown.');
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setOpening(false);
+    }
   };
   /** More months, or another account, for the statement that is there. */
   const addMonths = (fs: File[]) => void take(async () => {
@@ -248,5 +260,5 @@ export function useAsk(start: /** An answer that is there already, to go on from
     setPass(book.current?.held() ?? null);
   };
 
-  return { run, busy: busy || opening, error, missed, status, elapsed, file, over, addFile, addFiles, addMonths, turnAround, addWords, addPasted, removeFile: () => setFile(null), keepBack, paste, ask, follow, other, alone, handOver, clear, pass, hold };
+  return { run, busy: busy || opening, error, missed, status, elapsed, file, over, addFile, addFiles, bring, addMonths, turnAround, addWords, addPasted, removeFile: () => setFile(null), keepBack, paste, ask, follow, other, alone, handOver, clear, pass, hold };
 }

@@ -905,7 +905,8 @@ OpenAI Chat Completions (`/v1/chat/completions`, streaming or not), the OpenAI R
 - [ ] Independent audit
 - [ ] The program's upgrade key behind a multisig with a timelock: no single key can change the settlement program, and an upgrade waits in the open on chain before it takes effect
 - [ ] A question said out loud on orrerynode.com, sealed like a typed one
-- [ ] One private memory on all your devices: a talk begun on the phone goes on at the laptop, and what the site holds in between is a box it has no key for
+- [x] A talk on orrerynode.com goes on on another device: the site holds a locked box for up to ten minutes, and the key is in the link, in the part a browser doesn't send
+- [ ] One private memory on all your devices: what a model should know about you sits on your devices, and goes between them in a box the site has no key to
 - [ ] Private AI inside other people's apps with one line of code, paid by each user's own wallet or key
 - [x] Anthropic Messages API (`/v1/messages`) on the router, tool use included (orrery-node 0.1.3)
 - [x] OpenAI Responses API, MCP server, model aliases, resumed streams, `orrery provider init` (orrery-node 0.1.4)

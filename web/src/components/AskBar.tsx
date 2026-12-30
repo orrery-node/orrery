@@ -13,6 +13,7 @@ import { staying } from '@/lib/veil';
 import KeptBack, { WhatItRead } from './KeptBack';
 import ReadOn from './ReadOn';
 import { SaveAnswer } from './SavePicture';
+import MoveTalk from './MoveTalk';
 import SaveTalk from './SaveTalk';
 import Vouched from './Vouched';
 import { useAsk } from './useAsk';
@@ -105,7 +106,7 @@ export default function AskBar() {
               </p>
               <Link href="/run" className="pill pill--gray">Get paid like this</Link>
               <a className="ghost" href={shareSealed(paid.outside)} title={SHARE_LEAVES_OUT} target="_blank" rel="noopener noreferrer">Share</a>
-              <div className="saves"><SaveAnswer run={run!} /><SaveTalk run={run!} /></div>
+              <div className="saves"><SaveAnswer run={run!} /><SaveTalk run={run!} /><MoveTalk run={run!} /></div>
             </div>
           )}
           {error && <p className="bar__error" role="alert">{error}{alone && <> <button type="button" className="other" disabled={busy} onClick={() => { setOwn(''); void handOver(); }}>Let another computer read the talk and go on</button></>}</p>}

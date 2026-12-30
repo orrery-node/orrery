@@ -94,7 +94,7 @@ describe('the page with a talk out of a file', () => {
   });
 
   it('opens one wherever a file can be dropped, keeps its names here, and asks nobody by itself', () => {
-    const use = src('components/useAsk.ts'), open = use.slice(use.indexOf('const openTalk'), use.indexOf('/** More months'));
+    const use = src('components/useAsk.ts'), open = use.slice(use.indexOf('const openTalk'), use.indexOf('/** And one that was left here'));
     assert.match(use, /const addFile = \(f: File\) => void openTalk\(f\)\.then/);
     assert.match(open, /at\.file = talk\.turns\.reduce\(\(x, t\) => alsoIn\(t\.q, x\), at\.file!\.hidden \? at\.file! : keepBack\(at\.file!\)\);/);
     assert.doesNotMatch(open, /send\(|fetch/);

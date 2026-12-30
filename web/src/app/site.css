@@ -664,6 +664,58 @@
 .saves .save1 {
   margin-top: 0;
 }
+/* A talk that goes on on another device: the code, and the link to send */
+.move {
+  flex-basis: 100%;
+  min-width: 0;
+}
+.move:empty {
+  display: none;
+}
+.move p {
+  margin: 0;
+  max-width: 56ch;
+  font-size: 15px;
+  line-height: 24px;
+  color: var(--fg-2);
+}
+.move__it {
+  display: flex;
+  align-items: flex-start;
+  gap: 24px;
+  padding: 24px 0 8px;
+  border-top: 1px solid var(--line);
+}
+.move__it svg {
+  flex: none;
+  width: 184px;
+  height: 184px;
+  border-radius: 8px;
+}
+.move .move__how {
+  font-size: 18px;
+  font-weight: 500;
+  color: var(--fg);
+}
+.move__send {
+  display: flex;
+  gap: 8px;
+  margin: 12px 0 16px;
+}
+.move .move__fine {
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--fg-3);
+}
+@media (max-width: 640px) {
+  .move__it {
+    flex-direction: column;
+    gap: 16px;
+  }
+  .move__it--phone {
+    flex-direction: column-reverse;
+  }
+}
 .save1 label {
   display: flex;
   align-items: center;

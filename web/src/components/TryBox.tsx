@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { fromAddress } from '@/lib/addressbar';
+import { fromLink } from '@/lib/moved';
 import { fromPage } from '@/lib/thispage';
 import { SHARE_LEAVES_OUT, shareSealed } from '@/lib/live';
 import { questionsFor } from '@/lib/attach';
@@ -15,6 +16,7 @@ import LookedUp from './LookedUp';
 import ReadOn from './ReadOn';
 import { useAsk, type Run } from './useAsk';
 import { SaveAnswer } from './SavePicture';
+import MoveTalk from './MoveTalk';
 import SaveTalk, { OpenTalk } from './SaveTalk';
 import Vouched from './Vouched';
 import Words from './Words';
@@ -34,7 +36,7 @@ export default function TryBox({ mail = false, contract = false, statement = fal
   const [own, setOwn] = useState('');
   const [model, setModel] = useState<string | null>(first);
   const [more, setMore] = useState(''), [all, setAll] = useState(false);
-  const { run, busy, error, missed, status, elapsed, file, over, addFile, addFiles, addMonths, turnAround, addWords, addPasted, removeFile, keepBack, paste: pasteLong, ask: send, follow, other, alone, handOver, clear, pass, hold } = useAsk(start, first);
+  const { run, busy, error, missed, status, elapsed, file, over, addFile, addFiles, bring, addMonths, turnAround, addWords, addPasted, removeFile, keepBack, paste: pasteLong, ask: send, follow, other, alone, handOver, clear, pass, hold } = useAsk(start, first);
   const box = useRef<HTMLDivElement>(null), now = useRef<HTMLDivElement>(null);
 
   // /network sends people here with a model in the address, once the site says it can be asked.
@@ -58,6 +60,11 @@ export default function TryBox({ mail = false, contract = false, statement = fal
   useEffect(() => fromAddress((q, typed) => {
     setOwn(q);
     if (typed) ask(q);
+  }), []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // A talk that was had on another device, by its link.
+  useEffect(() => fromLink((secret) => {
+    void bring(secret).then(() => box.current?.scrollIntoView({ block: 'start', behavior: 'instant' }));
   }), []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The words of the page somebody was reading, from the bookmark. They wait here for a question.
@@ -183,7 +190,7 @@ export default function TryBox({ mail = false, contract = false, statement = fal
           <div ref={now} />
           <h2>{run.q}</h2>
           {run.file && <><FileName file={run.file} asked={run.q} /><WhatItRead file={run.file} asked={run.q} /></>}
-          {run.opened && <p className="ask__opened">Saved on {run.opened}. <Link href={`/address/${run.paid!.provider.address}`}>{run.paid!.provider.name}</Link> answered with {run.paid!.model}, and your next question goes back to it with the talk, sealed.</p>}
+          {run.opened && <p className="ask__opened">{run.came ? <>This talk came over from another device, and its link is used up. If somebody else sent you that link, the words here are theirs.</> : <>Saved on {run.opened}.</>} <Link href={`/address/${run.paid!.provider.address}`}>{run.paid!.provider.name}</Link> answered with {run.paid!.model}, and your next question goes back to it with the talk, sealed.</p>}
           {!run.opened && <ol className="ask__way">
             <li className={run.node || reading ? 'is-done' : 'is-now'}>
               <b>{run.node || reading ? (reading || run.node?.sealed ? 'Sealed' : 'Sent') : 'Sending'}</b>
@@ -225,7 +232,7 @@ export default function TryBox({ mail = false, contract = false, statement = fal
                   <> The money is locked for it on Solana in <a className="num" href={`https://solscan.io/account/${run.paid.channel.address}`} target="_blank" rel="noopener noreferrer">{short(run.paid.channel.address)}</a>, ${run.paid.channel.signed} signed to it so far.</>
                 )}
               </p>
-              <div className="saves"><SaveAnswer run={run} /><SaveTalk run={run} /></div>
+              <div className="saves"><SaveAnswer run={run} /><SaveTalk run={run} /><MoveTalk run={run} /></div>
               <div className="cta">
                 <button type="button" className="pill pill--gray" onClick={again}>Ask something else</button>
                 <Link href="/run" className="pill pill--gray">Get paid like this</Link>
