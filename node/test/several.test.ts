@@ -155,7 +155,7 @@ describe('/models', () => {
 
   it('goes on with one of the answers, with the computer that gave it and nobody else, and keeps the rest', () => {
     const box = src('components/AskSeveral.tsx'), one = src('components/TryBox.tsx'), use = src('components/useAsk.ts');
-    assert.match(box, /<TryBox key=\{talk\.model\} start=\{talk\.run\} onAgain=\{over\} \/>/);
+    assert.match(box, /<TryBox key=\{talk\.model\} start=\{talk\.run\} away=\{!talking\} onAgain=\{over\} \/>/);
     assert.match(box, /run: runOf\(asked!\.q, \{ text, paid \}, cells\[model\]\?\.both\)/);
     assert.match(one, /= useAsk\(start, first\);/);
     assert.match(use, /useState<Run \| null>\(start\)/);

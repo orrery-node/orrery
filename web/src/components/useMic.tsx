@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { earOf, getLanguage, hears, listen, nameOf, type Ended, type Hears, type Listening } from '@/lib/aloud';
 
 const OFF = 'The microphone is off. Read it through, then press Ask.';
@@ -22,7 +22,7 @@ let known: Hears | 'nothing' | null = null;
  * browser that has a way to do that on the device itself. Where it then turns out that it can't, the microphone never goes on. */
 export function useMic(value: string, set: (v: string) => void, { most = 400, off = false }: { most?: number; off?: boolean } = {}) {
   const [can, setCan] = useState(false), [lang, setLang] = useState(''), [at, setAt] = useState<'idle' | 'looking' | 'ask' | 'getting' | 'opening' | 'on'>('idle'), [says, setSays] = useState<string | null>(null), [heard, setHeard] = useState('');
-  const ear = useRef<Listening | null>(null), away = useRef(false), button = useRef<HTMLButtonElement>(null), blocked = useRef(off);
+  const ear = useRef<Listening | null>(null), away = useRef(false), button = useRef<HTMLButtonElement>(null), fetchIt = useRef<HTMLButtonElement>(null), blocked = useRef(off), changed = useRef(0), why = useId();
   blocked.current = off;
 
   useEffect(() => {
@@ -31,13 +31,16 @@ export function useMic(value: string, set: (v: string) => void, { most = 400, of
     return () => { away.current = true; ear.current?.drop(); };
   }, []);
   /** Whoever types, asks, goes elsewhere on the page or turns to another tab is not speaking to this field. */
-  const typed = () => ear.current?.drop();
+  const typed = () => { changed.current++; ear.current?.drop(); };
   useEffect(() => { if (off) { typed(); setHeard(''); setSays(null); setAt((x) => (x === 'ask' ? 'idle' : x)); } }, [off]);
   useEffect(() => {
     const hidden = () => { if (document.hidden) typed(); };
     document.addEventListener('visibilitychange', hidden);
     return () => document.removeEventListener('visibilitychange', hidden);
   }, []);
+
+  // The question about the download is where the keyboard is, unless somebody has gone on to something else.
+  useEffect(() => { if (at === 'ask' && document.activeElement === button.current) fetchIt.current?.focus(); }, [at]);
 
   const start = (h: Hears) => {
     const before = value.trim();
@@ -72,17 +75,18 @@ export function useMic(value: string, set: (v: string) => void, { most = 400, of
     setSays(null);
     if (!known) {
       setAt('looking');
-      known = (await hears(window, navigator.languages)) ?? 'nothing';
+      const was = changed.current;
+      try { known = (await hears(window, navigator.languages)) ?? 'nothing'; } catch { /* No answer this time. */ }
       if (away.current) return;
       setAt('idle');
+      if (!known) return setSays(SAYS.failed);
+      // A moment has gone by. Somebody who has typed, asked or left in the meantime is not speaking.
+      if (known !== 'nothing' && (changed.current !== was || blocked.current || document.hidden)) return;
     }
     if (known === 'nothing') {
       setCan(false);
-      setSays(CANT);
-      return button.current?.form?.querySelector('input')?.focus();
+      return setSays(CANT);
     }
-    // A moment has gone by. Somebody who has asked or left in the meantime is not speaking.
-    if (blocked.current || document.hidden) return;
     setLang(nameOf(known.lang));
     if (known.here) start(known);
     else setAt('ask');
@@ -90,7 +94,7 @@ export function useMic(value: string, set: (v: string) => void, { most = 400, of
   const get = async () => {
     setAt('getting');
     button.current?.focus();
-    const ok = known !== 'nothing' && !!known && (await getLanguage(window, known)), now = ok ? await hears(window, navigator.languages) : null;
+    const ok = known !== 'nothing' && !!known && (await getLanguage(window, known)), now = ok ? await hears(window, navigator.languages).catch(() => null) : null;
     if (now) known = now;
     if (away.current) return;
     setAt('idle');
@@ -101,9 +105,9 @@ export function useMic(value: string, set: (v: string) => void, { most = 400, of
   const on = at === 'on' || at === 'opening', waits = at === 'looking' || at === 'getting', shown = heard && heard === value ? heard : '';
   return {
     typed,
-    button: can && (
+    button: can && known !== 'nothing' && (
       // While it looks or fetches it keeps the focus it was pressed with, so it isn't switched off.
-      <button ref={button} type="button" className="att__add mic" data-on={on || undefined} aria-disabled={waits || undefined} aria-label={on ? 'Stop listening' : 'Say it out loud'} title={on ? 'Stop listening' : 'Say it out loud. Your browser writes it down on this device'} disabled={off} onClick={() => void press()}>
+      <button ref={button} type="button" className="att__add mic" data-on={on || undefined} aria-disabled={waits || undefined} aria-label={on ? 'Stop listening' : 'Say it out loud'} title={on ? 'Stop listening' : 'Say it out loud. Your browser writes it down on this device'} disabled={off} onKeyDown={(e) => { if (e.repeat) e.preventDefault(); }} onClick={() => void press()}>
         {on
           ? <svg viewBox="0 0 20 20" width="20" height="20" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="8" height="8" rx="1.5" /></svg>
           : <svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="7.5" y="2.5" width="5" height="9" rx="2.5" /><path d="M4.5 9.5a5.5 5.5 0 0 0 11 0M10 15v2.5" /></svg>}
@@ -121,9 +125,9 @@ export function useMic(value: string, set: (v: string) => void, { most = 400, of
         </div>
         {at === 'ask' && (
           <>
-            <p>Your browser can write down what you say on this device, and your voice doesn&apos;t have to leave it. For that it needs {lang}, once, from whoever makes your browser.</p>
+            <p id={why}>Your browser can write down what you say on this device, and your voice doesn&apos;t have to leave it. For that it needs {lang}, once, from whoever makes your browser.</p>
             <div className="notes__do">
-              <button type="button" className="pill" autoFocus onClick={() => void get()}>Get {lang}</button>
+              <button ref={fetchIt} type="button" className="pill" aria-describedby={why} onClick={() => void get()}>Get {lang}</button>
               <button type="button" className="pill pill--gray" onClick={() => { setAt('idle'); button.current?.focus(); }}>Not now</button>
             </div>
           </>

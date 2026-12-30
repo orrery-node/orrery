@@ -564,11 +564,12 @@
   cursor: pointer;
   transition: color 0.2s ease, background 0.2s ease;
 }
-.att__add:hover:not(:disabled) {
+.att__add:hover:not(:disabled, [aria-disabled]) {
   color: var(--fg);
   background: var(--ground-3);
 }
-.att__add:disabled {
+.att__add:disabled,
+.att__add[aria-disabled] {
   color: var(--fg-3);
   cursor: default;
 }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it, mock } from 'node:test';
-import { earOf, getLanguage, hears, lineOf, listen, nameOf, QUIET_MS, readOut, tellsVoices, tongues, toReadIn, toSay, voiceFor, writtenIn, type Ended, type Hears } from '../../web/src/lib/aloud.ts';
+import { earOf, getLanguage, hears, lineOf, listen, nameOf, QUIET_MS, readOut, tellsVoices, tongues, toReadIn, toSay, Unsure, voiceFor, writtenIn, type Ended, type Hears } from '../../web/src/lib/aloud.ts';
 
 const src = (f: string) => readFileSync(new URL(`../../web/src/${f}`, import.meta.url), 'utf8');
 
@@ -68,6 +68,9 @@ describe('a question said out loud', () => {
     assert.deepEqual(await hears(b.w, ['ko-KR']), { lang: 'en-US', here: true, well: true });
     assert.equal(await hears(browser({}).w, ['ko-KR']), null);
     assert.deepEqual(await hears(browser({ 'en-US': 'available' }, { poor: true }).w, ['en-US']), { lang: 'en-US', here: true, well: false });
+    // A browser that had no answer has not said no.
+    const w = { SpeechRecognition: class extends browser({}).w.SpeechRecognition { static override available() { return Promise.reject(new Error('busy')); } } };
+    await assert.rejects(() => hears(w, ['en-US']), Unsure);
     assert.ok(b.log.length > 3);
     for (const l of b.log) assert.match(l, /^available \S+ true /);
   });
@@ -126,7 +129,8 @@ describe('a question said out loud', () => {
       stuck.rec.slow = [];
       stuck.rec.hear('one');
       stuck.stop();
-      // The last words don't buy it another eight seconds.
+      // The last words don't buy it another eight seconds, and neither does a yes that comes late.
+      stuck.rec.yes();
       stuck.rec.hear('one two');
       mock.timers.tick(2_000);
       assert.deepEqual([stuck.ends, b.log.at(-1)], [['done'], 'abort']);
@@ -189,7 +193,7 @@ describe('a question said out loud', () => {
     const box = src('components/TryBox.tsx'), mic = src('components/useMic.tsx'), lib = src('lib/aloud.ts');
     assert.match(box, /const mic = useMic\(own, setOwn, [^;]*, micMore = useMic\(more, setMore, /);
     for (const x of ['{mic.button}', '{mic.line}', '{micMore.button}', '{run.paid && micMore.line}']) assert.ok(box.includes(x), x);
-    assert.match(mic, /button: can && \(/);
+    assert.match(mic, /button: can && known !== 'nothing' && \(/);
     assert.match(mic, /line: \(can \|\| says\) && \(/);
     // Nothing asks by itself, nothing is kept, and nothing here could send a sound anywhere.
     assert.doesNotMatch(mic + lib, /fetch\(|XMLHttp|WebSocket|MediaRecorder|getUserMedia|localStorage|sessionStorage|sendBeacon/);
@@ -197,7 +201,7 @@ describe('a question said out loud', () => {
     // Off when somebody types, asks, turns to another tab, leaves the page, or puts the talk out of sight.
     assert.match(mic, /if \(document\.hidden\) typed\(\)/);
     assert.match(mic, /away\.current = true; ear\.current\?\.drop\(\);/);
-    assert.match(mic, /if \(blocked\.current \|\| document\.hidden\) return;/);
+    assert.match(mic, /changed\.current !== was \|\| blocked\.current \|\| document\.hidden\)\) return;/);
     for (const x of ['mic.typed(); setOwn(e.target.value)', 'micMore.typed(); setMore(e.target.value)', 'off: unseen || busy || status?.online === false || !!run', 'off: unseen || busy || !run?.paid']) assert.ok(box.includes(x), x);
     assert.match(src('components/AskSeveral.tsx'), /<TryBox [^>]*away=\{!talking\}/);
     // Asking a browser before anybody pressed brings some of them down.
@@ -234,6 +238,22 @@ describe('an answer read out', () => {
       ['pl', 'Nie, to jest zwyk\u0142e zu\u017cycie i nie musisz za to p\u0142aci\u0107.'], ['hu', 'Nem, ez csak kop\u00e1s, \u00e9s azt nem kell kifizetni.'], ['ro', 'Nu, este o uzur\u0103 normal\u0103 \u0219i nu trebuie s\u0103 pl\u0103ti\u021bi pentru ea.'],
       ['ar', '\u0646\u0639\u0645\u060c \u0648\u0644\u0643\u0646 \u0641\u0642\u0637 \u0644\u0644\u0623\u0636\u0631\u0627\u0631 \u0627\u0644\u062d\u0642\u064a\u0642\u064a\u0629.'], ['fa', '\u0628\u0644\u0647\u060c \u0648\u0644\u06cc \u0641\u0642\u0637 \u0628\u0631\u0627\u06cc \u062e\u0633\u0627\u0631\u062a \u06a9\u0647 \u067e\u0631\u062f\u0627\u062e\u062a \u0645\u06cc \u06a9\u0646\u06cc\u062f.'], ['ur', '\u062c\u06cc \u06c1\u0627\u06ba\u060c \u0644\u06cc\u06a9\u0646 \u0635\u0631\u0641 \u0646\u0642\u0635\u0627\u0646 \u06a9\u06d2 \u0644\u06cc\u06d2\u06d4'],
     ] as const) assert.equal(writtenIn(t), lang, t);
+    for (const [lang, t] of [
+      ['da', 'Ja, men kun for skader.'], ['da', 'Nej, det kan tage en m\u00e5ned.'], ['da', 'Nej, men du kan bede udlejer om en kvittering.'], ['nb', 'Nei, det er ikke lov. Du har rett til en kvittering.'],
+      ['it', 'No, il locatore paga caldaia e tubi.'], ['en', 'It\u2019s a landlord\u2019s job to do repairs.'], ['en', 'You\u2019ve got until Friday. They\u2019ve said so.'],
+      ['es', '\u00bfMi casero puede subir la renta de mi casa?'], ['nb', 'Kan utleier beholde depositumet for en ripe i gulvet?'],
+    ] as const) assert.ok([lang, lang === 'da' ? 'nb' : lang === 'nb' ? 'da' : lang].includes(writtenIn(t)!), `${t} ${writtenIn(t)}`);
+    // Half Spanish by its common words: it may leave that open, and then the question says.
+    assert.equal(writtenIn('No, ha diritto a un rimborso.') ?? 'it', 'it');
+    assert.equal(toReadIn('No, ha diritto a un rimborso.', 'Il locatore pu\u00f2 tenere la cauzione per un graffio?'), 'it');
+    // What the reader's browser speaks tips it.
+    assert.equal(writtenIn('Nei, det er ikke lov. Du har rett til en kvittering.', ['no', 'en-US']), 'nb');
+    assert.equal(writtenIn('Nej, det kan tage en m\u00e5ned.', ['da-DK']), 'da');
+  });
+
+  it('has every word once in a list', () => {
+    const lists = /const COMMON[^]*?\n\};/.exec(src('lib/aloud.ts'))![0];
+    for (const [, lang, list] of lists.matchAll(/(\w\w): '([^']*)'/g)) { const w = list!.split(' '); assert.deepEqual(w.filter((x, i) => w.indexOf(x) !== i), [], lang); }
   });
 
   it('goes by the question when the answer is too short to say, and by the words and not the code in it', () => {
@@ -241,6 +261,11 @@ describe('an answer read out', () => {
     assert.equal(toReadIn('Ja.', 'Muss ich das bezahlen, wenn es nicht im Vertrag steht?'), 'de');
     assert.equal(toReadIn('Austin', '\ud14d\uc0ac\uc2a4\uc758 \uc8fc\ub3c4\ub294?'), 'en');
     assert.equal(toReadIn('42', 'How many?'), null);
+    assert.equal(toReadIn('S\u00ed.', '\u00bfMi casero puede subir la renta de mi casa?'), 'es');
+    assert.equal(toReadIn('Yes, he can. Ask him.', ''), 'en');
+    // A language with no list here is not read out as if it were English.
+    assert.equal(toReadIn('Hindi, maliban kung may sira ang sahig na higit pa sa karaniwang gasgas mula sa araw-araw na paggamit nito.', 'Puwede ba niyang itago ang deposito?'), null);
+    assert.equal(toReadIn('M\u00f5\u00f5bli eest jah.', ''), null);
     // Letters nobody here has a list for are not read by an English voice.
     assert.equal(toReadIn('\u10d3\u10d8\u10d0\u10ee', 'Is it?'), null);
     const code = '\uc774 \ucf54\ub4dc\ub97c \uc4f0\uc138\uc694.\n\n```js\nfor (const it of list) if (it.is) do_to(it, that, the, and, for, with, your);\n```\n\uadf8\ub7ec\uba74 \ub429\ub2c8\ub2e4.';
@@ -260,8 +285,10 @@ describe('an answer read out', () => {
     assert.equal(voiceFor([voice('en', 'en_US')], 'en')!.name, 'en');
     // One that doesn't say where it is counts as elsewhere.
     assert.equal(voiceFor([{ name: 'x', lang: 'en-US' } as never], 'en'), null);
-    assert.equal(tellsVoices('Mozilla/5.0 (Linux; Android 16; Pixel 10) AppleWebKit/537.36 Chrome/158.0.0.0 Mobile Safari/537.36'), false);
-    assert.equal(tellsVoices('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/158.0.0.0 Safari/537.36'), true);
+    assert.equal(tellsVoices('Mozilla/5.0 (Linux; Android 16; Pixel 10) AppleWebKit/537.36 Chrome/158.0.0.0 Mobile Safari/537.36', []), false);
+    assert.equal(tellsVoices('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/158.0.0.0 Safari/537.36', v), true);
+    // A tablet that says it is a computer.
+    assert.equal(tellsVoices('Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/158.0.0.0 Safari/537.36', [voice('English United States', 'en_US')]), false);
   });
 
   it('says the words and not the marks', () => {
@@ -269,7 +296,9 @@ describe('an answer read out', () => {
     assert.deepEqual(lines, ['What to do', 'Yes, he can keep some of it. See the rule or texaslawhelp.org.', 'Ask in writing', 'Keep a copy', 'Item, Amount', 'Paint, $120', 'There is code here.', 'That is all.']);
     assert.deepEqual(toSay('```\nnever closed\nand on', 'There is code here.'), ['There is code here.']);
     // Code on one line opens nothing: the rest of the answer is still said.
-    assert.deepEqual(toSay('```npm install```\nThen start it.').at(-1), 'Then start it.');
+    assert.deepEqual(toSay('```npm install```\nThen start it.'), ['npm install', 'Then start it.']);
+    assert.deepEqual(toSay('| Item | Cost |\n|---|---|\n| paint<br>nails | **$12** |\n\n<b>Keep</b> the <i>receipt</i>.'), ['Item, Cost', 'paint, nails, $12', 'Keep the receipt.']);
+    assert.deepEqual(toSay('See https://en.wikipedia.org/wiki/Lien_(law). It is short.'), ['See en.wikipedia.org. It is short.']);
     // An address ends where its letters do, and what comes right after it is said.
     assert.deepEqual(toSay('\u8a73\u3057\u304f\u306fhttps://www.nta.go.jp/taxes/\u3092\u898b\u3066\u304f\u3060\u3055\u3044\u3002\u7533\u544a\u306f\u4e09\u6708\u3067\u3059\u3002').join(''), '\u8a73\u3057\u304f\u306fnta.go.jp\u3092\u898b\u3066\u304f\u3060\u3055\u3044\u3002\u7533\u544a\u306f\u4e09\u6708\u3067\u3059\u3002');
     assert.deepEqual(toSay('Start at **https://a.com/x**, then <https://b.org/y?z=1>. Or `https://c.net:8080`!'), ['Start at a.com, then b.org. Or c.net!']);
@@ -345,7 +374,7 @@ describe('an answer read out', () => {
     const c = src('components/ReadAloud.tsx');
     assert.match(c, /if \(!voice\) return null;/);
     assert.match(c, /u\.voice = voice;/);
-    assert.match(c, /!tellsVoices\(navigator\.userAgent\)/);
+    assert.match(c, /tellsVoices\(navigator\.userAgent, all\) \? voiceFor/);
     assert.match(c, /if \(away\) quiet\(\)/);
     assert.match(c, /aria-live="off"/);
     assert.doesNotMatch(c, /fetch|localStorage/);

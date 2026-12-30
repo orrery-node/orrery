@@ -8,10 +8,11 @@ export default function ReadAloud({ text, asked, away = false }: { text: string;
   const [voice, setVoice] = useState<SpeechSynthesisVoice | null>(null), [on, setOn] = useState(false);
   const stop = useRef<(() => void) | null>(null);
   useEffect(() => {
-    const speech = window.speechSynthesis as SpeechSynthesis | undefined, lang = toReadIn(toSay(text).join(' '), asked);
+    const speech = window.speechSynthesis as SpeechSynthesis | undefined, lang = toReadIn(toSay(text).join(' '), asked, navigator.languages);
     setVoice(null);
-    if (!speech || !lang || !tellsVoices(navigator.userAgent)) return;
-    const find = () => setVoice(voiceFor(speech.getVoices(), lang, navigator.languages));
+    if (!speech || !lang) return;
+    // Once there is one it stays: a list that is empty for a moment must not take the stop button away.
+    const find = () => { const all = speech.getVoices(), v = tellsVoices(navigator.userAgent, all) ? voiceFor(all, lang, navigator.languages) : null; if (v) setVoice(v); };
     find();
     // Some browsers have the list only a moment later.
     speech.addEventListener?.('voiceschanged', find);

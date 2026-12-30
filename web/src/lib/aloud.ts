@@ -33,18 +33,23 @@ export function tongues(asked: readonly string[]): string[] {
   return [...new Set([...out, 'en-US'])];
 }
 
+/** What was asked and answered with a fault, which says nothing about next time. */
+export class Unsure extends Error {}
 export type Hears = { lang: string; /** The language is on this device already, or the browser has to get it first. */ here: boolean; well: boolean };
-/** What this browser can write down on the device itself, or null. Asking it sends nothing anywhere. */
+/** What this browser can write down on the device itself, or null. Asking it sends nothing anywhere. Throws `Unsure` when it
+ * had no answer. */
 export async function hears(w: unknown, asked: readonly string[]): Promise<Hears | null> {
   const E = earOf(w);
   if (!E) return null;
+  let fault = false;
   for (const lang of tongues(asked)) {
     for (const well of [true, false]) {
-      const is = await E.available(optionsFor({ lang, well })).catch(() => 'unavailable');
+      const is = await E.available(optionsFor({ lang, well })).catch(() => { fault = true; return 'unavailable'; });
       if (is === 'available') return { lang, here: true, well };
       if (is === 'downloadable' || is === 'downloading') return { lang, here: false, well };
     }
   }
+  if (fault) throw new Unsure();
   return null;
 }
 const optionsFor = ({ lang, well }: Pick<Hears, 'lang' | 'well'>): Options => ({ langs: [lang], processLocally: true, ...(well && { quality: 'dictation' as const }) });
@@ -98,7 +103,7 @@ export function listen(w: unknown, { lang, well }: Hears, on: { open?(): void; w
   if (well && 'quality' in r) r.quality = 'dictation';
   r.continuous = r.interimResults = true;
   // Not before: until somebody has said yes to the microphone, nobody is silent.
-  r.onstart = () => { on.open?.(); quiet(); };
+  r.onstart = () => { if (!closing) { on.open?.(); quiet(); } };
   r.onresult = (e) => {
     const line = lineOf(e.results, lang);
     // A cough or a door is a result too, and no word.
@@ -117,12 +122,12 @@ export function listen(w: unknown, { lang, well }: Hears, on: { open?(): void; w
 // ---- And the other way: an answer read out ----
 
 const COMMON: Record<string, string> = {
-  en: 'a i the and is of to that you it are for not with your in on can do have this he she they be or if but my we was at as so will would what has by from which there should no only',
-  es: 'de la en un y el los las que una por para con del est\u00e1 su es no lo se al si m\u00e1s pero usted puede tiene como', fr: 'de la un \u00e0 il elle les des est une vous pour dans qui pas votre le et du en sur que ce au je ne mais si par sont avec peut',
-  de: 'der die und ist das nicht ein sie mit den f\u00fcr zu in ich es auf eine dem im von aber wenn oder auch nur noch ohne wird sind kann', it: 'di la un in che per una sono non il della \u00e8 con del le si lo gli da pi\u00f9 ma se anche pu\u00f2 come',
-  pt: 'de a o e do da em um uma n\u00e3o que para com os s\u00e3o voc\u00ea no na se por mais \u00e9 mas pode tem como', nl: 'de het een van niet dat en zijn u voor met is in op te ik je ze maar als of ook kan wordt',
-  pl: 'nie jest si\u0119 \u017ce na do w i z to jak o od ale czy po dla', sv: 'och att det \u00e4r som en inte f\u00f6r med du av den p\u00e5 i jag till om har men', da: 'og at det er som en ikke for med du af den p\u00e5 jeg til har hvad dig mig men efter',
-  nb: 'og at det er som en ikke for med du av den p\u00e5 jeg til har hva deg meg men etter', fi: 'ja on ei se ett\u00e4 joka mutta tai ovat kun sen voi h\u00e4n jos ole',
+  en: 'a i the and is of to that you it are for not with your in on can do have this he she they be or if but my we was at as so will would what has by from which there should no only did does been their when who',
+  es: 'de la en un y el los las que una por para con del est\u00e1 su es no lo se al si m\u00e1s pero usted puede tiene como a o mi te ha s\u00ed', fr: 'de la un \u00e0 il elle les des est une vous pour dans qui pas votre le et du en sur que ce au je ne mais si par sont avec peut a on te',
+  de: 'der die und ist das nicht ein sie mit den f\u00fcr zu in ich es auf eine dem im von aber wenn oder auch nur noch ohne wird sind kann ja so was wir ihr wie man', it: 'di la un in che per una sono non il della \u00e8 con del le si lo gli da pi\u00f9 ma se anche pu\u00f2 come e a o mi ha ti ci no',
+  pt: 'de a o e do da em um uma n\u00e3o que para com os s\u00e3o voc\u00ea no na se por mais \u00e9 mas pode tem como as ao ou', nl: 'de het een van niet dat en zijn u voor met is in op te ik je ze maar als of ook kan wordt ja om',
+  pl: 'nie jest si\u0119 \u017ce na do w i z to jak o od ale czy po dla', sv: 'och att det \u00e4r som en inte f\u00f6r med du av den p\u00e5 i jag till om har men ja kan ha s\u00e5 eller ett ska', da: 'og at det er som en ikke for med du af den p\u00e5 jeg til har hvad dig mig men efter ja kan kun der om s\u00e5 eller nej inden noget bare i et skal m\u00e5 ved',
+  nb: 'og at det er som en ikke for med du av den p\u00e5 jeg til har hva deg meg men etter ja kan kun der om ha s\u00e5 eller nei innen noe bare i et skal m\u00e5 ved', fi: 'ja on ei se ett\u00e4 joka mutta tai ovat kun sen voi h\u00e4n jos ole',
   cs: 'a je se \u017ee na v to nen\u00ed pro s jak kter\u00fd do by ale nebo', hu: 'a az \u00e9s hogy nem egy is van meg ez ha de csak vagy', ro: '\u0219i de la nu este \u00een cu pentru care o s\u0103 un mai din pe dar', tr: 'bir ve bu i\u00e7in ile de da de\u011fil olarak en mi ne \u00e7ok ama',
   vi: 'l\u00e0 c\u1ee7a v\u00e0 kh\u00f4ng c\u00f3 cho b\u1ea1n m\u1ed9t \u0111\u01b0\u1ee3c c\u00e1c', id: 'yang dan tidak untuk ini dari anda dengan di itu ke bisa akan atau',
 };
@@ -136,21 +141,28 @@ const LETTERS: [string, RegExp, number][] = [
   ['ur', /[\u0679\u0688\u0691\u06ba\u06be\u06c1\u06d2]/g, 0.03], ['fa', /[\u067e\u0686\u0698\u06a9\u06af\u06cc]/g, 0.03], ['ar', /[\u0600-\u06ff]/g, 0.4], ['hi', /[\u0900-\u097f]/g, 0.4], ['el', /[\u0370-\u03ff]/g, 0.4],
   ['uk', /[\u0456\u0457\u0454\u0491]/g, 0.02], ['ru', /[\u0400-\u04ff]/g, 0.4],
 ];
-/** The language a text is written in, by its letters and its commonest words. Null when they don't say. */
-export function writtenIn(text: string): string | null {
-  const t = text.slice(0, 4_000).toLowerCase(), letters = (t.match(/\p{L}/gu) ?? []).length;
+/** The language a text is written in, by its letters and its commonest words. Null when they don't say. The languages of
+ * whoever reads count for more: that is what most answers are in. */
+export function writtenIn(text: string, asked: readonly string[] = []): string | null {
+  // What is left of "it's" and "you've" is a word in some other language.
+  const t = text.slice(0, 4_000).toLowerCase().replace(/(\p{L})['\u2019](?:s|t|re|ve|ll|d|m)(?!\p{L})/gu, '$1'), letters = (t.match(/\p{L}/gu) ?? []).length;
   if (!letters) return null;
   for (const [lang, re, share] of LETTERS) if ((t.match(re) ?? []).length / letters > share) return lang;
+  const theirs = new Set(asked.map((a) => { const b = a.toLowerCase().split(/[-_]/)[0]!; return b === 'no' || b === 'nn' ? 'nb' : b; }));
   const score = new Map<string, { n: number; of: Set<string> }>(), words = t.match(/\p{L}+/gu)!;
-  for (const w of words) for (const [lang, n] of WORTH.get(w) ?? []) { const s = score.get(lang) ?? { n: 0, of: new Set() }; s.n += n; s.of.add(w); score.set(lang, s); }
+  for (const w of words) for (const [lang, n] of WORTH.get(w) ?? []) { const s = score.get(lang) ?? { n: 0, of: new Set() }; s.n += theirs.has(lang) ? n * 1.5 : n; s.of.add(w); score.set(lang, s); }
   const [first, second] = [...score].sort((a, b) => b[1].n - a[1].n);
-  // One word alone says nothing: "ja" is yes in one language and and in another.
-  return first && first[1].of.size > 1 && first[1].n >= Math.max(0.7, words.length * 0.04) && first[1].n >= (second?.[1].n ?? 0) * 1.25 ? first[0] : null;
+  if (!first || first[1].of.size < 2 || first[1].n < Math.max(0.7, words.length * 0.04)) return null;
+  // Danish and Norwegian share nearly every common word. Either of the two voices can be followed by whoever reads the other.
+  const near = !!second && [first[0], second[0]].every((l) => l === 'da' || l === 'nb');
+  return near || first[1].n >= (second?.[1].n ?? 0) * 1.25 ? first[0] : null;
 }
-/** The language to read an answer in. A few words may not say, and then the question does: the two are nearly always in the same. */
-export function toReadIn(answer: string, question: string): string | null {
-  const latin = (answer.match(/\p{Script=Latin}/gu) ?? []).length > (answer.match(/\p{L}/gu) ?? []).length / 2;
-  return writtenIn(answer) ?? (latin ? (writtenIn(question.replace(/[^\p{Script=Latin}\s]/gu, ' ')) ?? 'en') : null);
+/** The language to read an answer in. A few words may not say, and then the question does: the two are nearly always in the
+ * same. When neither says, a few plain words are taken for English, and anything longer is in a language nobody here knows. */
+export function toReadIn(answer: string, question: string, asked: readonly string[] = []): string | null {
+  const said = writtenIn(answer, asked), words = answer.match(/\p{L}+/gu) ?? [], latin = words.length > 0 && words.every((w) => /^\p{Script=Latin}+$/u.test(w));
+  if (said || !latin || words.length > 12) return said;
+  return writtenIn(question.replace(/[^\p{Script=Latin}\s'\u2019]/gu, ' '), asked) ?? (words.length <= 6 && words.every((w) => /^[a-z]+$/i.test(w)) ? 'en' : null);
 }
 
 type Voice = { name: string; lang: string; localService: boolean; default?: boolean };
@@ -158,8 +170,9 @@ type Voice = { name: string; lang: string; localService: boolean; default?: bool
 const ODD = /^(?:albert|bad news|bahh|bells|boing|bubbles|cellos|deranged|fred|good news|hysterical|jester|junior|kathy|organ|pipe organ|princess|ralph|superstar|trinoids|whisper|wobble|zarvox)\b/i;
 const OLD = /^(?:eddy|flo|grandma|grandpa|reed|rocko|sandy|shelley)\b|espeak/i;
 /** Where a browser's word on its voices can be gone by. Chrome on Android calls all of them the device's own, and some of
- * them are fetched as they speak, which would send the answer there. */
-export const tellsVoices = (agent: string): boolean => !/android/i.test(agent);
+ * them are fetched as they speak, which would send the answer there. A tablet may say that it is a computer, and its voices
+ * still write their language the way that system does, "en_US". */
+export const tellsVoices = (agent: string, voices: readonly Pick<Voice, 'lang'>[]): boolean => !/android/i.test(agent) && !voices.some((v) => v.lang.includes('_'));
 /** The best voice for a language among those the browser says are on this device, or null. */
 export function voiceFor<V extends Voice>(voices: readonly V[], lang: string, asked: readonly string[] = []): V | null {
   const base = (l: string) => l.toLowerCase().split(/[-_]/)[0]!, alike = (l: string) => (l === 'nb' || l === 'nn' ? 'no' : l === 'iw' ? 'he' : l === 'in' ? 'id' : l), same = (l: string) => l.replace('_', '-').toLowerCase();
@@ -174,12 +187,12 @@ const sentences = (l: string): string[] => (typeof Intl.Segmenter === 'function'
 /** An answer as somebody would read it out: no marks, no bars of a table, the name of a website in place of its address. */
 export function toSay(text: string, /** What is said where a piece of code stands. */ code = ''): string[] {
   const plain = text.replace(/^[ \t]*(```|~~~)[^\n`]*\n[^]*?(?:^[ \t]*\1[^\n]*$|$(?![^]))/gm, `${code}\n`)
-    .replace(/https?:\/\/(?:www\.)?([\w.-]+)[\w\-.~:/?#@!$&'+,;=%]*/g, (all, host: string) => host.replace(/[.-]+$/, '') + (/[.,;:!?]+$/.exec(all)?.[0] ?? ''))
-    .replace(/<([\w.-]{1,200})>/g, '$1').replace(/\[([^\]\n]{1,200})\]\(([^)\s]{1,400})\)/g, '$1');
+    .replace(/https?:\/\/(?:www\.)?([\w.-]+)(?:[\w\-.~:/?#@!$&'+,;=%]|\([\w%.,-]{0,80}\))*/g, (all, host: string) => host.replace(/[.-]+$/, '') + (/[.,;:!?]+$/.exec(all)?.[0] ?? ''))
+    .replace(/<([\w-]{1,63}(?:\.[\w-]{1,63}){1,6})>/g, '$1').replace(/<br\s{0,3}\/?>/gi, ', ').replace(/<\/?(?:b|i|u|em|strong|sub|sup|p|span|div|code|small)>/gi, '').replace(/\[([^\]\n]{1,200})\]\(([^)\s]{1,400})\)/g, '$1');
   const lines = said(plain).map((r) => r.text).join('').split('\n').map((l) => {
     const cells = /^\s*\|(.*)\|\s*$/.exec(l)?.[1];
-    if (cells !== undefined) return /^[\s|:-]+$/.test(cells) ? '' : cells.split('|').map((c) => c.trim()).filter(Boolean).join(', ');
-    return l.replace(/^\s*\u2022\s+/, '').trim();
+    if (cells !== undefined) return /^[\s|:-]+$/.test(cells) ? '' : cells.split('|').map((c) => c.replace(/`+|\*\*/g, '').trim()).filter(Boolean).join(', ');
+    return l.replace(/^\s*\u2022\s+/, '').replace(/`+|\*\*/g, '').trim();
   }).filter((l) => /[\p{L}\p{N}]/u.test(l));
   const out: string[] = [];
   for (const l of lines) {
