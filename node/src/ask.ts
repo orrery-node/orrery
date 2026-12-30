@@ -6,6 +6,7 @@ import { randomBytes } from 'node:crypto';
 import { chargedIn, PAYMENT_HEADER, PRICE_HEADER, RECEIPT_HEADER, TYPED, type Charged, type Names, type OnePayment } from './x402.ts';
 import { PublicKey } from '@solana/web3.js';
 import { LEFT_OUT, lengthOf } from './closest.ts';
+import type { Effort } from './effort.ts';
 import { near } from './letter.ts';
 import type { PassBook, SentPass } from './desk/pass.js';
 import { payerAt } from './provider/paidfor.ts';
@@ -190,18 +191,18 @@ export const roomIn = (context: number | null | undefined): number => (context ?
  * it never tells one asker what another had it read. It goes inside the box and names nobody. */
 export const APART = randomBytes(9).toString('base64url');
 
-const request = (model: string, question: string, turns: Turn[], answer: number) => Buffer.from(JSON.stringify({
-  model, stream: true, max_tokens: answer, signed: true, apart: APART,
+const request = (model: string, question: string, turns: Turn[], answer: number, effort?: Effort) => Buffer.from(JSON.stringify({
+  model, stream: true, max_tokens: answer, ...(effort ? { reasoning_effort: effort } : {}), signed: true, apart: APART,
   messages: [...turns.flatMap((t) => [{ role: 'user', content: t.q }, { role: 'assistant', content: t.a }]), { role: 'user', content: question }],
 }));
 
 export const count = (n: number): string => n.toLocaleString('en-US');
 /** The question and as many of the last turns as the largest box holds, or as the model has `room` for, padded to the
  * smallest size that fits. */
-export function boxed(model: string, question: string, turns: Turn[] = [], longest: Longest = USUAL, room = Infinity): { text: Buffer; dropped: number } {
+export function boxed(model: string, question: string, turns: Turn[] = [], longest: Longest = USUAL, room = Infinity, effort?: Effort): { text: Buffer; dropped: number } {
   const sizes = BOXES.filter((b) => b <= longest.question), box = sizes.at(-1)!, most = Math.min(box, room);
-  let kept = turns, text = request(model, question, kept, longest.answer);
-  while (kept.length && text.length > most) text = request(model, question, (kept = kept.slice(1)), longest.answer);
+  let kept = turns, text = request(model, question, kept, longest.answer, effort);
+  while (kept.length && text.length > most) text = request(model, question, (kept = kept.slice(1)), longest.answer, effort);
   if (text.length > box) throw new Error(`that is ${count(text.length - box)} bytes more than the ${count(box)} one sealed box holds. Your own router takes a question of any length`);
   if (text.length > most) throw new Error(`${model} there has room for about ${count(Math.floor(room / 3))} tokens of question, and this one needs about ${count(Math.ceil(text.length / 3))}`);
   return { text: Buffer.concat([text, Buffer.alloc(sizes.find((b) => text.length <= b)! - text.length, 0x20)]), dropped: turns.length - kept.length };
@@ -209,20 +210,20 @@ export function boxed(model: string, question: string, turns: Turn[] = [], longe
 
 /** The same with a file or a long text under the question. When all of it does not fit, the parts closest to the question
  * go, and `parts` says how much of it that was. */
-function fitted(model: string, question: string, attached: string | Picks | undefined, turns: Turn[] | undefined, longest: Longest, room: number, about = question): ReturnType<typeof boxed> & { parts?: string } {
-  if (!attached) return boxed(model, question, turns, longest, room);
+function fitted(model: string, question: string, attached: string | Picks | undefined, turns: Turn[] | undefined, longest: Longest, room: number, about = question, effort?: Effort): ReturnType<typeof boxed> & { parts?: string } {
+  if (!attached) return boxed(model, question, turns, longest, room, effort);
   if (typeof attached === 'function') {
     // The last question and its answer stay, and the parts take the room that is left.
-    const left = Math.min(longest.question, room) - request(model, `${question}\n\n`, turns?.slice(-1) ?? [], longest.answer).length;
+    const left = Math.min(longest.question, room) - request(model, `${question}\n\n`, turns?.slice(-1) ?? [], longest.answer, effort).length;
     if (left < 400) throw new Error(`${model} there has no room for anything beside the question`);
-    return boxed(model, `${question}\n\n${attached(Math.min(left, PICKED))}`, turns, longest, room);
+    return boxed(model, `${question}\n\n${attached(Math.min(left, PICKED))}`, turns, longest, room, effort);
   }
-  const most = Math.min(longest.question, room), over = (q: string) => request(model, q, [], longest.answer).length - most, whole = `${question}\n\n${attached}`;
-  if (over(whole) <= 0) return boxed(model, whole, turns, longest, room);
+  const most = Math.min(longest.question, room), over = (q: string) => request(model, q, [], longest.answer, effort).length - most, whole = `${question}\n\n${attached}`;
+  if (over(whole) <= 0) return boxed(model, whole, turns, longest, room, effort);
   const note = `${question}\n\nThis is about a longer file. These are the parts of it closest to the question; ${LEFT_OUT} stands where something was left out. When the answer is not in them, say so.\n\n`, left = -over(note);
-  if (left < 400) return boxed(model, whole, turns, longest, room);
+  if (left < 400) return boxed(model, whole, turns, longest, room, effort);
   const part = near(attached, about, left);
-  return { ...boxed(model, note + part, turns, longest, room), parts: lengthOf(attached, part) };
+  return { ...boxed(model, note + part, turns, longest, room, effort), parts: lengthOf(attached, part) };
 }
 
 type Chunk = { choices?: { delta?: { content?: unknown }; finish_reason?: unknown }[]; signed?: unknown };
@@ -375,6 +376,8 @@ export type SiteAsk = Through & {
   /** Said to the model under the question, and not looked for in the file. */
   note?: string;
   model?: string | null;
+  /** How long the model is to think first. Without it, as long as it does by itself. */
+  effort?: Effort;
   /** The computer that heard the rest of a conversation, and what was said. It goes to that one and to no other. */
   past?: { /** Null when another computer takes the talk over: one of those that are not in `answered`. */ node: string | null; turns: Turn[] };
   /** The computers that have answered this question already. It goes to one that has not. */
@@ -396,8 +399,8 @@ export async function askSite(o: SiteAsk): Promise<Answer> {
   const asks = o.note ? `${o.question}\n\n${o.note}` : o.question;
   const beside = typeof o.attached === 'function' ? o.attached(PICKED) : o.attached;
   const most = BOXES.at(-1)!, whole = beside ? `${asks}\n\n${beside}` : asks, only = o.past?.node ? { only: o.past.node } : o.answered?.length ? { not: o.answered } : {};
-  const name = o.model ?? 'x'.repeat(24), tooLong = !!o.attached && request(name, whole, [], USUAL.answer).length > most;
-  let size = tooLong ? most : boxed(name, whole, [], { ...USUAL, question: most }).text.length;
+  const name = o.model ?? 'x'.repeat(24), tooLong = !!o.attached && request(name, whole, [], USUAL.answer, o.effort).length > most;
+  let size = tooLong ? most : boxed(name, whole, [], { ...USUAL, question: most }, Infinity, o.effort).text.length;
   let { longest, targets } = await namedBy(o, { model: o.model ?? null, size, ...only });
   // Parts of it fit the largest box the site carries, so that is the size its nodes need room for.
   if (o.attached && size > longest.question) ({ longest, targets } = await namedBy(o, { model: o.model ?? null, size: (size = longest.question), ...only }));
@@ -407,7 +410,7 @@ export async function askSite(o: SiteAsk): Promise<Answer> {
     const to = await keyFor(o, n);
     if (typeof to === 'string') { failed = to; continue; }
     let fits: ReturnType<typeof fitted>;
-    try { fits = fitted(n.model, asks, o.attached, o.past?.turns, longest, roomIn(n.context), o.question); } catch (e) { failed = `${n.name} was not asked: ${(e as Error).message}`; continue; }
+    try { fits = fitted(n.model, asks, o.attached, o.past?.turns, longest, roomIn(n.context), o.question, o.effort); } catch (e) { failed = `${n.name} was not asked: ${(e as Error).message}`; continue; }
     on({ t: 'asking', name: n.name, model: n.model, outside: n.outside, onChain: to.onChain, ...(fits.parts ? { parts: fits.parts } : {}) });
     let answer = '', raw = '', finish: string | null = null, mark: unknown;
     let asked: Awaited<ReturnType<typeof askSealed>>;
@@ -429,7 +432,7 @@ export async function askSite(o: SiteAsk): Promise<Answer> {
       const outputTokens = tokensOf(paid.outputTokens), signed = mark ? await signatureOf(mark, n, raw, (JSON.parse(fits.text.toString('utf8')) as { messages: Said[] }).messages, ed25519Verify) : null;
       return { ...(signed ? { signed } : {}), answer, model: n.model, node: { name: n.name, address: n.address }, outside: n.outside, onChain: to.onChain, cost: costOfBill(paid), inputTokens: tokensOf(paid.inputTokens), outputTokens, cut: finish === 'length' || outputTokens >= longest.answer, answerTokens: longest.answer, dropped: fits.dropped, ...(fits.parts ? { parts: fits.parts } : {}), ...(charged ? { charged } : {}), ...(unsure ? { unsure: true as const } : {}) };
     }
-    failed = broke || (paid ? 'the model spent its whole answer thinking and said nothing. Ask again, or name another with --model' : 'the answer broke off');
+    failed = broke || (paid ? 'the model spent its whole answer thinking and said nothing. Ask again with --effort low, or name another with --model' : 'the answer broke off');
   }
   throw new Error(o.past?.node ? `${failed}. A follow-up goes to no other computer, so nothing else was asked` : failed);
 }

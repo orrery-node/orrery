@@ -9811,7 +9811,7 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   }, null, 1));
   // `orrery join`: a computer with a model server on it and nothing else, no wallet, no config, no address. One command,
   // then one transfer of exactly what it asks for, and it is a node a router asks and pays.
-  let porchLoading = false, porchHeard = '', porchRoom = Infinity, porchReads: ((asked: string) => string) | null = null;
+  let porchLoading = false, porchHeard = '', porchRoom = Infinity, porchThinks: unknown[] | null = null, porchReads: ((asked: string) => string) | null = null;
   const porchUp = createHttpServer((req, res) => {
     if (req.method === 'POST') { porchHeard = ''; req.on('data', (d: Buffer) => { porchHeard += d; }); }
     if (porchLoading && req.url !== '/v1/models') return void req.resume().on('end', () => res.writeHead(503, { 'content-type': 'application/json' }).end(JSON.stringify({ error: { message: 'model is still loading' } })));
@@ -9822,6 +9822,12 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       const asked = (JSON.parse(own) as { messages: { content: string }[] }).messages.at(-1)!.content, content = porchReads!(asked);
       res.writeHead(200, { 'content-type': 'text/event-stream' }).end(`data: ${JSON.stringify({ choices: [{ delta: { content } }] })}\n\ndata: ${JSON.stringify({ choices: [], usage: { prompt_tokens: Math.ceil(asked.length / 4), completion_tokens: Math.ceil(content.length / 4) } })}\n\ndata: [DONE]\n\n`);
     }); }
+    // One whose model cannot think says no to a request that tells it for how long, as Ollama does, and answers any other.
+    if (porchThinks && req.method === 'POST') return void req.on('end', () => {
+      const { reasoning_effort: e } = JSON.parse(porchHeard) as { reasoning_effort?: unknown };
+      porchThinks!.push(e ?? null);
+      if (e) res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: { message: '"porch:8b" does not support thinking' } })); else through().end(porchHeard);
+    });
     // One started with little room says no to a long prompt, in words a node cannot tell from any other no.
     if (porchRoom < Infinity && req.method === 'POST') return void req.on('end', () => { if (porchHeard.length > porchRoom) res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: { message: 'bad request' } })); else through().end(porchHeard); });
     req.pipe(through());
@@ -10323,6 +10329,14 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       akSwap = false;
       // And through a router of one's own, where the wallet pays.
       const akMine = await akTerm(['--router', ROUTER, '--model', 'llama-3.3-70b', 'Say hi.']);
+      // How long a model thinks is for whoever asks to say. One that cannot be told answers all the same: its node asks once more without the word, and only once.
+      const efLow = await akTerm([...akPays, '--effort', 'low', 'Who parked the submarine in my bath?']), efHeard = porchHeard;
+      porchThinks = [];
+      const efNo = await akTerm([...akPays, '--effort', 'high', 'Who parked the submarine in my bath?']), efAgain = await akTerm(['--router', ROUTER, '--model', 'porch-8b', '--effort', 'high', 'Say hi.']), efTurns: unknown[] = porchThinks;
+      porchThinks = null;
+      check('whoever asks says how long the model thinks, through a site and through a router of their own, and a model that cannot be told answers all the same',
+        [efLow, efNo, efAgain].every((r) => r.code === 0 && !!r.out.trim()) && efHeard.includes('"reasoning_effort":"low"') && JSON.stringify(efTurns) === '["high",null,null]' && !inPlain(/reasoning_effort/, bsHeld),
+        `what the model server heard: low, then ${efTurns.map((e) => e ?? 'nothing').join(', ')} \u00b7 ${[efLow, efNo, efAgain].map((r) => r.code).join(' ')}`);
       const akConds = {
         answer: !!akOne.out.trim() && akOne.code === 0 && !/paid|sealed/.test(akOne.out),
         rows: akOne.err.includes('  asking    Porch Node, a computer 127.0.0.1:17342 does not run\n  sealed    on this computer, to the key in its listing on Solana\n'),

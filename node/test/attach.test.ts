@@ -81,6 +81,7 @@ describe('a file longer than one question holds', () => {
     const first = requestFitting(LONG_BYTES, 'muse', 'Can I keep a dog?', [], lease), turns = [{ q: 'Can I keep a dog?', a: 'One, of up to ten kilograms.', file: lease }, { q: 'And how do I leave early?', a: 'With sixty days\u2019 notice.' }];
     assert.match(first.messages[0].content, /The text is the parts of a longer file closest to the question; \[\u2026\] stands where something was left out\.$/);
     assert.equal(first.messages[1].content, `Can I keep a dog?\n\nThe file I am reading:\n${partFor('Can I keep a dog?', lease)}`);
+    assert.equal('reasoning_effort' in first, false);
     const next = requestFitting(LONG_BYTES, 'muse', 'What does that cost?', turns), said = next.messages.map((m) => m.content);
     assert.deepEqual(said.slice(1, 5), ['Can I keep a dog?', 'One, of up to ten kilograms.', 'And how do I leave early?', 'With sixty days\u2019 notice.']);
     assert.ok(said[5].startsWith('What does that cost?\n\nThe file I am reading:\n') && said[5].includes('212. LEAVING EARLY'), 'found by the question before it too');

@@ -1,6 +1,7 @@
 // The OpenAI Responses API on top of the router (what newer clients such as the Codex CLI speak). Providers speak chat
 // completions, so a /v1/responses request is translated on the way in and the provider's stream on the way out. Payment,
 // routing, fall-through and resume are the same as for /v1/chat/completions.
+import { effortOf } from '../effort.ts';
 import type { Chunk } from './anthropic.ts';
 
 type Json = Record<string, unknown>;
@@ -40,6 +41,8 @@ export function responsesToChat(a: Json): Json {
   const out: Json = { model: a.model, messages, stream: a.stream === true, max_tokens: a.max_output_tokens ?? 1024 };
   if (a.temperature !== undefined) out.temperature = a.temperature;
   if (a.top_p !== undefined) out.top_p = a.top_p;
+  const effort = effortOf((a.reasoning as Json | null | undefined)?.effort);
+  if (effort) out.reasoning_effort = effort;
   const tools = ((a.tools as Json[] | undefined) ?? []).filter((t) => t.type === 'function');
   if (tools.length) out.tools = tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description ?? '', parameters: t.parameters ?? { type: 'object' } } }));
   const choice = a.tool_choice as string | { type?: string; name?: string } | undefined;

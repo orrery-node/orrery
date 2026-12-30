@@ -161,6 +161,8 @@ describe('a paper on its way', () => {
       assert.ok(a.system.startsWith(TRANSLATES('English')), a.system);
       assert.match(a.system, /stand-ins such as Company A put in their place/);
       assert.match(a.words, /^Translate this into English\.\n\n/);
+      // It is written down and not worked out: a model that drafts all of it in its head first has no room left for it.
+      assert.equal((JSON.parse(a.request) as { reasoning_effort?: string }).reasoning_effort, 'low');
       assert.doesNotMatch(a.request, /Hartwell|Steinlach|Vossberg|Oberl|Ahornweg|Lindenstra|4471|5550|Mieterh\u00f6hung\.pdf/);
     }
     for (const b of s.bodies) assert.doesNotMatch(b, /Hartwell|Miete|English/);

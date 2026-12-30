@@ -15,6 +15,7 @@ import { keyRestOf, keyRestStartLine, readMounts } from './key-rest.ts';
 import { sealedPathOf, sealedPathStartLine } from './sealed-path.ts';
 import { NEXT_LIST_PATH, type NextList } from './relist.ts';
 import { beginsOf, secs } from './begins.ts';
+import { effortOf, NoEffort, refusesEffort } from '../effort.ts';
 import { handsTools, NoTools } from './tools.ts';
 import { notSealedToEnclave, privateByModelRows, SEALED_ONLY_LINE, SEALED_ONLY_REFUSAL, sealedOnlyLog, type EnclaveAnswers, type SealedOnlyCount } from './sealed-only.ts';
 import { PAYMENT_INSIDE_ONLY_LINE, PAYMENT_INSIDE_ONLY_REFUSAL, paymentInsideOnlyLog, paymentNamedInHeaders, type PaymentInsideOnlyCount } from './payment-inside-only.ts';
@@ -226,6 +227,8 @@ const UPSTREAM_FIELDS = [
 export function upstreamBody(body: Record<string, unknown>, model: string, maxOut: number): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const k of UPSTREAM_FIELDS) if (body[k] !== undefined) out[k] = body[k];
+  const effort = effortOf(body.reasoning_effort);
+  if (effort) out.reasoning_effort = effort;
   return { ...out, model, stream: true, stream_options: { include_usage: true }, max_tokens: maxOut };
 }
 
@@ -1308,10 +1311,22 @@ export class ProviderNode {
     const promptTokens = estimateInputTokens(body), turn = cacheSalt !== null || this.cfg.upstream.cacheSalt === false ? null
       : this.oneStore.turn(payer, offer.upstreamModel ?? offer.id, body, promptTokens, ownServer(this.cfg.upstream.baseUrl) ? firstWordMs(promptTokens, kind) / 2 : 0);
     if (turn) res.once('close', turn.close);
-    const upstream = await this.askModel('chat/completions', { ...(this.cfg.upstream.body ?? {}), ...upstreamBody(body, offer.upstreamModel ?? offer.id, maxOut), ...(cacheSalt ? { cache_salt: cacheSalt } : {}) }, promptTokens, kind, res);
+    const effort = effortOf(body.reasoning_effort), put = (request: Record<string, unknown>) => this.askModel('chat/completions', { ...(this.cfg.upstream.body ?? {}), ...upstreamBody(request, offer.upstreamModel ?? offer.id, maxOut), ...(cacheSalt ? { cache_salt: cacheSalt } : {}) }, promptTokens, kind, res);
+    const usual = { ...body, reasoning_effort: undefined }, says = effort !== null && !this.noEffort.has(offer.id, effort);
+    // What the server said is read only to tell what kind of refusal it was; it goes no further.
+    const refused = async (r: Response) => (r.ok ? '' : (await r.text().catch(() => '')).slice(0, 4_000));
+    let upstream = await put(says ? body : usual), text = await refused(upstream);
+    // It would answer this if only it were not told how long to think. It has worked nothing yet, so asking again costs nobody.
+    if (says && refusesEffort(upstream.status, text) && !res.destroyed) {
+      upstream = await put(usual);
+      text = await refused(upstream);
+      if (upstream.ok) {
+        this.noEffort.mark(offer.id, effort);
+        this.log(`the model server does not take "${effort}" for how long ${offer.upstreamModel ?? offer.id} thinks: asked without it, here and from now on`);
+      }
+    }
     if (!upstream.ok || !upstream.body) {
-      // What the server said is read only to tell what kind of refusal it was; it goes no further.
-      const why = refusal(upstream.status, upstream.ok ? '' : (await upstream.text().catch(() => '')).slice(0, 4_000), offer, handsTools(body));
+      const why = refusal(upstream.status, text, offer, handsTools(body));
       this.log(why.log);
       if (why.kind === 'tools') this.noTools.mark(offer.id);
       this.turnedAway(offer.id, why.kind);
@@ -1412,6 +1427,7 @@ export class ProviderNode {
   private readonly oneStore = new OneStore();
   /** The models its server cannot let use tools: said on /health, so requests with tools go to nodes that can. */
   private readonly noTools = new NoTools();
+  private readonly noEffort = new NoEffort();
   private readonly notRunning = new ModelsTurnedAway();
 
   /** Whether the model server behind this node answers (its /models list), checked at most every 15 seconds, so a node
@@ -1424,7 +1440,7 @@ export class ProviderNode {
       if (r.ok) this.salts = takesSalt(await r.json().catch(() => null));
       return r.ok;
     }).catch(() => false);
-    if (!up) this.noTools.forget();
+    if (!up) this.noTools.forget(), this.noEffort.forget();
     this.upstreamCheck = { at: Date.now(), up, ms: Date.now() - t0 };
     return this.upstreamCheck;
   }

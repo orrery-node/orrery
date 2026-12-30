@@ -50,6 +50,7 @@ import { mcpPrivate, mcpNear, rootSpendHint, serveMcp, type McpOptions } from '.
 import { inAYear, rowsIn, type Comes, type Statement } from './statement.ts';
 import { hold } from './check.ts';
 import { calendarOf, CALLED, dueOf, titleOf, todayNo } from './due.ts';
+import { effortIn } from './effort.ts';
 import { aheadText, changesText, chargesOn, contractLines, goesOutIn, goesOutText, heldIn, heldText, labsOn, linesText, resultsIn, resultsText, statementOn, versionsIn, worthIn, worthText } from './letter.ts';
 import { lookedLine, lookUp } from './amounts.ts';
 import { datedLine, lookUpDays, lookUpDaysOf } from './days.ts';
@@ -189,6 +190,7 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
       --invite <what the site's owner gave you>, for a site that answers only some people: once, it is kept in ~/.orrery/invites.json
       --holder <keypair.json>  for a site that answers the holders of a token: the wallet signs one line, which moves nothing, and gets the day's passes. They are kept in ~/.orrery/passes.json, and none says whose it is
       --pay <keypair.json>  for a site that charges: pays it in USDC on Solana with x402, one transfer for one answer and none when no answer comes. The wallet needs no SOL. --most <usd, default 0.05> is the most for one
+      --effort <low, medium or high>  how long the model thinks before it answers: low is quicker and costs less, high is for what is hard. A model that cannot be told answers the way it always does
       --model <id> --private (your own router only: seal it to a verified enclave) --router <url> --json
       in a pipe, what is piped in goes after the question: git diff | ${CLI} ask "What could break here?"
       --tor or --proxy <url>: the site does not see your address either
@@ -1357,9 +1359,11 @@ function forJson(s: Statement) {
 }
 const isoDay = (on: number): string => new Date(on * 86_400_000).toISOString().slice(0, 10);
 const ALONE = (a: string, i: number, all: string[]): boolean => {
-  const valued = new Set(['--paid-by', '--invite', '--holder', '--pay', '--most', '--model', '--router', '--proxy', '--rpc', '--mint', '--was', '--statements', '--each', '--folder', '--columns', '--out', '--budget', '--talk']);
+  const valued = new Set(['--paid-by', '--invite', '--holder', '--pay', '--most', '--model', '--router', '--proxy', '--rpc', '--mint', '--was', '--statements', '--each', '--folder', '--columns', '--out', '--budget', '--talk', '--effort']);
   return !a.startsWith('--') && !valued.has(all[i - 1] ?? '');
 };
+/** How long the model is to think, when it was said. */
+const effortAsked = () => (has('effort') ? effortIn(flag('effort')) : undefined);
 const askedIn = (): string => argv.slice(1).filter((a, i, all) => ALONE(a, i, all) && !isAddress(a)).join(' ').trim();
 /** The page a question is about, when an address stands beside it. */
 const askedAbout = (): string | null => {
@@ -1395,7 +1399,7 @@ class Beside extends Error {}
 async function askEach() {
   const beside = ['look', 'was', 'statements', 'folder', 'private', 'talk'].find(has);
   if (beside) throw new Error(`--${beside} does not go with --each`);
-  const folder = expand(flag('each') ?? ''), out = has('out') ? expand(flag('out') ?? '') : null, columns = has('columns') ? columnsIn(flag('columns')) : null, question = askedIn(), json = has('json');
+  const folder = expand(flag('each') ?? ''), out = has('out') ? expand(flag('out') ?? '') : null, columns = has('columns') ? columnsIn(flag('columns')) : null, effort = effortAsked(), question = askedIn(), json = has('json');
   if (!folder || folder.startsWith('--')) throw new Error(`--each takes the folder with the files in it: ${CLI} ask --each ~/invoices --columns "vendor, date, total" --out invoices.csv`);
   if (out !== null && (!out || out.startsWith('--'))) throw new Error('--out takes the name of the table to write, like --out invoices.csv');
   const files = filesIn(folder, out ?? undefined);
@@ -1420,10 +1424,10 @@ async function askEach() {
   if (!json) process.stderr.write('\n');
   const toOne = async (about: string, asked: string, note?: string): Promise<{ answer: string; by: string; model: string; cost: string | null }> => {
     if (!site) {
-      const { text, receipt } = await askRouter(at, model!, [...(note ? [{ role: 'system', content: note }] : []), { role: 'user', content: `${asked}\n\nThe file:\n${about}` }], () => undefined, task);
+      const { text, receipt } = await askRouter(at, model!, [...(note ? [{ role: 'system', content: note }] : []), { role: 'user', content: `${asked}\n\nThe file:\n${about}` }], () => undefined, task, effort ? { reasoning_effort: effort } : {});
       return { answer: plain(text), by: receipt?.node ?? 'the node that answered', model: receipt?.model ?? model!, cost: receipt?.cost ?? null };
     }
-    const r = await askSite({ site, ...mine!.with, ...(holding ? { pass: holding.pass } : {}), question: asked, attached: `The file:\n${about}`, ...(note ? { note } : {}), model, listedKey, get: fetchPeer, ...(purse ? { pay: purse.forOne() } : {}) });
+    const r = await askSite({ site, ...mine!.with, ...(holding ? { pass: holding.pass } : {}), question: asked, attached: `The file:\n${about}`, ...(note ? { note } : {}), ...(effort ? { effort } : {}), model, listedKey, get: fetchPeer, ...(purse ? { pay: purse.forOne() } : {}) });
     mine!.took();
     return { answer: r.answer, by: r.node.name, model: r.model, cost: r.charged?.usd ?? r.cost };
   };
@@ -1615,6 +1619,7 @@ async function askNetwork() {
   const address = askedAbout();
   if (address) for (const f of ['each', 'folder', 'statements']) if (has(f)) throw new Error(`--${f} reads files on this computer, and ${address} is a page on the web. Ask about the page on its own`);
   if (has('each')) return askEach();
+  const effort = effortAsked();
   for (const f of ['columns', 'out']) if (has(f)) throw new Error(`--${f} goes with --each and a folder: ${CLI} ask --each ~/invoices --columns "vendor, date, total" --out invoices.csv`);
   let question = askedIn();
   // A talk in a file goes on where it stopped, with the paper it was about and what stayed here of it.
@@ -1774,7 +1779,7 @@ async function askNetwork() {
     const past = again ? null : heard, picks = shelf?.picks(q, again ? undefined : turns.at(-1)?.q);
     if (kept) picks?.(SITE_PARTS);
     const r = await askSite({
-      site: site!, ...mine!.with, ...(holding ? { pass: holding.pass } : {}), question: kept ? kept.out(q) : q, ...(picks ? { attached: picks } : about ? { attached: about } : {}), ...(shelf || kept?.note() ? { note: [shelf && FOLDER_NOTE, kept?.note()].filter(Boolean).join(' ') } : {}), model: (over ? null : past?.model) ?? flag('model') ?? null, listedKey, get: fetchPeer, ...(purse ? { pay: purse.forOne() } : {}), ...(past ? { past: { node: over ? null : past.address, turns: before() } } : {}), ...(again || over ? { answered } : {}),
+      site: site!, ...mine!.with, ...(holding ? { pass: holding.pass } : {}), question: kept ? kept.out(q) : q, ...(picks ? { attached: picks } : about ? { attached: about } : {}), ...(shelf || kept?.note() ? { note: [shelf && FOLDER_NOTE, kept?.note()].filter(Boolean).join(' ') } : {}), model: (over ? null : past?.model) ?? flag('model') ?? null, ...(effort ? { effort } : {}), listedKey, get: fetchPeer, ...(purse ? { pay: purse.forOne() } : {}), ...(past ? { past: { node: over ? null : past.address, turns: before() } } : {}), ...(again || over ? { answered } : {}),
       on: (e) => {
         if (e.t === 'text') return show(e.d);
         said('asking', `${e.name}, ${e.outside ? `a computer ${site!.host} does not run` : `a node ${site!.host} runs itself`}`);
@@ -1817,7 +1822,7 @@ async function askNetwork() {
     stays();
     back = kept?.back() ?? null;
     const goes = [...(note ? [{ role: 'system', content: note }] : []), ...before().flatMap((t) => [{ role: 'user', content: t.q }, { role: 'assistant', content: t.a }]), { role: 'user', content: beside ? `${asked}\n\n${beside}` : asked }];
-    const { text, receipt, signed } = await askRouter(at, model, goes, (d) => show(plain(d)), last ? { 'x-orrery-provider': last.address } : {}, book ? { signed: true } : {}).catch(orAnother);
+    const { text, receipt, signed } = await askRouter(at, model, goes, (d) => show(plain(d)), last ? { 'x-orrery-provider': last.address } : {}, { ...(book ? { signed: true } : {}), ...(effort ? { reasoning_effort: effort } : {}) }).catch(orAnother);
     const answer = kept ? kept.whole(text) : text;
     heard = receipt && { name: plain(receipt.node ?? '') || `${receipt.provider.slice(0, 6)}\u2026`, address: receipt.provider, model: /:private$/.test(model) ? model : receipt.model, outside: false };
     over = false;
