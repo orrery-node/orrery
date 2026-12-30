@@ -1,43 +1,49 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { nameOf, readOut, toSay, voiceFor, writtenIn } from '@/lib/aloud';
+import { nameOf, readOut, tellsVoices, toReadIn, toSay, voiceFor } from '@/lib/aloud';
 
-/** Reads an answer out with a voice this device has of its own. Where there is none for the language, there is no button. */
-export default function ReadAloud({ text }: { text: string }) {
+/** Reads an answer out with a voice the browser says is on this device. Where there is none for the language, there is no button. */
+export default function ReadAloud({ text, asked, away = false }: { text: string; /** The question it answers. */ asked: string; /** What it stands in is out of sight. */ away?: boolean }) {
   const [voice, setVoice] = useState<SpeechSynthesisVoice | null>(null), [on, setOn] = useState(false);
   const stop = useRef<(() => void) | null>(null);
   useEffect(() => {
-    const speech = window.speechSynthesis as SpeechSynthesis | undefined, lang = writtenIn(text);
+    const speech = window.speechSynthesis as SpeechSynthesis | undefined, lang = toReadIn(toSay(text).join(' '), asked);
     setVoice(null);
-    if (!speech || !lang) return;
+    if (!speech || !lang || !tellsVoices(navigator.userAgent)) return;
     const find = () => setVoice(voiceFor(speech.getVoices(), lang, navigator.languages));
     find();
     // Some browsers have the list only a moment later.
     speech.addEventListener?.('voiceschanged', find);
     return () => speech.removeEventListener?.('voiceschanged', find);
-  }, [text]);
-  // A page that is gone doesn't go on talking.
+  }, [text, asked]);
+  // A page that is gone, or an answer nobody sees any more, doesn't go on talking.
   useEffect(() => {
     const quiet = () => stop.current?.();
+    if (away) quiet();
     window.addEventListener('pagehide', quiet);
     return () => { window.removeEventListener('pagehide', quiet); quiet(); };
-  }, [text]);
+  }, [text, away]);
 
   if (!voice) return null;
-  const press = () => {
+  const lang = nameOf(voice.lang), press = () => {
     if (on) return stop.current?.();
     setOn(true);
-    stop.current = readOut(window.speechSynthesis, (line) => {
+    let ended = false;
+    const s = readOut(window.speechSynthesis, (line) => {
       const u = new SpeechSynthesisUtterance(line);
       u.voice = voice;
-      u.lang = voice.lang.replace('_', '-');
+      u.lang = voice.lang;
       return u;
-    }, toSay(text), () => { stop.current = null; setOn(false); });
+    }, toSay(text, lang === 'English' ? 'There is code here.' : ''), () => { ended = true; stop.current = null; setOn(false); });
+    stop.current = ended ? null : s;
   };
+  // The answer around it is read to whoever has the page read to them. This one must not talk into its own reading.
   return (
-    <button type="button" className="other aloud" aria-pressed={on} title={`A voice on this device reads it in ${nameOf(voice.lang.replace('_', '-'))}`} onClick={press}>
-      {on ? 'Stop reading' : 'Read it out loud'}
-    </button>
+    <div className="aloud" aria-live="off">
+      <button type="button" className="other" title={`A voice on this device reads it in ${lang}`} onClick={press}>
+        {on ? 'Stop reading' : 'Read it out loud'}
+      </button>
+    </div>
   );
 }

@@ -572,11 +572,11 @@
   color: var(--fg-3);
   cursor: default;
 }
-.att__add.mic[aria-pressed='true'] {
+.att__add.mic[data-on] {
   color: #04130c;
   background: var(--green);
 }
-.mic__says:not(:empty) {
+.mic__says:has(p) {
   margin-top: 12px;
   font-size: 15px;
   line-height: 24px;
@@ -592,7 +592,7 @@
   color: var(--fg);
   overflow-wrap: anywhere;
 }
-.mic__heard + p {
+.mic__heard + div p {
   margin-top: 8px;
 }
 .ask__more .mic {
@@ -1414,7 +1414,8 @@ p.along {
   outline-offset: 2px;
   border-radius: 4px;
 }
-.ask__run > .other {
+.ask__run > .other,
+.aloud .other {
   display: block;
   margin: 16px 0 0;
   font-size: 15px;

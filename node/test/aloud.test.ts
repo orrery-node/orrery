@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it, mock } from 'node:test';
-import { earOf, getLanguage, hears, lineOf, listen, nameOf, QUIET_MS, readOut, tongues, toSay, voiceFor, writtenIn, type Ended, type Hears } from '../../web/src/lib/aloud.ts';
+import { earOf, getLanguage, hears, lineOf, listen, nameOf, QUIET_MS, readOut, tellsVoices, tongues, toReadIn, toSay, voiceFor, writtenIn, type Ended, type Hears } from '../../web/src/lib/aloud.ts';
 
 const src = (f: string) => readFileSync(new URL(`../../web/src/${f}`, import.meta.url), 'utf8');
 
@@ -21,13 +21,17 @@ function browser(has: Record<string, State>, { poor = false, lies = false }: { /
       return Promise.resolve(true);
     }
     lang = ''; continuous = false; interimResults = false; quality = 'command';
-    onresult: ((e: unknown) => void) | null = null; onerror: ((e: { error: string }) => void) | null = null; onend: (() => void) | null = null;
+    onstart: (() => void) | null = null; onresult: ((e: unknown) => void) | null = null; onerror: ((e: { error: string }) => void) | null = null; onend: (() => void) | null = null;
     #local = false;
     get processLocally() { return this.#local; }
     set processLocally(v: boolean) { if (!lies) this.#local = v; }
     constructor() { made.push(this); }
     start() { log.push(`start ${this.lang} ${this.processLocally} ${this.quality}`); }
-    stop() { log.push('stop'); this.onend?.(); }
+    /** Somebody has said yes to the microphone. */
+    yes() { this.onstart?.(); }
+    /** Told to stop, it still has the last word to give. */
+    slow: string[] | null = null;
+    stop() { log.push('stop'); if (!this.slow) this.onend?.(); }
     abort() { log.push('abort'); this.onerror?.({ error: 'aborted' }); this.onend?.(); }
     hear(...lines: string[]) { this.onresult?.({ results: lines.map((transcript, i) => ({ 0: { transcript }, isFinal: i < lines.length - 1 })) }); }
   }
@@ -36,8 +40,9 @@ function browser(has: Record<string, State>, { poor = false, lies = false }: { /
 const HERE: Hears = { lang: 'en-US', here: true, well: true };
 const talk = (b: ReturnType<typeof browser>, h: Hears = HERE) => {
   const lines: string[] = [], ends: Ended[] = [];
-  const stop = listen(b.w, h, { words: (l) => lines.push(l), end: (w) => ends.push(w) });
-  return { stop, lines, ends, rec: b.made.at(-1)! };
+  let opened = 0;
+  const l = listen(b.w, h, { open: () => { opened++; }, words: (x) => lines.push(x), end: (w) => ends.push(w) });
+  return { ...l, lines, ends, opened: () => opened, rec: b.made.at(-1)! };
 };
 
 describe('a question said out loud', () => {
@@ -77,6 +82,9 @@ describe('a question said out loud', () => {
     assert.equal(await getLanguage(b.w, { ...h, lang: 'xx-XX' }), false);
     assert.equal(await getLanguage({}, h), false);
     assert.equal(nameOf('fr-FR'), 'French');
+    // The way some phones write theirs, which is no name of a language to a browser.
+    assert.equal(nameOf('zh_CN_#Hans'), 'Chinese');
+    assert.equal(nameOf('?!'), '?!');
   });
 
   it('writes down as it is said, and never starts one that won\u2019t stay on the device', () => {
@@ -86,10 +94,12 @@ describe('a question said out loud', () => {
     t.rec.hear('can my landlord');
     t.rec.hear('Can my landlord keep the deposit?', ' he says the');
     assert.deepEqual(t.lines, ['can my landlord', 'Can my landlord keep the deposit? he says the']);
-    t.stop();
+    t.drop();
+    t.drop();
     t.stop();
     assert.deepEqual(t.ends, ['done']);
     assert.equal(b.log.filter((l) => l === 'abort').length, 1);
+    assert.ok(!b.log.includes('stop'));
     t.rec.hear('and something after that');
     assert.equal(t.lines.length, 2);
 
@@ -98,17 +108,51 @@ describe('a question said out loud', () => {
     assert.ok(!lies.log.some((l) => l.startsWith('start')));
   });
 
+  it('takes the last words along when somebody presses stop, and waits for them only so long', () => {
+    mock.timers.enable({ apis: ['setTimeout'] });
+    try {
+      const b = browser({}), t = talk(b);
+      t.rec.yes();
+      t.rec.slow = [];
+      t.rec.hear('can he keep');
+      t.stop();
+      t.stop();
+      assert.deepEqual([t.ends, b.log.filter((l) => l === 'stop').length], [[], 1]);
+      t.rec.hear('Can he keep the deposit?');
+      t.rec.onend?.();
+      assert.deepEqual([t.ends, t.lines.at(-1)], [['done'], 'Can he keep the deposit?']);
+      const stuck = talk(b);
+      stuck.rec.yes();
+      stuck.rec.slow = [];
+      stuck.rec.hear('one');
+      stuck.stop();
+      // The last words don't buy it another eight seconds.
+      stuck.rec.hear('one two');
+      mock.timers.tick(2_000);
+      assert.deepEqual([stuck.ends, b.log.at(-1)], [['done'], 'abort']);
+    } finally { mock.timers.reset(); }
+  });
+
   it('turns the microphone off by itself when nobody says anything more', () => {
     mock.timers.enable({ apis: ['setTimeout'] });
     try {
       const b = browser({}), t = talk(b);
+      // Somebody who still looks at the browser's question is not silent.
+      mock.timers.tick(QUIET_MS * 5);
+      assert.deepEqual([t.ends, t.opened()], [[], 0]);
+      t.rec.yes();
+      assert.equal(t.opened(), 1);
       mock.timers.tick(QUIET_MS - 1);
       t.rec.hear('one');
       mock.timers.tick(QUIET_MS - 1);
       assert.deepEqual(t.ends, []);
+      // A noise is a result with no new word in it.
+      t.rec.hear('one');
+      t.rec.hear('one', ' ');
       mock.timers.tick(1);
-      assert.deepEqual(t.ends, ['quiet']);
+      assert.deepEqual([t.ends, t.lines], [['quiet'], ['one']]);
       const silent = talk(b);
+      silent.rec.yes();
       mock.timers.tick(QUIET_MS);
       assert.deepEqual(silent.ends, ['nothing']);
       assert.deepEqual(silent.lines, []);
@@ -122,6 +166,12 @@ describe('a question said out loud', () => {
       t.rec.onend?.();
       assert.deepEqual(t.ends, [why], error);
     }
+    // It heard something and then nothing: that is no failure to hear.
+    const some = talk(browser({}));
+    some.rec.hear('one');
+    some.rec.onerror?.({ error: 'no-speech' });
+    some.rec.onend?.();
+    assert.deepEqual(some.ends, ['quiet']);
     const E = browser({}).w.SpeechRecognition;
     const t: Ended[] = [];
     listen({ SpeechRecognition: class extends E { override start() { throw new Error('already started'); } } }, HERE, { words() {}, end: (w) => t.push(w) });
@@ -140,11 +190,18 @@ describe('a question said out loud', () => {
     assert.match(box, /const mic = useMic\(own, setOwn, [^;]*, micMore = useMic\(more, setMore, /);
     for (const x of ['{mic.button}', '{mic.line}', '{micMore.button}', '{run.paid && micMore.line}']) assert.ok(box.includes(x), x);
     assert.match(mic, /button: can && \(/);
-    assert.match(mic, /line: can && \(/);
+    assert.match(mic, /line: \(can \|\| says\) && \(/);
     // Nothing asks by itself, nothing is kept, and nothing here could send a sound anywhere.
     assert.doesNotMatch(mic + lib, /fetch\(|XMLHttp|WebSocket|MediaRecorder|getUserMedia|localStorage|sessionStorage|sendBeacon/);
     assert.doesNotMatch(mic, /submit|send\(/);
-    assert.match(mic, /if \(document\.hidden\) stop\.current\?\.\(\)/);
+    // Off when somebody types, asks, turns to another tab, leaves the page, or puts the talk out of sight.
+    assert.match(mic, /if \(document\.hidden\) typed\(\)/);
+    assert.match(mic, /away\.current = true; ear\.current\?\.drop\(\);/);
+    assert.match(mic, /if \(blocked\.current \|\| document\.hidden\) return;/);
+    for (const x of ['mic.typed(); setOwn(e.target.value)', 'micMore.typed(); setMore(e.target.value)', 'off: unseen || busy || status?.online === false || !!run', 'off: unseen || busy || !run?.paid']) assert.ok(box.includes(x), x);
+    assert.match(src('components/AskSeveral.tsx'), /<TryBox [^>]*away=\{!talking\}/);
+    // Asking a browser before anybody pressed brings some of them down.
+    assert.doesNotMatch(/useEffect\(\(\) => \{\s+away\.current = false;[^]*?\}, \[\]\);/.exec(mic)![0], /hears/);
   });
 });
 
@@ -169,6 +226,26 @@ describe('an answer read out', () => {
     assert.equal(writtenIn('The word \u201c\u6577\u91d1\u201d on the lease is the deposit, and it is what you get back when you leave.'), 'en');
     assert.equal(writtenIn('$1,240.00'), null);
     assert.equal(writtenIn('Zyx qwv'), null);
+    // Short ones, made of words that other languages have too.
+    for (const [lang, t] of [
+      ['en', 'I\u2019m sorry, I can\u2019t do that. I\u2019d need to see it.'], ['en', 'A lien is a legal claim on a house. A lender has a lien until a loan is paid.'], ['en', 'No. He has 30 days to return it.'],
+      ['fr', 'Il faut demander la liste de la caution et de la remise.'], ['es', 'La carta de la renta y la lista de da\u00f1os.'], ['pt', 'N\u00e3o, a carta do banco \u00e9 uma c\u00f3pia.'], ['de', 'Ja, das geht auch ohne Anwalt.'],
+      ['nb', 'Nei, du m\u00e5 ikke betale. Hva st\u00e5r det etter datoen p\u00e5 brevet av banken?'], ['da', 'Nej, du skal ikke betale. Hvad st\u00e5r der efter datoen p\u00e5 brevet af banken?'],
+      ['pl', 'Nie, to jest zwyk\u0142e zu\u017cycie i nie musisz za to p\u0142aci\u0107.'], ['hu', 'Nem, ez csak kop\u00e1s, \u00e9s azt nem kell kifizetni.'], ['ro', 'Nu, este o uzur\u0103 normal\u0103 \u0219i nu trebuie s\u0103 pl\u0103ti\u021bi pentru ea.'],
+      ['ar', '\u0646\u0639\u0645\u060c \u0648\u0644\u0643\u0646 \u0641\u0642\u0637 \u0644\u0644\u0623\u0636\u0631\u0627\u0631 \u0627\u0644\u062d\u0642\u064a\u0642\u064a\u0629.'], ['fa', '\u0628\u0644\u0647\u060c \u0648\u0644\u06cc \u0641\u0642\u0637 \u0628\u0631\u0627\u06cc \u062e\u0633\u0627\u0631\u062a \u06a9\u0647 \u067e\u0631\u062f\u0627\u062e\u062a \u0645\u06cc \u06a9\u0646\u06cc\u062f.'], ['ur', '\u062c\u06cc \u06c1\u0627\u06ba\u060c \u0644\u06cc\u06a9\u0646 \u0635\u0631\u0641 \u0646\u0642\u0635\u0627\u0646 \u06a9\u06d2 \u0644\u06cc\u06d2\u06d4'],
+    ] as const) assert.equal(writtenIn(t), lang, t);
+  });
+
+  it('goes by the question when the answer is too short to say, and by the words and not the code in it', () => {
+    assert.equal(toReadIn('Yes.', 'Can he keep the deposit for a scratch on the floor?'), 'en');
+    assert.equal(toReadIn('Ja.', 'Muss ich das bezahlen, wenn es nicht im Vertrag steht?'), 'de');
+    assert.equal(toReadIn('Austin', '\ud14d\uc0ac\uc2a4\uc758 \uc8fc\ub3c4\ub294?'), 'en');
+    assert.equal(toReadIn('42', 'How many?'), null);
+    // Letters nobody here has a list for are not read by an English voice.
+    assert.equal(toReadIn('\u10d3\u10d8\u10d0\u10ee', 'Is it?'), null);
+    const code = '\uc774 \ucf54\ub4dc\ub97c \uc4f0\uc138\uc694.\n\n```js\nfor (const it of list) if (it.is) do_to(it, that, the, and, for, with, your);\n```\n\uadf8\ub7ec\uba74 \ub429\ub2c8\ub2e4.';
+    assert.equal(toReadIn(toSay(code).join(' '), ''), 'ko');
+    assert.deepEqual(toSay(code), ['\uc774 \ucf54\ub4dc\ub97c \uc4f0\uc138\uc694.', '\uadf8\ub7ec\uba74 \ub429\ub2c8\ub2e4.']);
   });
 
   it('takes a voice of this device or none', () => {
@@ -183,12 +260,19 @@ describe('an answer read out', () => {
     assert.equal(voiceFor([voice('en', 'en_US')], 'en')!.name, 'en');
     // One that doesn't say where it is counts as elsewhere.
     assert.equal(voiceFor([{ name: 'x', lang: 'en-US' } as never], 'en'), null);
+    assert.equal(tellsVoices('Mozilla/5.0 (Linux; Android 16; Pixel 10) AppleWebKit/537.36 Chrome/158.0.0.0 Mobile Safari/537.36'), false);
+    assert.equal(tellsVoices('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/158.0.0.0 Safari/537.36'), true);
   });
 
   it('says the words and not the marks', () => {
-    const lines = toSay('## What to do\n\n**Yes**, he can keep *some* of it. See [the rule](https://www.example.gov/a/b?c=1) or https://texaslawhelp.org/deposits.\n\n- Ask in writing\n* Keep a copy\n\n| Item | Amount |\n|---|---:|\n| Paint | $120 |\n\n---\n\n```js\nconst a = 1;\n```\nThat is `all`.');
-    assert.deepEqual(lines, ['What to do', 'Yes, he can keep some of it. See the rule or texaslawhelp.org', 'Ask in writing', 'Keep a copy', 'Item, Amount', 'Paint, $120', 'There is code here.', 'That is all.']);
-    assert.deepEqual(toSay('```\nnever closed\nand on'), ['There is code here.']);
+    const lines = toSay('## What to do\n\n**Yes**, he can keep *some* of it. See [the rule](https://www.example.gov/a/b?c=1) or https://texaslawhelp.org/deposits.\n\n- Ask in writing\n* Keep a copy\n\n| Item | Amount |\n|---|---:|\n| Paint | $120 |\n\n---\n\n```js\nconst a = 1;\n```\nThat is `all`.', 'There is code here.');
+    assert.deepEqual(lines, ['What to do', 'Yes, he can keep some of it. See the rule or texaslawhelp.org.', 'Ask in writing', 'Keep a copy', 'Item, Amount', 'Paint, $120', 'There is code here.', 'That is all.']);
+    assert.deepEqual(toSay('```\nnever closed\nand on', 'There is code here.'), ['There is code here.']);
+    // Code on one line opens nothing: the rest of the answer is still said.
+    assert.deepEqual(toSay('```npm install```\nThen start it.').at(-1), 'Then start it.');
+    // An address ends where its letters do, and what comes right after it is said.
+    assert.deepEqual(toSay('\u8a73\u3057\u304f\u306fhttps://www.nta.go.jp/taxes/\u3092\u898b\u3066\u304f\u3060\u3055\u3044\u3002\u7533\u544a\u306f\u4e09\u6708\u3067\u3059\u3002').join(''), '\u8a73\u3057\u304f\u306fnta.go.jp\u3092\u898b\u3066\u304f\u3060\u3055\u3044\u3002\u7533\u544a\u306f\u4e09\u6708\u3067\u3059\u3002');
+    assert.deepEqual(toSay('Start at **https://a.com/x**, then <https://b.org/y?z=1>. Or `https://c.net:8080`!'), ['Start at a.com, then b.org. Or c.net!']);
     assert.deepEqual(toSay(' \n---\n'), []);
   });
 
@@ -211,29 +295,59 @@ describe('an answer read out', () => {
   it('goes from line to line until it is through or somebody stops it', () => {
     const spoken: string[] = [], said: { text: string; onend: (() => void) | null; onerror: (() => void) | null }[] = [];
     let quiet = 0, ended = 0;
-    const speech = { speak: (u: never) => { said.push(u); spoken.push((u as { text: string }).text); }, cancel: () => { quiet++; } };
+    const speech = { speaking: false, pending: false, speak: (u: never) => { said.push(u); spoken.push((u as { text: string }).text); }, cancel: () => { quiet++; } };
     const make = (text: string) => ({ text, onend: null, onerror: null }) as never;
     readOut(speech, make, ['one', 'two'], () => { ended++; });
     said[0]!.onend!();
     said[1]!.onend!();
-    assert.deepEqual([spoken, ended, quiet], [['one', 'two'], 1, 1]);
+    assert.deepEqual([spoken, ended, quiet], [['one', 'two'], 1, 0]);
     const stop = readOut(speech, make, ['three', 'four'], () => { ended++; });
     stop();
     stop();
     said[2]!.onend!();
-    assert.deepEqual([spoken, ended, quiet], [['one', 'two', 'three'], 2, 3]);
+    assert.deepEqual([spoken, ended, quiet], [['one', 'two', 'three'], 2, 1]);
     readOut(speech, make, ['five', 'six'], () => { ended++; });
     said[3]!.onerror!();
     assert.deepEqual([spoken.length, ended], [4, 3]);
     readOut(speech, make, [], () => { ended++; });
     assert.equal(ended, 4);
+    // Something else still speaks: it is told to stop, and this waits a moment.
+    mock.timers.enable({ apis: ['setTimeout'] });
+    try {
+      speech.speaking = true;
+      const s = readOut(speech, make, ['seven'], () => { ended++; });
+      assert.deepEqual([spoken.length, quiet], [4, 2]);
+      mock.timers.tick(100);
+      assert.equal(spoken.at(-1), 'seven');
+      s();
+      const never = readOut(speech, make, ['eight'], () => {});
+      never();
+      mock.timers.tick(100);
+      assert.equal(spoken.at(-1), 'seven');
+    } finally { mock.timers.reset(); }
+  });
+
+  it('never listens to itself', () => {
+    const speech = { speaking: false, pending: false, speak() {}, cancel() { heard.push('cancel'); } }, heard: string[] = [], make = (text: string) => ({ text }) as never;
+    readOut(speech, make, ['a', 'b'], () => heard.push('read'));
+    const t = talk(browser({}));
+    assert.deepEqual(heard, ['read', 'cancel']);
+    readOut(speech, make, ['c'], () => heard.push('read again'));
+    assert.deepEqual(t.ends, ['nothing']);
+    const one = talk(browser({}));
+    const two = talk(browser({}));
+    assert.deepEqual([one.ends.length, two.ends.length, heard.at(-2)], [1, 0, 'read again']);
+    two.drop();
   });
 
   it('is under every answer that has a voice here', () => {
-    assert.ok(src('components/TryBox.tsx').includes('{run.paid && <ReadAloud text={run.text} />}'));
+    assert.ok(src('components/TryBox.tsx').includes('{run.paid && <ReadAloud text={run.text} asked={run.q} away={unseen} />}'));
     const c = src('components/ReadAloud.tsx');
     assert.match(c, /if \(!voice\) return null;/);
     assert.match(c, /u\.voice = voice;/);
+    assert.match(c, /!tellsVoices\(navigator\.userAgent\)/);
+    assert.match(c, /if \(away\) quiet\(\)/);
+    assert.match(c, /aria-live="off"/);
     assert.doesNotMatch(c, /fetch|localStorage/);
   });
 });

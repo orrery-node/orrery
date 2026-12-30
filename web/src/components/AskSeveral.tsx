@@ -104,7 +104,7 @@ export default function AskSeveral({ all, first }: { all: Choice[]; first: strin
     {talk && (
       <div className="sev__talk" ref={talkTop} hidden={!talking}>
         <button type="button" className="other sev__back" onClick={() => setTalking(false)}>Back to {BACK[asked?.models.length ?? 0]}</button>
-        <TryBox key={talk.model} start={talk.run} onAgain={over} />
+        <TryBox key={talk.model} start={talk.run} away={!talking} onAgain={over} />
       </div>
     )}
     <div className="ask sev" ref={top} hidden={talking}>

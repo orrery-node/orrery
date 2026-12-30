@@ -932,7 +932,8 @@ OpenAI Chat Completions (`/v1/chat/completions`, streaming or not), the OpenAI R
 - [ ] Buyback and burn: a share of what Orrery earns buys $OREY on the market and burns it. It runs outside the settlement program, which keeps no fee; a smaller supply moves every holder toward the next tier
 - [ ] Independent audit
 - [ ] The program's upgrade key behind a multisig with a timelock: no single key can change the settlement program, and an upgrade waits in the open on chain before it takes effect
-- [ ] A question said out loud on orrerynode.com, sealed like a typed one
+- [x] A question said out loud on orrerynode.com: the browser writes it down on the device, and the words leave sealed like typed ones
+- [ ] The same from any phone, where the browser can't: a computer of the network writes it down, and the sound leaves sealed
 - [x] Notes about whoever asks, kept in their browser: the lines that have to do with a question go along inside its seal, and the page shows which. They move to another device the way a talk does
 - [x] A talk on orrerynode.com goes on on another device: the site holds a locked box for up to ten minutes, and the key is in the link, in the part a browser doesn't send
 - [x] The same notes for the terminal and the AI tools you work with, in one file on your own disk: a question takes along the lines that have to do with it, and an agent is told how many went and not which

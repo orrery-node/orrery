@@ -40,12 +40,15 @@ const storeHere = (): Storage | null => { try { return window.localStorage; } ca
 
 /** One press asks. The question goes to a node other people run when one is up, and what the page shows is what the
  * site's router says as it happens: which node took it, the words as they come in, what that node was paid. */
-export default function TryBox({ mail = false, contract = false, statement = false, labs = false, bill = false, first = null, start = null, onAgain }: { /** The page is about an email, so it asks for one. */ mail?: boolean; /** The page is about a contract. */ contract?: boolean; /** The page is about a bank statement. */ statement?: boolean; /** The page is about a blood test. */ labs?: boolean; /** The page is about a hospital bill. */ bill?: boolean; /** The model a page is about, chosen from the start. */ first?: string | null; /** An answer to go on from. */ start?: Run | null; /** What starting over means where that answer came from. */ onAgain?: () => void }) {
+export default function TryBox({ mail = false, contract = false, statement = false, labs = false, bill = false, first = null, start = null, away: unseen = false, onAgain }: { /** The page is about an email, so it asks for one. */ mail?: boolean; /** The page is about a contract. */ contract?: boolean; /** The page is about a bank statement. */ statement?: boolean; /** The page is about a blood test. */ labs?: boolean; /** The page is about a hospital bill. */ bill?: boolean; /** The model a page is about, chosen from the start. */ first?: string | null; /** An answer to go on from. */ start?: Run | null; /** What starting over means where that answer came from. */ /** It is on the page and out of sight. */ away?: boolean; onAgain?: () => void }) {
   const [own, setOwn] = useState('');
   const [model, setModel] = useState<string | null>(first);
   const [more, setMore] = useState(''), [all, setAll] = useState(false);
   const { run, busy, error, missed, status, elapsed, file, over, addFile, addFiles, bring, linked, notLinked, addMonths, turnAround, addWords, addPasted, removeFile, keepBack, paste: pasteLong, ask: send, follow, other, alone, handOver, clear, pass, hold } = useAsk(start, first);
   const box = useRef<HTMLDivElement>(null), now = useRef<HTMLDivElement>(null), go = useRef<HTMLButtonElement>(null), pen = useRef<HTMLButtonElement>(null);
+
+  // Both fields take what is said out loud, in a browser that writes it down by itself.
+  const mic = useMic(own, setOwn, { off: unseen || busy || status?.online === false || !!run }), micMore = useMic(more, setMore, { off: unseen || busy || !run?.paid });
 
   // /network sends people here with a model in the address, once the site says it can be asked.
   const known = status?.newModels;
@@ -83,6 +86,7 @@ export default function TryBox({ mail = false, contract = false, statement = fal
     if (!fit(q).length) return ask(q);
     setOwn(q);
     setTurned([]);
+    mic.typed();
     requestAnimationFrame(() => { go.current?.focus(); document.getElementById('along')?.scrollIntoView({ block: 'nearest' }); });
   };
 
@@ -138,9 +142,6 @@ export default function TryBox({ mail = false, contract = false, statement = fal
     if (await follow(q, away)) setAway(false);
     else setMore(q);
   };
-
-  // Both fields take what is said out loud, in a browser that writes it down by itself.
-  const mic = useMic(own, setOwn, { off: busy || status?.online === false || !!run }), micMore = useMic(more, setMore, { off: busy || !run?.paid });
 
   const again = () => {
     if (onAgain) return onAgain();
@@ -205,7 +206,7 @@ export default function TryBox({ mail = false, contract = false, statement = fal
           )}
           <form className="ask__own" data-over={over || undefined} onSubmit={(e) => { e.preventDefault(); ask(own, near.filter((n) => !turned.includes(n.t))); }}>
             <label className="sr" htmlFor="try-prompt">Your question</label>
-            <input id="try-prompt" value={own} maxLength={400} autoComplete="off" placeholder={file ? 'Or ask your own about it' : mail ? 'Paste the email or text here' : contract ? 'Paste the contract here' : statement ? 'Or paste its lines here' : labs ? 'Paste the results here' : bill ? 'Paste the charges here' : 'Or ask your own'} onChange={(e) => setOwn(e.target.value)} onPaste={paste} />
+            <input id="try-prompt" value={own} maxLength={400} autoComplete="off" placeholder={file ? 'Or ask your own about it' : mail ? 'Paste the email or text here' : contract ? 'Paste the contract here' : statement ? 'Or paste its lines here' : labs ? 'Paste the results here' : bill ? 'Paste the charges here' : 'Or ask your own'} onChange={(e) => { mic.typed(); setOwn(e.target.value); }} onPaste={paste} />
             {mic.button}
             <AddFile onFiles={addFiles} disabled={off || busy} />
             <button ref={go} className="pill" type="submit" aria-describedby={near.length ? 'along-says' : undefined} disabled={off || !own.trim()}>Ask</button>
@@ -271,7 +272,7 @@ export default function TryBox({ mail = false, contract = false, statement = fal
             <Words text={run.text} live={busy} />
             {busy && <i aria-hidden="true" />}
           </p>
-          {run.paid && <ReadAloud text={run.text} />}
+          {run.paid && <ReadAloud text={run.text} asked={run.q} away={unseen} />}
           {run.paid && <ReadOn pages={run.pages} />}
           {run.paid && <LookedUp answer={run.text} turns={[...run.before, run]} />}
           {run.opened && <Vouched by={run.vouched?.[run.also.length + run.before.length]} last />}
@@ -280,7 +281,7 @@ export default function TryBox({ mail = false, contract = false, statement = fal
           {run.paid && (
             <form className="ask__own ask__more" onSubmit={(e) => { e.preventDefault(); void goOn(); }}>
               <label className="sr" htmlFor="try-more">A follow-up</label>
-              <input id="try-more" autoFocus={!!start} value={more} maxLength={400} autoComplete="off" enterKeyHint="send" placeholder="Ask a follow-up" onChange={(e) => setMore(e.target.value)} />
+              <input id="try-more" autoFocus={!!start} value={more} maxLength={400} autoComplete="off" enterKeyHint="send" placeholder="Ask a follow-up" onChange={(e) => { micMore.typed(); setMore(e.target.value); }} />
               {micMore.button}
               <button className="pill" type="submit" disabled={busy || !more.trim()}>Ask</button>
             </form>
