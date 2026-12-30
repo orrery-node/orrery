@@ -572,6 +572,32 @@
   color: var(--fg-3);
   cursor: default;
 }
+.att__add.mic[aria-pressed='true'] {
+  color: #04130c;
+  background: var(--green);
+}
+.mic__says:not(:empty) {
+  margin-top: 12px;
+  font-size: 15px;
+  line-height: 24px;
+  color: var(--fg-2);
+}
+.mic__says p {
+  margin: 0;
+  max-width: 62ch;
+}
+.mic__says .mic__heard {
+  font-size: 20px;
+  line-height: 28px;
+  color: var(--fg);
+  overflow-wrap: anywhere;
+}
+.mic__heard + p {
+  margin-top: 8px;
+}
+.ask__more .mic {
+  margin-right: 0;
+}
 .att {
   display: inline-flex;
   align-items: center;
