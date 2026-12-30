@@ -16,6 +16,7 @@ const SAYS: Record<Ended, string> = {
   failed: 'Your browser stopped writing it down. You can press the microphone again.',
 };
 const CANT = 'Your browser can\u2019t write down your language on this device, so the microphone stays off.';
+const NOBODY = 'No computer can listen right now. Try again later, or type it.';
 
 /** What this browser can do, once somebody has pressed. Not before: a few browsers built on Chrome have the names for this and
  * nothing behind them, and there the question alone can bring the page down. */
@@ -30,8 +31,8 @@ let gaveUp = false;
  * Without one the microphone never goes on. */
 export function useMic(value: string, set: (v: string) => void, { most = 400, off = false, far }: { most?: number; off?: boolean; far?: Listener } = {}) {
   const [can, setCan] = useState(false), [lang, setLang] = useState(''), [at, setAt] = useState<'idle' | 'looking' | 'ask' | 'getting' | 'opening' | 'on' | 'far'>('idle'), [says, setSays] = useState<string | null>(null), [heard, setHeard] = useState('');
-  const ear = useRef<Listening | null>(null), away = useRef(false), button = useRef<HTMLButtonElement>(null), fetchIt = useRef<HTMLButtonElement>(null), blocked = useRef(off), changed = useRef(0), why = useId(), yes = useRef<HTMLButtonElement>(null);
-  const tape = useTape(value, set, most, far, (says, words) => { setSays(says); setHeard(words); }), there = tape.can ? tape.far : null, way = !!there || tape.at !== 'idle';
+  const ear = useRef<Listening | null>(null), away = useRef(false), button = useRef<HTMLButtonElement>(null), fetchIt = useRef<HTMLButtonElement>(null), blocked = useRef(off), changed = useRef(0), why = useId(), yes = useRef<HTMLButtonElement>(null), [who, setWho] = useState<Listener | null>(null);
+  const tape = useTape(value, set, most, far, (says, words) => { setSays(says); setHeard(words); }), there = tape.can ? tape.far : null, way = (tape.can && tape.ever) || tape.at !== 'idle';
   blocked.current = off;
 
   useEffect(() => {
@@ -71,7 +72,7 @@ export function useMic(value: string, set: (v: string) => void, { most = 400, of
         ended = true;
         ear.current = null;
         // It said it could, and then it didn't: ask it again next time.
-        if (why === 'failed') { known = null; gaveUp = true; }
+        if (why === 'failed') giveUp();
         if (away.current) return;
         setAt('idle');
         setSays(SAYS[why]);
@@ -79,7 +80,27 @@ export function useMic(value: string, set: (v: string) => void, { most = 400, of
     });
     ear.current = ended ? null : l;
   };
-  const record = () => { setAt('idle'); setSays(null); setHeard(''); button.current?.focus(); tape.start(); };
+  const record = (by: Listener) => { setAt('idle'); setSays(null); setHeard(''); button.current?.focus(); tape.start(by); };
+  /** Somebody who has typed, asked or left since then is not speaking any more. */
+  const left = (since: number) => changed.current !== since || blocked.current || document.hidden;
+  /** From here on it is a computer of the network that would hear them, and whoever said yes to one before is asked again. */
+  const giveUp = () => { known = null; gaveUp = true; tape.forget(); };
+  /** The one this page knows of or, where that one could not do it, whoever can now. Nobody hears anything before a yes. */
+  const other = async () => {
+    let by = there;
+    if (!by) {
+      setAt('looking');
+      const was = changed.current;
+      by = await tape.look();
+      if (away.current) return;
+      setAt('idle');
+      if (left(was)) return;
+      if (!by) return setSays(NOBODY);
+    }
+    if (tape.agreed(by)) return record(by);
+    setWho(by);
+    setAt('far');
+  };
   const press = async () => {
     if (tape.at === 'taping') return tape.stop();
     if (tape.at === 'opening') return tape.drop();
@@ -88,22 +109,30 @@ export function useMic(value: string, set: (v: string) => void, { most = 400, of
     if (at === 'ask' || at === 'far') return setAt('idle');
     if (at !== 'idle') return;
     setSays(null);
-    const other = () => (tape.agreed() ? record() : setAt('far'));
-    if (!earOf(window) || (gaveUp && way)) return other();
+    return earOf(window) && !(gaveUp && way) ? device() : other();
+  };
+  /** The browser itself, on this device. */
+  const device = async () => {
+    let late = false;
     if (!known) {
       setAt('looking');
       const was = changed.current;
       try { known = (await hears(window, navigator.languages)) ?? 'nothing'; } catch { /* No answer this time. */ }
       if (away.current) return;
       setAt('idle');
-      if (!known) return setSays(SAYS.failed);
-      // A moment has gone by. Somebody who has typed, asked or left in the meantime is not speaking.
-      if (known !== 'nothing' && (changed.current !== was || blocked.current || document.hidden)) return;
+      late = left(was);
+      if (!known) {
+        if (late) return;
+        if (!way) return setSays('Your browser didn\u2019t say whether it can write this down. You can press the microphone again.');
+        giveUp();
+        return other();
+      }
     }
     if (known === 'nothing') {
       setCan(false);
-      return way ? other() : setSays(CANT);
+      return !way ? setSays(CANT) : late ? undefined : other();
     }
+    if (late) return;
     setLang(nameOf(known.lang));
     if (known.here) start(known);
     else setAt('ask');
@@ -113,14 +142,14 @@ export function useMic(value: string, set: (v: string) => void, { most = 400, of
     button.current?.focus();
     const ok = known !== 'nothing' && !!known && (await getLanguage(window, known)), now = ok ? await hears(window, navigator.languages).catch(() => null) : null;
     if (now) known = now;
-    gaveUp = !now?.here;
+    if (now?.here) gaveUp = false; else { gaveUp = true; tape.forget(); }
     if (away.current) return;
     setAt('idle');
     // The microphone goes on with a press of its own and not by itself once a download is through.
     setSays(now?.here ? `${lang} is on this device now. Press the microphone and speak.` : `Your browser didn\u2019t get ${lang}. ${there ? `Press the microphone again, and ${there.name} can listen instead.` : 'You can try again later.'}`);
   };
 
-  const here = can && known !== 'nothing' && !(gaveUp && there), writing = tape.at === 'writing', on = at === 'on' || at === 'opening' || tape.at === 'opening' || tape.at === 'taping', waits = at === 'looking' || at === 'getting', does = on ? 'Stop listening' : writing ? 'Stop writing it down' : 'Say it out loud', shown = heard && heard === value ? heard : '';
+  const here = can && known !== 'nothing' && !(gaveUp && way), writing = tape.at === 'writing', on = at === 'on' || at === 'opening' || tape.at === 'opening' || tape.at === 'taping', waits = at === 'looking' || at === 'getting', does = on ? 'Stop listening' : writing ? 'Stop writing it down' : 'Say it out loud', shown = heard && heard === value ? heard : '';
   return {
     typed,
     button: (here || way) && (
@@ -138,8 +167,8 @@ export function useMic(value: string, set: (v: string) => void, { most = 400, of
         <div role="status">
           {at === 'opening' || tape.at === 'opening' ? <p>One moment. Your browser may ask you for the microphone.</p>
             : at === 'on' ? <p>Listening for {lang}. Your browser writes it down on this device.</p>
-            : tape.at === 'taping' ? <p>Listening. Press the microphone again when you are through.<span className="mic__left" aria-hidden="true" style={{ animationDuration: `${MOST_SECONDS}s` }} /></p>
-            : tape.at === 'writing' ? <p>{tape.by ? `${tape.by} is writing it down.` : 'The microphone is off, and what you said is being locked.'} Press the button again to stop that.</p>
+            : tape.at === 'taping' ? <p>Listening. What you say goes to {tape.to}. Press the microphone again when you are through.<span className="mic__left" aria-hidden="true" style={{ animationDuration: `${MOST_SECONDS}s` }} /></p>
+            : tape.at === 'writing' ? <p>The microphone is off. What you said is locked for {tape.to}, which writes it down. Press the button again to stop that.</p>
             : at === 'getting' ? <p>Your browser is getting {lang}. That happens once.</p>
             : says && at === 'idle' ? <p>{shown && <span className="sr">Heard: {shown} </span>}{says}</p> : null}
         </div>
@@ -148,16 +177,17 @@ export function useMic(value: string, set: (v: string) => void, { most = 400, of
             <p id={why}>Your browser can write down what you say on this device, and your voice doesn&apos;t have to leave it. For that it needs {lang}, once, from whoever makes your browser.</p>
             <div className="notes__do">
               <button ref={fetchIt} type="button" className="pill" aria-describedby={why} onClick={() => void get()}>Get {lang}</button>
-              {there && <button type="button" className="pill pill--gray" onClick={() => (tape.agreed() ? record() : setAt('far'))}>Another way</button>}
+              {there && <button type="button" className="pill pill--gray" onClick={() => { tape.forget(); void other(); }}>Another way</button>}
               <button type="button" className="pill pill--gray" onClick={() => { setAt('idle'); button.current?.focus(); }}>Not now</button>
             </div>
           </>
         )}
-        {at === 'far' && there && (
+        {at === 'far' && who && (
           <>
-            <p id={why}>{there.name}, a computer {there.outside ? 'somebody else runs' : 'we run'}, can write down what you say. It goes to that computer and to no other of the network, in a box only that one opens, and it hears your voice. The words come back here for you to read, before anything is asked.</p>
+            <p id={why}>{who.name}, a computer {who.outside ? 'somebody else runs' : 'we run'}, can write down what you say. It goes to that computer and to no other of the network, in a box only that one opens, and it hears your voice.{who.outside ? '' : ' So does the host that runs the model for us, one that is listed as storing nothing.'} The words come back here for you to read, before anything is asked.</p>
             <div className="notes__do">
-              <button ref={yes} type="button" className="pill" aria-describedby={why} onClick={record}>Start speaking</button>
+              <button ref={yes} type="button" className="pill" aria-describedby={why} onClick={() => record(who)}>Start speaking</button>
+              {can && gaveUp && <button type="button" className="pill pill--gray" onClick={() => { gaveUp = false; known = null; setAt('idle'); button.current?.focus(); void device(); }}>Try my browser again</button>}
               <button type="button" className="pill pill--gray" onClick={() => { setAt('idle'); button.current?.focus(); }}>Not now</button>
             </div>
           </>

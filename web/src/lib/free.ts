@@ -99,4 +99,4 @@ export const limitsAt = (nowMs: number, programs: bigint) => ({
   says: 'https://orrerynode.com/docs#free',
 });
 /** What it pays in a day for everybody, and the programs' part of it, for a sentence. */
-export const DAY_USD = `$${(Number(DAY_CAP) / 1e6).toFixed(2)}`, PROGRAMS_USD = `$${(Number(PROGRAMS_CAP) / 1e6).toFixed(2)}`, LARGEST_USD = `$${(Number(LARGEST_CAP) / 1e6).toFixed(2)}`, BOXES_USD = `$${(Number(BOXES_CAP) / 1e6).toFixed(2)}`;
+export const DAY_USD = `$${(Number(DAY_CAP) / 1e6).toFixed(2)}`, PROGRAMS_USD = `$${(Number(PROGRAMS_CAP) / 1e6).toFixed(2)}`, LARGEST_USD = `$${(Number(LARGEST_CAP) / 1e6).toFixed(2)}`, SPOKEN_USD = `$${(Number(SPOKEN_CAP) / 1e6).toFixed(2)}`, BOXES_USD = `$${(Number(BOXES_CAP) / 1e6).toFixed(2)}`;

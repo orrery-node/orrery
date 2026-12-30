@@ -29,11 +29,11 @@ const loudest = (s: Float32Array): number => { let top = 0; for (const x of s) i
 
 /** Whether somebody spoke at all: three tenths of a second that are well above the quiet between words. A model given a
  * recording of a quiet room makes words up. The last two are the finger on the button, and a recorder that begins with
- * nothing at all says nothing about the room. */
+ * nothing at all says nothing about the room. Nothing at all between words does: some browsers take the room out. */
 export function spoke(samples: Float32Array): boolean {
   const step = RATE / 10, loud: number[] = [];
   for (let at = 0; at + step <= samples.length; at += step) { let sum = 0; for (let i = at; i < at + step; i++) sum += samples[i]! ** 2; loud.push(Math.sqrt(sum / step)); }
-  const heard = loud.slice(0, -2), room = heard.filter((x) => x > 1e-5).sort((a, b) => a - b), quiet = room[Math.floor(room.length / 10)] ?? 0;
+  const heard = loud.slice(0, -2), room = heard.slice(Math.max(0, heard.findIndex((x) => x > 1e-5))).sort((a, b) => a - b), quiet = room[Math.floor(room.length / 10)] ?? 0;
   return heard.filter((x) => x > 0.004 && x > quiet * 1.8).length >= 3;
 }
 
@@ -57,7 +57,7 @@ export type Wrote = { /** Empty when it heard no words. */ text: string; /** It 
 export async function writeDown(samples: Float32Array, to: Listener, on: (text: string) => void, get: Fetch, stop?: AbortSignal, had: string[] = []): Promise<Wrote> {
   if (!spoke(samples)) throw new Error('Nothing was heard, so nothing was sent.');
   const wav = base64(wavOf(samples));
-  const said = await askLarge({ request: (model) => requestOf(model, wav), only: to, sound: true, nobody: `${to.name} can\u2019t listen any more, so nothing was sent. You can press the microphone again.` }, (e) => on(heardOf(e.text)), get, stop, had);
+  const said = await askLarge({ request: (model) => requestOf(model, wav), only: to, sound: true, nobody: `${to.name} can\u2019t listen any more, so nothing was sent.` }, (e) => on(heardOf(e.text)), get, stop, had);
   return { text: heardOf(said.words), cut: said.cut };
 }
 

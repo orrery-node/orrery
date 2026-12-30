@@ -175,8 +175,8 @@ async function sealed(req: Request, given: unknown, pass: unknown, more: unknown
   if (box && large(await demo().catch(() => null), s.model, s.to)) return json(400, { error: 'That model answers on orrerynode.com/try.' });
   // What goes wrong with somebody's recordings is held against their recordings, and they can still type.
   const ip = who.visitor, held = voice ? `${ip} said` : ip, cost = pass !== undefined || voice ? 0 : page(req) && !box ? sets.cost(ip, set, s.model) : 1, missed = (misses.get(held) ?? []).filter((t) => Date.now() - t < WINDOW_MS);
-  const barred = (past.get(held) ?? 0) + 86_400_000 - Date.now(), refused = barred > 0 ? 'This address asked for more than the page does. Your own router has no such limit.'
-    : missed.length >= 2 * PER_IP ? 'Too many questions from one address went unanswered. Try again in ten minutes.' : voice ? allowSaid(ip) : !cost ? null : allow(ip, cost);
+  const barred = (past.get(held) ?? 0) + 86_400_000 - Date.now(), refused = barred > 0 ? voice ? 'This address asked for more than the page does. You can still type.' : 'This address asked for more than the page does. Your own router has no such limit.'
+    : missed.length >= 2 * PER_IP ? voice ? 'Too many recordings from one address went unanswered. Try again in ten minutes, or type it.' : 'Too many questions from one address went unanswered. Try again in ten minutes.' : voice ? allowSaid(ip) : !cost ? null : allow(ip, cost);
   if (refused) return (desk && await handOver(desk, given, { ...who, payment: null, first: refused.split('. ')[0] + '.' })) ?? later(box ? inTheBox(refused) : refused, barred > 0 ? Math.ceil(barred / 1000) : missed.length >= 2 * PER_IP ? waitSeconds(missed, Date.now()) : waitOf(ip, voice ? said : hits));
   const together = pass === undefined && !voice && cost !== 1;
   if (together) sets.take(ip, set, s.model);
@@ -210,6 +210,8 @@ async function sealed(req: Request, given: unknown, pass: unknown, more: unknown
       try {
         if (how !== 'left' && typeof place === 'string') say({ t: 'error', error: how === 'busy' ? `${nameOf(d, s.to, '')} has other questions to answer first.` : `${nameOf(d, s.to, '')} did not answer.` });
         if (typeof place !== 'string') how = await passOn(d as unknown as Passer, tools, s, say, { team: TEAM_NODES, turnedAway: (address, m) => d.notNow.turnedAway(address, m, file, isPicture(s) && !voice, voice), from: page(req) ? 'browser' : 'terminal', more: more === true, purse: pass === undefined ? purse : club!.purse() });
+        // It cost as much as ten, so it is counted as ten.
+        if (how === 'long') { said.set(ip, Array.from({ length: ASKS.said }, () => Date.now())); how = 'answered'; }
         const again = together ? sets.done(ip, set, s.model, how === 'answered' || how === 'over') : 1;
         // "Ask another computer" stands under the answer now, and that one may have put its model away.
         if (how === 'answered' && !together && page(req)) ready(d, due(d, null, [s.to]));

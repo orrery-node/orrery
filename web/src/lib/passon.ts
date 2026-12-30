@@ -190,8 +190,9 @@ async function* frames(body: ReadableStream<Uint8Array>, silentMs: number): Asyn
  * leaves halfway changes nothing: the node did the work, so the answer is read to its end and paid. `refused` is a node
  * that answered with a refusal, which says nothing about the node, since only it saw what was in the box. `over` is an
  * answer longer than the page ever asks for, or a photo that was a book: somebody sealed a request of their own, and the caller stops taking theirs.
+ * `long` is a recording that was written down and paid as more than one can hold.
  * `more`: there is another node to seal it to, so one that is slow to begin on a typed question is not waited for as long. */
-export async function passOn(d: Passer, t: Tools, s: Sealed, say: (e: LiveEvent) => void, o: { team: readonly string[]; silentMs?: number; from?: 'browser' | 'terminal'; purse?: Purse; more?: boolean; /** Its model server turned the question away. */ turnedAway?: (address: string, model: string) => void }): Promise<'answered' | 'missed' | 'refused' | 'over'> {
+export async function passOn(d: Passer, t: Tools, s: Sealed, say: (e: LiveEvent) => void, o: { team: readonly string[]; silentMs?: number; from?: 'browser' | 'terminal'; purse?: Purse; more?: boolean; /** Its model server turned the question away. */ turnedAway?: (address: string, model: string) => void }): Promise<'answered' | 'long' | 'missed' | 'refused' | 'over'> {
   const e = d.registry.entries.get(s.to), offer = e?.manifest?.models.find((m) => m.id === s.model), size = sizeOf(s.box) ?? QUESTION_BYTES, photo = size === PHOTO_BYTES, spoken = photo && listens(s.model);
   if (!e || !offer || !e.wire || !fits(offer, o.team.includes(s.to), size)) return say({ t: 'error', error: 'That node is not on the list any more. Ask again.' }), 'refused';
   // What is inside cannot be checked, so what it can cost is worked out from the longest answer the node gives anyone, and
@@ -258,9 +259,11 @@ export async function passOn(d: Passer, t: Tools, s: Sealed, say: (e: LiveEvent)
       const init = { method: 'POST', headers: { ...paying(), 'x-orrery-frame-ms': '100' }, body: JSON.stringify({ wire: 1, epk: s.epk, ...(s.kem ? { kem: s.kem } : {}), box: s.box }) }, go = at(e, '/v1/chat/completions');
       return t.whileItReads((signal) => t.fetchNode(go, { ...init, signal }), { there, mostMs: spoken ? WRITE_MS : o.more && !isFile(s) ? TAKE_MS : t.firstWordMs(photo ? PHOTO_IN : Math.ceil(size / 3.5)) });
     };
+    let need = 0n, asked = false;
     const codeOf = async (r: Response): Promise<string> => {
       if (r.ok && r.body) return '';
-      const code = ((await r.json().catch(() => null)) as { error?: { code?: unknown } } | null)?.error?.code;
+      const error = ((await r.json().catch(() => null)) as { error?: { code?: unknown; need?: unknown } } | null)?.error, code = error?.code;
+      need = typeof error?.need === 'string' && /^\d{1,15}$/.test(error.need) ? BigInt(error.need) : 0n;
       return typeof code === 'string' && /^[a-z_]{1,40}$/.test(code) ? code : `status ${r.status}`;
     };
     try {
@@ -271,9 +274,11 @@ export async function passOn(d: Passer, t: Tools, s: Sealed, say: (e: LiveEvent)
         } else if (code === 'unknown_channel' || code === 'channel_closing') {
           d.channels.forget(door);
           ch = await d.channels.ensure(door, most);
-        } else if (code === 'channel_exhausted') {
-          // It counts what is in the box as more than this site does, and wants to see that much before it starts.
-          ch = await d.channels.ensure(door, cap * 3n);
+        } else if (code === 'channel_exhausted' && spoken && !asked && need <= cap * 3n) {
+          // It counts a recording as more than this site does, and wants to see that much behind it before it starts. Nobody
+          // else gets the recording, so there is no other node to go to.
+          asked = true;
+          ch = await d.channels.ensure(door, need || cap * 3n);
         } else break;
         r = await post();
         code = await codeOf(r);
@@ -304,8 +309,10 @@ export async function passOn(d: Passer, t: Tools, s: Sealed, say: (e: LiveEvent)
       t.log(`sealed in a ${o.from ?? 'browser'}: ${s.model} \u2192 ${name}  ${bill?.inputTokens ?? 0}+${bill?.outputTokens ?? 0} tok  $${usd(cost)}  first word ${ttftMs} ms`);
       const now = d.registry.entries.get(e.address) ? { address: ch.channel, deposit: usd(ch.deposit), signed: usd(ch.cumulative) } : null;
       say({ t: 'paid', model: s.model, provider: { address: e.address, name }, outside, inputTokens: bill?.inputTokens ?? 0, outputTokens: bill?.outputTokens ?? 0, cost: bill === undefined ? null : usd(cost), ttftMs, totalMs, sealed: 'browser', holderOff: 0, channel: now, spentToday: usd(d.channels.todaySpent()), card: null });
-      // How long a recording was says nothing against whoever sent it: a node from before 1.24.0 counts it as text.
-      return (bill?.outputTokens ?? 0) > (spoken ? SOUND_OUT : photo ? PHOTO_OUT : PRESS_OUT) + 50 || (photo && !spoken && (bill?.inputTokens ?? 0) > PHOTO_IN) ? 'over' : 'answered';
+      const wrote = bill?.outputTokens ?? 0, read = bill?.inputTokens ?? 0;
+      if (wrote > (spoken ? SOUND_OUT : photo ? PHOTO_OUT : PRESS_OUT) + 50 || (photo && !spoken && read > PHOTO_IN)) return 'over';
+      // A node from before 1.24.0 counts a recording as text, so this may be nobody's doing. It is still as much as many of them.
+      return spoken && read > SOUND_IN ? 'long' : 'answered';
     } catch (err) {
       return missed((err as Error).name === 'AbortError' || (err as Error).name === 'TimeoutError' ? 'nothing in time' : (err as Error).message.split('\n')[0].slice(0, 120));
     }

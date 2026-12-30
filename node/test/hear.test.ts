@@ -73,6 +73,7 @@ describe('a recording, before it goes', () => {
     })) assert.equal(spoke(s), false, what);
     for (const [what, s] of Object.entries({
       'somebody quiet beside a fan': room(0.018, (t) => (Math.floor(t * 4) % 2 ? 0.04 : 0)), 'one word': room(0.002, (t) => (t > 1 && t < 1.4 ? 0.05 : 0)), 'after a recorder that begins with nothing': room(0.004, (t) => (t > 2 && t < 3 ? 0.06 : 0), 1),
+      'in a browser that leaves nothing at all between the words': Float32Array.from({ length: 4 * RATE }, (_, i) => (Math.floor(i / 4_000) % 2 ? Math.sin(i * 0.07) * 0.2 : 0)),
     })) assert.equal(spoke(s), true, what);
     const s = site(() => 'Thank you for watching.');
     await assert.rejects(writeDown(new Float32Array(3 * RATE), s.to('Alder'), () => undefined, s.get), /Nothing was heard, so nothing was sent\./);
@@ -122,7 +123,7 @@ describe('who hears it', () => {
     await assert.rejects(writeDown(talking(2), s.to('Alder'), () => undefined, s.get, undefined, had), /Alder broke off\./);
     assert.deepEqual([had, s.boxes.length, s.heard.map((h) => h.by)], [['Alder'], 1, ['Alder']], 'Birch would have taken it');
     const none: string[] = [];
-    await assert.rejects(writeDown(talking(2), s.to('Cedar'), () => undefined, s.get, undefined, none), /^Error: Cedar can\u2019t listen any more, so nothing was sent\. You can press the microphone again\.$/);
+    await assert.rejects(writeDown(talking(2), s.to('Cedar'), () => undefined, s.get, undefined, none), /^Error: Cedar can\u2019t listen any more, so nothing was sent\.$/);
     assert.deepEqual([none, s.boxes.length], [[], 1]);
   });
 
@@ -199,28 +200,44 @@ describe('the page', () => {
   const mic = src('components/useMic.tsx'), tapes = src('components/useTape.ts');
   it('says who would hear it, and waits for a yes, before the microphone goes on', () => {
     assert.match(mic, /It goes to that computer and to no other of the network, in a box only that one opens, and it hears your voice\./);
-    assert.match(mic, /\{there\.name\}, a computer \{there\.outside \? 'somebody else runs' : 'we run'\}, can write down what you say\./);
-    const asks = /\(tape\.agreed\(\) \? record\(\) : setAt\('far'\)\)/g;
-    assert.equal(mic.match(asks)?.length, 2, 'from the button, and from the other way beside a download');
-    assert.equal(mic.match(/tape\.start\(\)|\{record\}|record\(\)/g)?.length, 4, 'and from the yes, and from nowhere else');
-    assert.match(tapes, /\$\{to\.name\} heard you and wrote \$\{cut \? 'the beginning of it' : 'this'\} down\./, 'and says so again afterwards');
+    assert.match(mic, /\{who\.name\}, a computer \{who\.outside \? 'somebody else runs' : 'we run'\}, can write down what you say\./);
+    assert.match(mic, /\{who\.outside \? '' : ' So does the host that runs the model for us, one that is listed as storing nothing\.'\}/, 'ours is not the only one that hears it');
+    assert.match(mic, /if \(tape\.agreed\(by\)\) return record\(by\);\s+setWho\(by\);\s+setAt\('far'\);/);
+    assert.equal(mic.match(/tape\.start\(|\brecord\(/g)?.length, 3, 'after a yes from before, from the yes itself, and from nowhere else');
+    assert.match(mic, /Listening\. What you say goes to \{tape\.to\}\./, 'and it says so for as long as it is on');
+    assert.match(tapes, /\$\{by\.name\} heard you and wrote \$\{cut \? 'the beginning of it' : 'this'\} down\./, 'and says so again afterwards');
   });
 
   it('holds a yes for the computer it was said to, and asks again when another one would listen', () => {
-    assert.match(tapes, /const to = far, [^\n]+\n    agreed = to\.address;/);
-    assert.match(tapes, /agreed: \(\) => !!far && agreed === far\.address,/);
-    assert.match(tapes, /await writeDown\(got\.samples, to, /);
-    assert.match(tapes, /\n          again\(\);\n          over\(/, 'one that failed is looked up anew');
+    assert.match(tapes, /const start = \(by: Listener\) => \{[^\n]*\n[^\n]*\n    agreed = by\.address;/);
+    assert.match(tapes, /agreed: \(l: Listener\) => agreed === l\.address,/);
+    assert.match(tapes, /await writeDown\(got\.samples, by, /);
+    assert.match(mic, /const giveUp = \(\) => \{ known = null; gaveUp = true; tape\.forget\(\); \};/, 'also when it was the browser that listened until now');
+    assert.match(mic, /onClick=\{\(\) => \{ tape\.forget\(\); void other\(\); \}\}>Another way</);
+  });
+
+  it('keeps the button when a computer could not do it, and finds out who can at the next press', () => {
+    assert.match(tapes, /\n          setNow\(null\);\n          over\(/, 'the one that failed is not offered again as if nothing had been');
+    assert.match(tapes, /if \(far\) ever\.current = true;/);
+    assert.match(mic, /if \(!by\) \{\s+setAt\('looking'\);[^]*?by = await tape\.look\(\);[^]*?if \(left\(was\)\) return;\s+if \(!by\) return setSays\(NOBODY\);/);
+    assert.equal(tapes.match(/fetch\('\/api\/try\?still=1', \{ signal: AbortSignal\.timeout\(8_000\) \}\)/g)?.length, 1, 'and nothing is asked before that press');
+  });
+
+  it('goes back to the browser itself for whoever would rather have that', () => {
+    assert.match(mic, /\{can && gaveUp && <button [^\n]*gaveUp = false; known = null; [^\n]*void device\(\); \}\}>Try my browser again<\/button>\}/);
   });
 
   it('shows the way to stop for as long as the microphone is on, whoever can listen by then', () => {
-    assert.match(mic, /way = !!there \|\| tape\.at !== 'idle';/);
+    assert.match(mic, /way = \(tape\.can && tape\.ever\) \|\| tape\.at !== 'idle';/);
     assert.match(mic, /if \(tape\.at === 'writing'\) return tape\.never\(\);/, 'and also while it is being written down');
+    assert.match(tapes, /on\.current = \{ stop: \(\) => \{ writing\(\); t\.stop\(\); \}/, 'it says that it is off at the press, and not once the recording has been read');
+    assert.match(tapes, /if \(performance\.now\(\) - off\.current < TAP_MS\) return;/, 'a second tap does not throw it away');
+    assert.match(tapes, /const drop = \(\) => \{ if \(!through\.current\) on\.current\?\.drop\(\); \};/, 'nor does looking at another tab right after it');
   });
 
   it('says that somebody may have heard it, when nothing came of it', () => {
-    assert.match(tapes, /const heard = had\.length \? ` \$\{to\.name\} may have heard you\.` : '';/);
-    assert.match(tapes, /over\(heard \? `That was stopped\.\$\{heard\}` : null\)/);
+    assert.match(tapes, /const heard = had\.length \? ` \$\{by\.name\} may have heard you\.` : '', pressed = /);
+    assert.match(tapes, /over\(heard \? `That was stopped\.\$\{heard\}` : pressed \? STOPPED : null\)/);
   });
 
   it('never asks by itself: the words wait in the field', () => {
@@ -229,7 +246,8 @@ describe('the page', () => {
   });
 
   it('writes it down on the device wherever that can be done', () => {
-    assert.ok(mic.indexOf('if (!earOf(window) || (gaveUp && way)) return other();') > 0 && mic.indexOf('return way ? other() : setSays(CANT);') > mic.indexOf('await hears(window'));
+    assert.match(mic, /return earOf\(window\) && !\(gaveUp && way\) \? device\(\) : other\(\);/);
+    assert.ok(mic.indexOf('return !way ? setSays(CANT) : late ? undefined : other();') > mic.indexOf('await hears(window'));
   });
 
   it('keeps no recording', () => {
@@ -266,6 +284,11 @@ describe('what the site counts', () => {
     for (const x of [/misses\.get\(held\)/, /past\.get\(held\)/, /misses\.set\(held, /, /past\.set\(held, /]) assert.match(route, x);
     assert.doesNotMatch(route, /(misses|past)\.(get|set)\(ip\b/);
     assert.match(route, /if \(voice && \(box \|\| pass !== undefined\)\) return json\(400,/, 'a website\u2019s box and a pass have nothing to do with one');
+  });
+  it('counts one that cost as much as ten as ten, and says what is left to do in words about recordings', () => {
+    assert.match(route, /if \(how === 'long'\) \{ said\.set\(ip, Array\.from\(\{ length: ASKS\.said \}, \(\) => Date\.now\(\)\)\); how = 'answered'; \}/);
+    assert.match(route, /voice \? 'This address asked for more than the page does\. You can still type\.' :/);
+    assert.match(route, /voice \? 'Too many recordings from one address went unanswered\. Try again in ten minutes, or type it\.' :/);
   });
   it('gives them a part of the day\u2019s money and no more, since nobody can see what is in the box', () => {
     let units = 0n;
