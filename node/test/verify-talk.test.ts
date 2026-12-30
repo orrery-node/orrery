@@ -37,7 +37,7 @@ describe('orrery verify', { skip }, () => {
     edit('ours.txt', 'It is not fine.', 'It is fine.');
     edit('ours.txt', 'All of it?', 'None of it?');
     const asked = await run(`$O verify ours.txt ${solana}`);
-    assert.equal(asked.code, 0);
+    assert.equal(asked.code, 1, 'a script that goes by the exit code hears of it too');
     assert.match(asked.out.replace(/\s+/g, ' '), /None of it\? .* not a word was changed since\. More went with the question than stands above, or the question was changed\./);
     // Somebody else's key under the same words says so, and so does a signature that was cut.
     porch.listed = Keypair.generate();

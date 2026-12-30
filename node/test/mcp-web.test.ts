@@ -9,7 +9,7 @@ import { after, describe, it } from 'node:test';
 import { brotliCompressSync, gzipSync } from 'node:zlib';
 import { agentKeeper } from '../src/kept.ts';
 import { aboutThis, handle, toolsFor, type McpOptions } from '../src/mcp.ts';
-import { NotOpened, onlyOpen, opener, openToAll, unaddressed, Web } from '../src/mcp-web.ts';
+import { NotOpened, nearby, onlyOpen, opener, openToAll, unaddressed, Web } from '../src/mcp-web.ts';
 import { parseProxy, setNodeProxy, torProxy } from '../src/proxy.ts';
 import { Shelf } from '../src/shelf.ts';
 import { pageAt } from '../src/webpage.ts';
@@ -133,6 +133,14 @@ describe('what an agent may have this computer open', () => {
     assert.deepEqual(['127.0.0.1', '224.0.0.1', '255.255.255.255', '198.18.0.1', '203.0.113.9', '::', '::1', '::ffff:8.8.8.8', '64:ff9b::a00:1', '2002:7f00:1::', '2001::1', 'fd12::1', 'fe80::1', 'ff02::1', 'example.com', ''].map(openToAll), Array(16).fill(false));
   });
 
+  it('counts the address this computer has on the internet as its own, and what shares a network with it', () => {
+    const one = (address: string, cidr: string) => ({ address, cidr, family: address.includes(':') ? 'IPv6' : 'IPv4', netmask: '', mac: '', internal: false }) as never;
+    const own = { en0: [one('2606:4700:12:7::4d1', '2606:4700:12:7::4d1/128'), one('fe80::1%en0', 'fe80::1%en0/64')], eth0: [one('93.184.216.34', '93.184.216.34/28'), one('8.8.4.4', '8.8.4.4/0')], lo0: [one('::1', '::1/128'), one('127.0.0.1', '127.0.0.1/8')] };
+    assert.deepEqual(['2606:4700:12:7::4d1', '2606:4700:12:7:ffff::9', '93.184.216.34', '93.184.216.40', '8.8.200.1'].map((ip) => nearby(ip, own)), Array(5).fill(true));
+    assert.deepEqual(['2606:4700:12:8::1', '93.184.216.50', '8.9.0.1', '1.1.1.1'].map((ip) => nearby(ip, own)), Array(4).fill(false));
+    assert.equal(nearby('8.8.8.8', {}), false);
+  });
+
   it('reads a page that comes packed, and follows it on only to where it may go', async () => {
     const host = await at((req, res) => {
       res.setHeader('content-type', 'text/html');
@@ -171,5 +179,14 @@ describe('what an agent may have this computer open', () => {
   it('is not in what the agent wrote, and other sites it names stay', () => {
     const a = { page: 'https://www.larkline.com/terms?u=4411', prompt: 'Is https://www.larkline.com/terms?u=4411 fair? I have an account at larkline.com, https://larkline.com/ and shop.larkline.com, and one at larkline.company. Mail me at me@larkline.com.', system: 'larkline.com' };
     assert.deepEqual(unaddressed(a), { page: a.page, prompt: 'Is the page fair? I have an account at the site, the site and shop.larkline.com, and one at larkline.company. Mail me at me@larkline.com.', system: 'the site' });
+  });
+
+  it('is not there either when only a part of the address was typed, or more of it', () => {
+    const page = 'http://jane:pw@Example.com:8080/u/jane-doe/?key=abc', of = (prompt: string) => unaddressed({ page, prompt }).prompt;
+    for (const [typed, sent] of [
+      ['Summarize example.com/u/jane-doe?key=abc', 'Summarize the page'], ['https://example.com:8080/u/Jane-Doe, please.', 'the page, please.'], ['(see www.example.com/u/jane-doe#top)', '(see the page)'],
+      ['http://jane:pw@example.com:8080/u/jane-doe/?key=abd is it', 'the page is it'], ['Next to example.com/u/john-roe?x=1!', 'Next to another page of the site!'], ['example.com/?ref=jane', 'another page of the site'], ['example.com/ and example.com.', 'the site and the site.'],
+    ]) assert.equal(of(typed!), sent, typed);
+    assert.equal(unaddressed({ page: 'https://b\u00fccher.example/a', prompt: 'b\u00fccher.example/a or xn--bcher-kva.example?' }).prompt, 'the page or the site?');
   });
 });

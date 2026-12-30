@@ -5,21 +5,12 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { SIGNED_MEANS, vouchLine } from '@/lib/signedtalk';
 import type { Shown } from '@/lib/signedby';
 import { isRecordText } from '@/lib/recorded';
-import { MOST_RECORD, type Step } from '@/lib/steps';
+import { MOST_RECORD, talkShort, type Step } from '@/lib/steps';
 import { SIGNED_TALK } from '@/data/signed';
 import Steps from './Steps';
 
 const NAME = 'talk-example.txt', MOST = 8_000_000;
 const NOT_ONE = 'This isn\u2019t a talk saved from Orrery, so no computer signed it.';
-
-/** Told in a few words before the lines that say it answer by answer. */
-function inShort(all: Shown[]): { is: string; off: boolean } {
-  const n = all.length, changed = all.filter((a) => a.vouch.state === 'changed').length, held = all.filter((a) => a.vouch.state === 'held').length, here = all.every((a) => a.vouch.asked === 'all');
-  if (changed) return { is: n === 1 ? 'This was changed' : `${changed} of ${n} answers ${changed === 1 ? 'was' : 'were'} changed`, off: true };
-  if (held === n) return here ? { is: 'Not a word was changed', off: false } : { is: 'Not a word was changed, but this isn\u2019t all of it', off: true };
-  if (all.every((a) => a.vouch.state === 'none')) return { is: 'Nobody signed this', off: true };
-  return { is: held ? `${held} of ${n} answers can be vouched for` : 'Nobody can vouch for this', off: true };
-}
 
 /** The first question at the top of the field: what comes before it says where the file is from, and is a scroll away. */
 function toTalk(t: HTMLTextAreaElement) {
@@ -83,7 +74,7 @@ export default function Proof() {
     setCame((n) => n + 1);
   };
   const empty = () => { drop(); setName(''); setText(''); field.current?.focus(); };
-  const short = found && inShort(found);
+  const short = found && talkShort(found);
   return (
     <div
       className="agn prf"

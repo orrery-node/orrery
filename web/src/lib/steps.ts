@@ -2,7 +2,7 @@
 // the browser. The check itself is the one of the orrery command (recorded.ts).
 import { inLines, type Broken, type Found, type Kept } from './recorded.ts';
 import type { Call, Said, Verify } from './signed.ts';
-import type { Listed } from './signedtalk.ts';
+import type { Listed, Vouch } from './signedtalk.ts';
 
 export type Step = Found | Broken;
 /** The largest record that is read. A day of an agent is a few megabytes: a message is in it once. */
@@ -53,6 +53,17 @@ export function stepsShort(steps: readonly Step[]): { is: string; off: boolean }
   return { is: held ? `${some(held, n)} can be vouched for` : 'Nobody can vouch for this', off: true };
 }
 
+/** The same of a saved talk, before the lines that say it answer by answer. */
+export function talkShort(all: readonly { vouch: Vouch }[]): { is: string; off: boolean } {
+  const n = all.length, changed = all.filter((a) => a.vouch.state === 'changed').length, held = all.filter((a) => a.vouch.state === 'held').length, here = all.every((a) => a.vouch.asked === 'all');
+  if (changed) return { is: n === 1 ? 'This was changed' : `${changed} of ${n} answers ${changed === 1 ? 'was' : 'were'} changed`, off: true };
+  // Every answer fits, and the question over one of them does not.
+  if (held === n && all.some((a) => a.vouch.asked === 'no')) return { is: n === 1 ? 'The answer is as signed. The question may not be' : 'The answers are as signed. A question may not be', off: true };
+  if (held === n) return here ? { is: 'Not a word was changed', off: false } : { is: 'Not a word was changed, but this isn\u2019t all of it', off: true };
+  if (all.every((a) => a.vouch.state === 'none')) return { is: 'Nobody signed this', off: true };
+  return { is: held ? `${held} of ${n} answers can be vouched for` : 'Nobody can vouch for this', off: true };
+}
+
 /** What the page says of one step. */
 export const STATE: Record<Step['state'], string> = {
   held: 'signed', changed: 'changed', part: 'part of it is missing', other: 'another key', gone: 'no listing', unread: 'key not looked up', none: 'not signed', broken: 'can\u2019t be read',
@@ -65,6 +76,6 @@ export const STATE_LINE: Record<Step['state'], string> = {
   other: 'Signed, but not with the key this computer has in its listing on Solana today.',
   gone: 'Signed, but this computer has no listing on Solana, so nobody can say whose key it is.',
   unread: 'Signed, and the words fit. Whose key it is could not be looked up just now.',
-  none: 'Not signed: the computer runs a version before 1.23.0, its owner turned signing off, or the answer broke off.',
+  none: 'Not signed, so nobody can say whether it was changed. The computer runs a version before 1.23.0, its owner turned signing off, the answer broke off, or the signature did not fit or was taken out.',
   broken: 'This line broke off, or somebody was at it.',
 };

@@ -2,7 +2,7 @@
 // at the file.
 import assert from 'node:assert/strict';
 import { createPublicKey, verify as edVerify } from 'node:crypto';
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmdirSync, rmSync, statSync, truncateSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmdirSync, rmSync, statSync, truncateSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
@@ -129,7 +129,7 @@ describe('the record of a router', () => {
     assert.match(said[0]!, /the signature under an answer from Porch does not fit it/);
     const last = lines(file).at(-1)!;
     assert.deepEqual([last.cut, last.paid, last.for, last.signed], [true, null, 'alice', null]);
-    assert.match(summary('x', found).join('\n'), /5 are not signed: that computer runs a version before 1\.23\.0, its owner turned signing off, or the answer broke off \(lines 2, 3, 4, 5 and 6\)\./);
+    assert.match(summary('x', found).join('\n'), /5 are not signed: that computer runs a version before 1\.23\.0, its owner turned signing off, the answer broke off, or the signature did not fit or was taken out \(lines 2, 3, 4, 5 and 6\)\./);
   });
 
   it('says when an answer could not be written, and writes what is missing with the next one', async () => {
@@ -143,6 +143,32 @@ describe('the record of a router', () => {
     rmdirSync(file);
     await add('Two.');
     assert.deepEqual([await states(file, mac), r.answers], [['held'], 1], 'the question is there too');
+  });
+
+  it('begins a file that is whole by itself when the one so far was moved away or emptied', async () => {
+    for (const how of ['moved', 'emptied', 'another'] as const) {
+      const mac = computer('Porch'), file = at(`${how}.jsonl`), r = recorder(file, check, () => undefined), ask: Said[] = [{ role: 'system', content: 'Be short.' }, { role: 'user', content: 'Well?' }];
+      const add = async (answer: string) => { await r.add({ by: mac.by, node: mac.node, model: 'muse', messages: [...ask], answer, signed: await sign(mac, ask, answer), paid: null }); ask.push({ role: 'assistant', content: answer }, { role: 'user', content: 'And?' }); };
+      await add('One.');
+      await add('Two.');
+      if (how === 'emptied') truncateSync(file, 0); else renameSync(file, `${file}.old`);
+      if (how === 'another') writeFileSync(file, 'x'.repeat(9_000));
+      await add('Three.');
+      await add('Four.');
+      const found = (await read(file, mac)).filter((f) => f.state !== 'broken') as Found[];
+      assert.deepEqual(found.map((f) => [f.kept.answer, f.state]), [['Three.', 'held'], ['Four.', 'held']], how);
+      if (how !== 'emptied') assert.deepEqual(await states(`${file}.old`, mac), ['held', 'held']);
+    }
+  });
+
+  it('is no line of a record when a part of it is not what it should be, and the rest is read all the same', async () => {
+    const { mac, file } = await agentRun('odd.jsonl'), good = lines(file).find((l) => l.sent)!;
+    for (const odd of [{ calls: 'x' }, { calls: [{ name: 'bash' }] }, { calls: [null] }, { calls: null }, { by: { address: mac.by.address, name: { a: 1 } } }, { sent: [1] }, { at: 5 }, { answer: null }]) appendFileSync(file, `${JSON.stringify({ ...good, ...odd })}\n`);
+    // Its owner could sign a time no clock has.
+    appendFileSync(file, `${JSON.stringify({ ...good, signed: { ...good.signed, at: 9e14 } })}\n`);
+    const found = await read(file, mac);
+    assert.deepEqual(found.map((f) => f.state), ['held', 'held', 'held', ...Array(8).fill('broken'), 'changed']);
+    assert.match(summary('odd', found).join('\n'), /8 lines broke off or were changed/);
   });
 
   it('goes on below a line that broke off, and says which line can\u2019t be read', async () => {

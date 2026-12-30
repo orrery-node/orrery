@@ -9,8 +9,9 @@ import { ed25519Verify, signerOf } from '../src/keys.ts';
 import { recorder } from '../src/record.ts';
 import { hashesOf, signAnswer, type Call, type Said } from '../src/signed.ts';
 import { remembering, verify } from '../../web/src/lib/signedby.ts';
-import { inOneLine, stepsIn, stepsShort, typed, wordsOf, type Step } from '../../web/src/lib/steps.ts';
-import { isRecordText } from '../../web/src/lib/recorded.ts';
+import { inOneLine, STATE_LINE, stepsIn, stepsShort, talkShort, typed, wordsOf, type Step } from '../../web/src/lib/steps.ts';
+import { isRecordText, type Found } from '../../web/src/lib/recorded.ts';
+import type { Vouch } from '../../web/src/lib/signedtalk.ts';
 
 const kp = Keypair.generate(), by = { name: 'Porch Mac', address: Keypair.generate().publicKey.toBase58() }, node = kp.publicKey.toBuffer().toString('hex');
 const bash = (command: string): Call => ({ name: 'bash', arguments: JSON.stringify({ command }) });
@@ -37,6 +38,24 @@ describe('an agent\u2019s record on the page', () => {
     assert.deepEqual([other.filter((s) => s.state === 'changed').map((s) => s.line), stepsShort(other)], [[at + 1], { is: '1 of 4 steps was changed', off: true }]);
     // Windows and mail programs end lines their own way.
     assert.deepEqual((await stepsIn(text.replaceAll('\n', '\r\n'), look(), verify)).map((s) => s.state), ['held', 'held', 'held', 'held']);
+  });
+
+  it('calls a computer what its listing does, and not what the file does', async () => {
+    const steps = await stepsIn((await kept(2)).replaceAll('"name":"Porch Mac"', '"name":"Big Company"'), look(), verify) as Found[];
+    assert.deepEqual(steps.map((s) => [s.state, s.kept.by.name, s.who]), [['held', 'Big Company', 'Porch Mac'], ['held', 'Big Company', 'Porch Mac']]);
+    const none = await stepsIn((await kept(2)).replace(/"signed":\{[^}]*\}/g, '"signed":null'), look(), verify) as Found[];
+    assert.deepEqual(none.map((s) => [s.state, s.who]), [['none', undefined], ['none', undefined]]);
+    assert.match(STATE_LINE.none, /^Not signed, so nobody can say whether it was changed\..* or was taken out\.$/);
+    const list = readFileSync('../web/src/components/Steps.tsx', 'utf8');
+    assert.match(list, /b\.who \?\? b\.name/);
+    assert.match(list, /by its name in this file/);
+  });
+
+  it('says of a talk whose question no longer fits that the question may have been changed', () => {
+    const of = (...all: [Vouch['state'], Vouch['asked']][]) => { const s = talkShort(all.map(([state, asked]) => ({ vouch: { state, asked } as Vouch }))); return [s.is, s.off]; };
+    assert.deepEqual([of(['held', 'all']), of(['held', 'no']), of(['held', 'all'], ['held', 'no']), of(['held', 'question'], ['held', 'all']), of(['changed', 'no'], ['held', 'no']), of(['none', 'no']), of(['held', 'all'], ['none', 'no'])], [
+      ['Not a word was changed', false], ['The answer is as signed. The question may not be', true], ['The answers are as signed. A question may not be', true], ['Not a word was changed, but this isn\u2019t all of it', true], ['1 of 2 answers was changed', true], ['Nobody signed this', true], ['1 of 2 answers can be vouched for', true],
+    ]);
   });
 
   it('says how far it is with a long one, and stops when another file is there', async () => {

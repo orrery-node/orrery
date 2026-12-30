@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { createServer, type RequestListener, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { after, describe, it } from 'node:test';
-import { isAddress, pageAt, pageWords } from '../src/webpage.ts';
+import { parseProxy, setNodeProxy } from '../src/proxy.ts';
+import { isAddress, pageAt, pageWords, wordsOf } from '../src/webpage.ts';
 
 const LONG = 'You keep the rights to every photo you put here, and we may show it to the people you share it with, and to nobody else. '.repeat(3).trim();
 
@@ -91,6 +92,44 @@ describe('opening it', () => {
       res.end(`  <!DOCTYPE HTML>${html}`);
     });
     const said = await Promise.all(['/latin', '/meta', '/odd', '/plain/rent%20rules.txt', '/'].map((p) => pageAt(s + p)));
-    assert.deepEqual(said.map((p) => [p.title, p.text.slice(0, 12)]), [['Bed\u00eengungen', '\u00dcber You keep'.slice(0, 12)], ['', '\u20ac 5 You keep'.slice(0, 12)], ['Terms', LONG.slice(0, 12)], ['rent rules.txt', '<p>Rent is d'], ['Terms', LONG.slice(0, 12)]]);
+    assert.deepEqual(said.map((p) => [p.title, p.text.slice(0, 12)]), [['Bed\u00eengungen', '\u00dcber You keep'.slice(0, 12)], ['', '\u20ac 5 You keep'.slice(0, 12)], ['Terms', LONG.slice(0, 12)], ['', '<p>Rent is d'], ['Terms', LONG.slice(0, 12)]]);
+  });
+
+  it('gives a file no name, since that is a piece of its address', async () => {
+    const s = await at((req, res) => void res.writeHead(200, { 'content-type': 'text/plain' }).end(`Results. ${LONG}`));
+    for (const p of ['/results/jane-doe-1987.txt', '/raw/4f9c2ab17e', '/caf%E9.txt', '/100%']) assert.equal(wordsOf(await pageAt(s + p)), `Results. ${LONG}`, p);
+  });
+
+  it('is done with a page made to hold it up as soon as with any other', async () => {
+    const slow: Record<string, string> = {
+      remarks: '<!---->'.repeat(290), 'tags without an end': '<a'.repeat(500_000), 'and one at last': `${'<a'.repeat(500_000)}>`, 'quotes left open': `${'<a b="x\' c=\''.repeat(80_000)}>`,
+      'titles left open': '<title>x'.repeat(120_000), 'tags left open': '<b>'.repeat(170_000) + '</i>'.repeat(125_000), 'and closed': '<i><b>'.repeat(80_000) + '</i>'.repeat(125_000), lines: `<pre>-${'\n\v'.repeat(400_000)}x`,
+    };
+    for (const [what, html] of Object.entries(slow)) {
+      const from = performance.now();
+      pageWords(html);
+      assert.ok(performance.now() - from < 3_000, `${what}: ${Math.round(performance.now() - from)} ms`);
+    }
+    // One that doesn't say what it is, and begins with as many comments as fit.
+    const s = await at((_q, res) => void res.end(`${'<!---->'.repeat(290)} ${LONG}`)), from = performance.now();
+    assert.match((await pageAt(s)).text, /You keep/);
+    assert.ok(performance.now() - from < 3_000);
+  });
+
+  it('reads on after a quote that nobody closed, and however deep the tags go', () => {
+    assert.equal(pageWords(`<p><a title="x>Terms</a> ${LONG}</p>`).text, `Terms ${LONG}`);
+    assert.equal(pageWords(`${'<div>'.repeat(2_000)}<nav>Prices</nav><p>${LONG}</p>${'</div>'.repeat(2_000)}<p>End.</p>`).text, `${LONG}\n\nEnd.`);
+  });
+
+  it('does not follow a page on the internet into this computer', async () => {
+    // A stand-in for the internet: whatever is asked of it, it sends on to an address in here.
+    const s = createServer();
+    s.on('connect', (_q, socket) => { socket.write('HTTP/1.1 200 OK\r\n\r\n'); socket.once('data', () => socket.end('HTTP/1.1 302 Found\r\nlocation: http://192.168.1.1/admin\r\ncontent-length: 0\r\n\r\n')); });
+    s.on('request', (_q, res) => void res.writeHead(302, { location: 'http://192.168.1.1/admin' }).end());
+    await new Promise<void>((go) => s.listen(0, '127.0.0.1', go));
+    setNodeProxy(parseProxy(`http://127.0.0.1:${(s.address() as AddressInfo).port}`));
+    try {
+      await assert.rejects(pageAt('http://larkline.example/terms'), /^Error: larkline\.example sends on to 192\.168\.1\.1, which is on this computer or in its own network\. If that is the page you mean, give its address$/);
+    } finally { setNodeProxy(null); s.closeAllConnections(); s.close(); }
   });
 });

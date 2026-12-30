@@ -5,7 +5,7 @@
 // step. An answer names the messages that went with it.
 import { createHash, randomBytes } from 'node:crypto';
 import { accessSync, closeSync, constants, createReadStream, existsSync, fstatSync, openSync, readSync } from 'node:fs';
-import { appendFile } from 'node:fs/promises';
+import { appendFile, stat } from 'node:fs/promises';
 import { basename, dirname, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import type { Chunk } from './router/anthropic.ts';
@@ -56,9 +56,12 @@ export function recorder(name: string | undefined, verify: Verify, trouble: (lin
   if (size) readSync(file, end, 0, 1, size - 1);
   closeSync(file);
   const run = randomBytes(3).toString('hex'), ids = new Map<string, string>();
-  let after: Promise<void> = Promise.resolve(), answers = 0, lost = 0, n = 0, broken = size > 0 && end.toString() !== '\n';
+  let after: Promise<void> = Promise.resolve(), was: { ino: number; size: number } | null = null, answers = 0, lost = 0, n = 0, broken = size > 0 && end.toString() !== '\n';
   const add = async ({ messages, tools, calls = [], signed, node, cut, ...a }: Answered): Promise<void> => {
     const lines: string[] = [], fresh: string[] = [], at = new Date().toISOString();
+    // Somebody moved the file away, or emptied it: the next one has to be whole by itself.
+    const is = was && (await stat(path).catch(() => null));
+    if (was && (is?.ino !== was.ino || is.size < was.size)) { ids.clear(); broken = !!is?.size; }
     const sent = messages.map((message) => {
       const hash = createHash('sha256').update(JSON.stringify(message)).digest('base64');
       let id = ids.get(hash);
@@ -75,6 +78,7 @@ export function recorder(name: string | undefined, verify: Verify, trouble: (lin
     const line: Kept = { at, by: a.by, model: a.model, sent, ...(offered.length ? { offered } : {}), answer: a.answer, ...(calls.length ? { calls } : {}), ...(cut ? { cut } : {}), paid: a.paid, ...(a.paidBy ? { paidBy: a.paidBy } : {}), ...(a.for ? { for: a.for } : {}), signed: fits ? s : null };
     try {
       await appendFile(path, `${broken ? '\n' : ''}${[...lines, JSON.stringify(line)].join('\n')}\n`, { mode: 0o600 });
+      was = await stat(path).catch(() => ({ ino: -1, size: 0 }));
       answers++;
       broken = false;
     } catch (e) {

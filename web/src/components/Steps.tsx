@@ -19,7 +19,7 @@ function Whole({ f }: { f: Found }) {
         {kept.answer.trim() && <div><dt>It said</dt><dd>{kept.answer.trim()}</dd></div>}
         {kept.calls?.map((c, i) => <div key={i}><dt>It had the agent run</dt><dd><code>{c.name} {c.arguments}</code></dd></div>)}
         <div><dt>When</dt><dd>{timeOf(f).slice(0, 19).replace('T', ' ')} UTC</dd></div>
-        <div><dt>Which computer</dt><dd>{kept.by.name}, with {kept.model}<br /><code>{kept.by.address}</code></dd></div>
+        <div><dt>Which computer</dt><dd>{f.who ?? `${kept.by.name}, as this file calls it`}, with {kept.model}<br /><code>{kept.by.address}</code></dd></div>
       </dl>
     </div>
   );
@@ -29,8 +29,9 @@ function Whole({ f }: { f: Found }) {
 export default function Steps({ steps }: { steps: Step[] }) {
   const [open, setOpen] = useState<number | null>(null), [shown, setShown] = useState(PAGE);
   const short = stepsShort(steps), off = steps.filter((s) => s.state === 'changed' || s.state === 'broken');
-  const by = new Map<string, { name: string; n: number }>();
-  for (const s of steps) if (s.state !== 'broken') { const b = by.get(s.kept.by.address) ?? { name: s.kept.by.name, n: 0 }; b.n++; by.set(s.kept.by.address, b); }
+  // The name in its listing, where a signature led there. Nothing is under the one in the file.
+  const by = new Map<string, { name: string; who?: string; n: number }>();
+  for (const s of steps) if (s.state !== 'broken') { const b = by.get(s.kept.by.address) ?? { name: s.kept.by.name, n: 0 }; b.n++; b.who ??= s.who; by.set(s.kept.by.address, b); }
   const go = (line: number) => {
     setShown((n) => Math.max(n, steps.findIndex((s) => s.line === line) + 1));
     setOpen(line);
@@ -62,8 +63,8 @@ export default function Steps({ steps }: { steps: Step[] }) {
         <ul>
           {[...by].sort(([, a], [, b]) => b.n - a.n).map(([address, b]) => (
             <li key={address}>
-              <b>{b.name}</b>
-              <span>{b.n === 1 ? 'One step' : `${b.n.toLocaleString('en-US')} steps`}</span>
+              <b>{b.who ?? b.name}</b>
+              <span>{b.n === 1 ? 'One step' : `${b.n.toLocaleString('en-US')} steps`}{b.who ? '' : ', by its name in this file'}</span>
             </li>
           ))}
         </ul>

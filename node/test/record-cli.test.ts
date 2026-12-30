@@ -45,6 +45,11 @@ describe('orrery router --record', { skip }, () => {
     const bad = await run(`$O verify agent.jsonl ${solana}`);
     assert.equal(bad.code, 1);
     assert.match(bad.out, new RegExp(`3 are exactly what the computer signed[\\s\\S]*1 was changed after it was signed \\(line ${line}\\)\\.`));
+    // Taking the signature out along with the change hides nothing from whoever goes by the exit code.
+    writeFileSync(at('agent.jsonl'), readFileSync(at('agent.jsonl'), 'utf8').split('\n').map((l) => (l.includes('"calls"') ? JSON.stringify({ ...JSON.parse(l), signed: null }) : l)).join('\n'));
+    const bare = await run(`$O verify agent.jsonl ${solana}`);
+    assert.deepEqual([bare.code, /1 is not signed: .* or the signature did not fit or was taken out \(line \d+\)\./.test(bare.out.replace(/\s+/g, ' '))], [1, true], bare.out);
+    assert.match(bare.err.replace(/\s+/g, ' '), /The names are only what the file says\./);
     for (const [args, says] of [['--line 1', /there is no answer in line 1 of agent\.jsonl/], ['--line x', /--line takes the number of a line/], ['--line 999', /there is no answer in line 999/]] as const) {
       const no = await run(`$O verify agent.jsonl ${args} ${solana}`);
       assert.deepEqual([no.code, says.test(no.err)], [2, true], no.err);

@@ -202,7 +202,7 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
   ${CLI} check <file…>            holds an answer from any AI against the file it is about: every quote, clause number, amount of money and date in it is looked up on this computer, with no AI and with nothing sent. Copy the answer first: pbpaste | ${CLI} check lease.pdf
       --answer <file>  the answer is in a file and not in a pipe
       --json   for a program. The exit code is 1 when something in the answer needs a second look, and 2 when a file could not be read
-  ${CLI} verify <talk>            whether the answers in a talk kept with ask --talk, or saved on orrerynode.com/try, are still word for word what the computers signed, and whose key each signature is. The words are checked on this computer and the keys against the listings on Solana, so whoever gets the file from you needs nobody's word for it: ${CLI} verify boss.txt
+  ${CLI} verify <talk>            whether the answers in a talk kept with ask --talk, or saved on orrerynode.com/try, are still word for word what the computers signed, and whose key each signature is. The words are checked on this computer and the keys against the listings on Solana, so whoever gets the file from you needs nobody's word for it; exits 1 unless every answer, and the question over it, is what was signed: ${CLI} verify boss.txt
       <record>     the same for the file of ${CLI} router --record: every answer, the messages that went with it, and the commands an agent was told to run: ${CLI} verify agent.jsonl
       --line <n>   one answer of a record in full, by its line: grep -n "rm -rf" agent.jsonl finds it
       --rpc <url>  the Solana RPC to ask
@@ -1577,7 +1577,7 @@ async function verifyTalk() {
     found.forEach((v) => console.log(`${wrap(`${v.n}. ${talk.turns[v.n - 1].q.replace(/\s+/g, ' ').slice(0, 200)}`, wide - 1).join('\n')}\n${wrap(vouchLine(v), wide - 4).map((l) => `   ${l}`).join('\n')}\n`));
     console.error(wrap(`${SIGNED_MEANS} The words were checked on this computer, and the keys against the listings on Solana.`, wide - 1).join('\n'));
   }
-  if (found.some((v) => v.state !== 'held')) process.exitCode = 1;
+  if (found.some((v) => v.state !== 'held' || v.asked === 'no')) process.exitCode = 1;
 }
 /** `orrery verify agent.jsonl`: the same for every answer that came through a router with --record, and `--line 57` for one of
  * them in full. */
@@ -1592,9 +1592,9 @@ async function verifyRecord(path: string, listed: (address: string) => Promise<L
   if (only !== null && (!one || one.state === 'broken')) throw new Error(`there is no answer in line ${only} of ${name}`);
   if (!json) {
     console.log((only !== null ? step(one as Found) : summary(name, found)).map((l) => (l.startsWith('  ') || only !== null ? l : wrap(l, wide - 1).join('\n'))).join('\n'));
-    console.error(`\n${wrap(`${SIGNED_MEANS} It was checked on this computer, and the keys against the listings on Solana.${only !== null ? '' : ` That an answer was taken out of the file altogether can't be seen here. One of them in full: ${CLI} verify ${name} --line ${(found.find((f) => f.state !== 'broken') ?? { line: 2 }).line}`}`, wide - 1).join('\n')}`);
+    console.error(`\n${wrap(`${SIGNED_MEANS} It was checked on this computer, and the key of each address against its listing on Solana. The names are only what the file says.${only !== null ? '' : ` That an answer was taken out of the file altogether can't be seen here. One of them in full: ${CLI} verify ${name} --line ${(found.find((f) => f.state !== 'broken') ?? { line: 2 }).line}`}`, wide - 1).join('\n')}`);
   }
-  if (found.some((f) => f.state !== 'held' && f.state !== 'none')) process.exitCode = 1;
+  if (found.some((f) => f.state !== 'held')) process.exitCode = 1;
 }
 /** What the help and the README of this release say to a question. 1 says that they have nothing on it. */
 function askDocs() {

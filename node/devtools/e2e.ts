@@ -14854,7 +14854,7 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
   check('orrery verify says of every answer in a saved talk that the computer listed on Solana signed those words and when, that one word was changed, and that it was asked something else',
     sgHeld.code === 0 && sgKept(sgHeld.out) === 2 && (sgHeld.out.match(/asked exactly the question above/g)?.length === 2) && /does not say that the answer is right/.test(sgHeld.err)
       && sgWord.code === 1 && sgKept(sgWord.out) === 1 && /Changed\. These are not the words the computer at \S+ signed\./.test(sgWord.out)
-      && sgAsked.code === 0 && sgKept(sgAsked.out) === 2 && (sgAsked.out.match(/or the question was changed/g)?.length === 1) && anHeld.length === sgBoxed,
+      && sgAsked.code === 1 && sgKept(sgAsked.out) === 2 && (sgAsked.out.match(/or the question was changed/g)?.length === 1) && anHeld.length === sgBoxed,
     `as given: ${sgHeld.out.slice(0, 260)} \u00b7 one word: ${sgWord.out.slice(0, 160)}${sgHeld.code === 0 ? '' : ` \u00b7 ${sgHeld.err.slice(-400)}`}`);
   // The first question decides what the second one gets, and somebody cuts it out before they hand the file on.
   sgPut(sgText.replace(/=== You ===[\s\S]+?(?==== You ===)/, ''));

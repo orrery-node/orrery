@@ -12,7 +12,7 @@ export type Kept = { at: string; by: By; model: string; sent: string[]; offered?
 export type Broken = { line: number; state: 'broken' };
 /** `held`: that computer said this, to this. `changed`: the line, or a message it names, is not what was signed. `part`: a
  * message it names is not in the file. The others as in a saved talk (signedtalk.ts). */
-export type Found = { line: number; kept: Kept; /** The last message it was sent, and before a tool's answer the last one a person wrote. */ asked: unknown; wish?: unknown; state: 'held' | 'changed' | 'part' | 'other' | 'gone' | 'unread' | 'none' };
+export type Found = { line: number; kept: Kept; /** The last message it was sent, and before a tool's answer the last one a person wrote. */ asked: unknown; wish?: unknown; state: 'held' | 'changed' | 'part' | 'other' | 'gone' | 'unread' | 'none'; /** What the computer is called in its listing, where that was looked up. No signature is under the name in the file. */ who?: string };
 
 /** Whether a file is a record rather than a saved talk: that one starts with a sentence. */
 export const isRecordText = (text: string): boolean => /^\s*\{"(?:id":"[0-9a-f]{6}-\d+|at":"\d{4}-)/.test(text.slice(0, 200));
@@ -20,8 +20,9 @@ export const isRecordText = (text: string): boolean => /^\s*\{"(?:id":"[0-9a-f]{
 /** A line that broke off, or that somebody was at, is nothing. */
 const read = (text: string): unknown => { try { return JSON.parse(text); } catch { return null; } };
 const asKept = (j: unknown): Kept | null => {
-  const k = j as Kept;
-  return k && typeof k === 'object' && typeof k.answer === 'string' && typeof k.model === 'string' && typeof k.by?.address === 'string' && Array.isArray(k.sent) ? k : null;
+  const k = j as Kept, are = (...all: unknown[]) => all.every((x) => typeof x === 'string');
+  if (!k || typeof k !== 'object' || !are(k.at, k.answer, k.model, k.by?.address, k.by?.name) || !Array.isArray(k.sent) || !are(...k.sent)) return null;
+  return k.calls === undefined || (Array.isArray(k.calls) && k.calls.every((c) => are(c?.name, c?.arguments))) ? k : null;
 };
 
 /** Every answer in the lines of a record, checked as they come. Solana is asked once for each computer. */
@@ -43,7 +44,7 @@ export async function* inLines(lines: AsyncIterable<string> | Iterable<string>, 
     if (kept.sent.some((id) => !said.has(id))) { yield { ...found, state: 'part' }; continue; }
     if ((await hashesOf(messages as Said[])).asked !== s.asked) { yield { ...found, state: 'changed' }; continue; }
     const there = await look(kept.by.address);
-    yield { ...found, state: there === undefined ? 'unread' : !there ? 'gone' : there.key === s.key ? 'held' : 'other' };
+    yield { ...found, state: there === undefined ? 'unread' : !there ? 'gone' : there.key === s.key ? 'held' : 'other', ...(there?.name ? { who: there.name } : {}) };
   }
 }
 
@@ -64,7 +65,7 @@ const SAYS: Record<Exclude<Found['state'], 'held'>, (n: number) => string> = {
   other: (n) => `${n === 1 ? 'is' : 'are'} signed with a key that is not in that listing on Solana today`,
   gone: (n) => `${n === 1 ? 'is' : 'are'} signed by a computer that has no listing on Solana, so nobody can say whose key it is`,
   unread: (n) => `${n === 1 ? 'fits its signature' : 'fit their signatures'}, but whose keys they are could not be looked up just now`,
-  none: (n) => `${n === 1 ? 'is' : 'are'} not signed: that computer runs a version before 1.23.0, its owner turned signing off, or the answer broke off`,
+  none: (n) => `${n === 1 ? 'is' : 'are'} not signed: that computer runs a version before 1.23.0, its owner turned signing off, the answer broke off, or the signature did not fit or was taken out`,
 };
 
 /** What `orrery verify` says of a whole record. */

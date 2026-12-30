@@ -1,6 +1,7 @@
 // A question about a page on the web: this computer opens the page, as a browser would, and reads the words in it. The
 // model gets the words with the question and never the address, which can have a name or a password in it. The site that has
 // the page sees a visit, and nothing of a question.
+import { privateAddress } from './address.ts';
 import { letters } from './mail.ts';
 import { fetchPeer } from './proxy.ts';
 import { NotRead, wordsIn } from './shelf.ts';
@@ -34,6 +35,8 @@ export async function pageAt(address: string, { get = fetchPeer, instead: how = 
     if (hop === HOPS || !URL.canParse(to, at)) throw new Error(`${host} sends on from one address to the next and never shows the page. ${how}`);
     const next = new URL(to, at);
     if (!/^https?:$/.test(next.protocol)) throw new Error(`${host} sends on to ${next.protocol}, which is no page`);
+    // Whoever brings a `get` of its own says there which addresses it goes to.
+    if (get === fetchPeer && privateAddress(next.href) && !privateAddress(at.href)) throw new Error(`${host} sends on to ${next.host}, which is on this computer or in its own network. If that is the page you mean, give its address`);
     if (next.host !== at.host) cookies.clear();
     // Some sites ask for their own cookie back before they show a page. It is kept for this one visit.
     else for (const c of r.headers.getSetCookie()) { const m = /^([^=;\s]+)=([^;]*)/.exec(c); if (m) cookies.set(m[1]!, m[2]!); }
@@ -43,13 +46,14 @@ export async function pageAt(address: string, { get = fetchPeer, instead: how = 
   if (r.status !== 200) throw new Error(`${host} answered ${r.status}${r.status === 401 || r.status === 403 ? ', as it does to somebody who is not signed in or to a program' : r.status === 404 ? ': there is no such page' : ''}. ${r.status === 404 ? 'Check the address' : how}`);
   const bytes = await upTo(r, MOST).catch((e: Error) => { throw new Error(signal.aborted ? `${host} did not send all of the page within ${WAIT_MS / 1_000} seconds` : `${host}: ${e.message}`); });
   if (!bytes) throw new Error(`the page at ${host} is longer than ${MOST / 1_000_000} MB. ${part}`);
-  const type = r.headers.get('content-type') ?? '', name = decodeURIComponent(at.pathname.split('/').at(-1) || '').slice(0, 120);
+  const type = r.headers.get('content-type') ?? '';
   if (/^(?:image|audio|video|font)\//i.test(type)) throw new Error(`${host} has ${type.startsWith('image') ? 'a picture' : `a file of the kind ${type.split(';')[0]}`} there, with no words to read`);
-  const head = bytes.subarray(0, 2_048).toString('latin1'), html = /html/i.test(type) || (!/^(?:application\/pdf|text\/(?:plain|markdown|csv))/i.test(type) && /^\s*(?:<!--[\s\S]*?-->\s*)*<(?:!doctype html|html|head|title|meta|body|main|div|h1|p)\b/i.test(head));
+  const head = bytes.subarray(0, 2_048).toString('latin1'), html = /html/i.test(type) || (!/^(?:application\/pdf|text\/(?:plain|markdown|csv))/i.test(type) && /^<(?:!doctype html|html|head|title|meta|body|main|div|h1|p)\b/i.test(pastRemarks(head)));
   if (!html) {
     const text = (await wordsIn(bytes).catch((e: Error) => { throw new Error(`what ${host} has there ${e.message}. ${how}`); })).trim();
     if (!text) throw new Error(`what ${host} has there has no words in it to read`);
-    return { host, title: name, text };
+    // What a file is called is a piece of its address, so it gets no title.
+    return { host, title: '', text };
   }
   const charset = /charset\s*=\s*["']?([\w-]+)/i.exec(type)?.[1] ?? /<meta[^>]+charset\s*=\s*["']?([\w-]+)/i.exec(head)?.[1] ?? 'utf-8';
   let words: TextDecoder;
@@ -57,6 +61,16 @@ export async function pageAt(address: string, { get = fetchPeer, instead: how = 
   const said = pageWords(words.decode(bytes));
   if (said.text.length < FEW) throw new Error(`the page at ${host} has ${said.text ? 'hardly any' : 'no'} words in it before a browser runs it. ${how}`);
   return { host, ...said };
+}
+
+/** The beginning of a file without the space and the comments that stand in front. */
+function pastRemarks(s: string): string {
+  for (;;) {
+    s = s.trimStart();
+    const end = s.startsWith('<!--') ? s.indexOf('-->', 4) : -1;
+    if (end < 0) return s;
+    s = s.slice(end + 3);
+  }
 }
 
 async function upTo(r: Response, most: number): Promise<Buffer | null> {
@@ -91,10 +105,16 @@ function tagEnd(s: string, from: number): number {
 }
 const attr = (tag: string, name: string): string => { const m = new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i').exec(tag); return m ? m[1] ?? m[2] ?? m[3] ?? '' : ''; };
 
-/** What a page of HTML says to whoever reads it: its own words, without the menus around them, and without what it hides. */
+/** As deep as a browser nests tags. */
+const DEEP = 512;
+
+/** What a page of HTML says to whoever reads it: its own words, without the menus around them, and without what it hides.
+ * Every letter is gone over a set number of times, whatever the page is made of: nothing else runs here meanwhile. */
 export function pageWords(html: string): { title: string; text: string } {
   const low = html.toLowerCase(), all: string[] = [], own: string[] = [], open: { tag: string; unseen: boolean; main: boolean; pre: boolean }[] = [];
-  let at = 0, title = '';
+  const last = html.lastIndexOf('>'), depth = new Map<string, number>();
+  let at = 0, title = '', untitled = false, stray = 0;
+  const shut = (to: number): void => { while (open.length > to) { const { tag } = open.pop()!; depth.set(tag, depth.get(tag)! - 1); } };
   const now = () => open.at(-1) ?? { tag: '', unseen: false, main: false, pre: false };
   const put = (s: string): void => { all.push(s); if (now().main) own.push(s); };
   const say = (s: string): void => { if (s && !now().unseen) put(letters(now().pre ? s : s.replace(/\s+/g, ' '))); };
@@ -103,22 +123,27 @@ export function pageWords(html: string): { title: string; text: string } {
     if (lt < 0) { say(html.slice(at)); break; }
     say(html.slice(at, lt));
     if (html.startsWith('<!--', lt)) { const end = html.indexOf('-->', lt + 4); if (end < 0) break; at = end + 3; continue; }
-    const m = /^<(\/?)([a-z][\w:-]*|!|\?)/i.exec(html.slice(lt, lt + 64)), end = m ? tagEnd(html, lt) : -1;
-    if (!m || end < 0) { say('<'); at = lt + 1; continue; }
+    if (lt > last) { say(html.slice(lt)); break; }
+    const m = /^<(\/?)([a-z][\w:-]*|!|\?)/i.exec(html.slice(lt, lt + 64));
+    if (!m) { say('<'); at = lt + 1; continue; }
+    // A quote that nobody closed would hide the rest of the page, so such a tag ends at the next ">".
+    let end = stray < 8 ? tagEnd(html, lt) : -1;
+    if (end < 0) { stray++; end = html.indexOf('>', lt); }
     const tag = m[2]!.toLowerCase(), whole = html.slice(lt, Math.min(end + 1, lt + 4_000));
     at = end + 1;
     if (m[1]) {
-      const i = open.findLastIndex((o) => o.tag === tag);
-      if (i >= 0) { if ((APART.has(tag) || LINE.has(tag)) && !now().unseen) put('\n'); open.length = i; }
+      if (depth.get(tag)) { if ((APART.has(tag) || LINE.has(tag)) && !now().unseen) put('\n'); shut(open.findLastIndex((o) => o.tag === tag)); }
       continue;
     }
-    if (tag === 'title' && !title && !open.some((o) => o.unseen)) { const stop = low.indexOf('</title', at); title = letters(html.slice(at, stop < 0 ? at : stop)).replace(/\s+/g, ' ').trim().slice(0, 300); at = stop < 0 ? at : stop; continue; }
+    if (tag === 'title' && !title && !untitled && !now().unseen) { const stop = low.indexOf('</title', at); untitled = stop < 0; title = letters(html.slice(at, stop < 0 ? at : stop)).replace(/\s+/g, ' ').trim().slice(0, 300); at = stop < 0 ? at : stop; continue; }
     if (RAW.has(tag) && html[end - 1] !== '/') { const stop = low.indexOf(`</${tag}`, at); if (stop < 0) break; at = stop; continue; }
     if (!EMPTY.has(tag) && tag !== '!' && tag !== '?') {
       const was = now(), role = attr(whole, 'role');
       // A list item and a paragraph end where the next one begins.
-      if ((tag === 'li' || tag === 'p' || tag === 'td' || tag === 'th' || tag === 'tr' || tag === 'dt' || tag === 'dd' || tag === 'option') && was.tag === tag) open.pop();
+      if ((tag === 'li' || tag === 'p' || tag === 'td' || tag === 'th' || tag === 'tr' || tag === 'dt' || tag === 'dd' || tag === 'option') && was.tag === tag) shut(open.length - 1);
       const up = now();
+      if (open.length === DEEP) shut(DEEP - 1);
+      depth.set(tag, (depth.get(tag) ?? 0) + 1);
       open.push({
         tag, pre: up.pre || tag === 'pre', main: up.main || tag === 'main' || tag === 'article' || role === 'main',
         unseen: up.unseen || AROUND.has(tag) || (tag === 'header' && !up.main) || /^(?:navigation|banner|contentinfo|dialog|alertdialog|search|menu)$/.test(role) || /\shidden(?=[\s=/>])/i.test(whole) || attr(whole, 'aria-hidden') === 'true' || HIDDEN.test(attr(whole, 'style')) || (/^(?:div|section|form)$/.test(tag) && BANNER.test(`${attr(whole, 'id')} ${attr(whole, 'class')}`)),

@@ -41,9 +41,11 @@ export async function signAnswer(by: { key: Uint8Array; sign(message: Uint8Array
 }
 
 const isHex = (x: unknown, bytes: number): x is string => typeof x === 'string' && x.length === bytes * 2 && /^[0-9a-f]+$/.test(x);
+/** In seconds, the end of what a date can say. */
+const LAST_DAY = 8.64e12;
 export function readSigned(x: unknown): Signed | null {
   const s = x as Signed | null;
-  return s && typeof s === 'object' && Number.isSafeInteger(s.at) && s.at > 0 && isHex(s.asked, 32) && isHex(s.last, 32) && isHex(s.key, 32) && isHex(s.sig, 64) ? { at: s.at, asked: s.asked, last: s.last, key: s.key, sig: s.sig } : null;
+  return s && typeof s === 'object' && Number.isSafeInteger(s.at) && s.at > 0 && s.at < LAST_DAY && isHex(s.asked, 32) && isHex(s.last, 32) && isHex(s.key, 32) && isHex(s.sig, 64) ? { at: s.at, asked: s.asked, last: s.last, key: s.key, sig: s.sig } : null;
 }
 
 /** Whether these are the words that were signed. Whose key it is has to be asked elsewhere: of the listing on Solana. */

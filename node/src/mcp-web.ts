@@ -9,6 +9,7 @@ import { lookup } from 'node:dns';
 import { request as inPlain } from 'node:http';
 import { request as overTls } from 'node:https';
 import { BlockList, isIP, type LookupFunction } from 'node:net';
+import { networkInterfaces } from 'node:os';
 import { pipeline, Readable } from 'node:stream';
 import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
 import { privateAddress } from './address.ts';
@@ -36,7 +37,18 @@ const INSIDE = new BlockList(), OPEN6 = new BlockList();
 for (const [net, bits] of [['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8], ['169.254.0.0', 16], ['172.16.0.0', 12], ['192.0.0.0', 24], ['192.0.2.0', 24], ['192.88.99.0', 24], ['192.168.0.0', 16], ['198.18.0.0', 15], ['198.51.100.0', 24], ['203.0.113.0', 24], ['224.0.0.0', 3]] as const) INSIDE.addSubnet(net, bits, 'ipv4');
 for (const [net, bits] of [['2001::', 23], ['2001:db8::', 32], ['2002::', 16], ['3fff::', 20]] as const) INSIDE.addSubnet(net, bits, 'ipv6');
 OPEN6.addSubnet('2000::', 3, 'ipv6');
-export const openToAll = (ip: string): boolean => (isIP(ip) === 4 ? !INSIDE.check(ip, 'ipv4') : isIP(ip) === 6 && OPEN6.check(ip, 'ipv6') && !INSIDE.check(ip, 'ipv6'));
+export const openToAll = (ip: string): boolean => (isIP(ip) === 4 ? !INSIDE.check(ip, 'ipv4') : isIP(ip) === 6 && OPEN6.check(ip, 'ipv6') && !INSIDE.check(ip, 'ipv6')) && !nearby(ip);
+/** Whether an address is this computer's own or next to it in one network. Many computers have one that the whole internet
+ * can write to, and a site that is visited sees it. The one a router at home has on the internet can't be told from here. */
+export function nearby(ip: string, own: ReturnType<typeof networkInterfaces> = networkInterfaces()): boolean {
+  const near = new BlockList();
+  for (const a of Object.values(own).flat()) {
+    // Around ::1 stand all the IPv4 addresses, written the new way.
+    if (a?.family === 'IPv6' && a.address !== '::1') near.addSubnet(a.address.split('%')[0]!, 64, 'ipv6');
+    else if (a?.family === 'IPv4') near.addSubnet(a.address, Math.max(16, Number(a.cidr?.split('/')[1] ?? 32)), 'ipv4');
+  }
+  return near.check(ip, isIP(ip) === 6 ? 'ipv6' : 'ipv4');
+}
 
 const inside = (host: string): NotOpened => new NotOpened(`${host} is on this computer or in its own network, and this server opens pages that are open to everybody. Its owner can allow that one with --web ${host}`);
 
@@ -117,11 +129,14 @@ export function webFor(web: Web | undefined): Web {
   return web;
 }
 
-/** What an agent wrote, with neither the address of the page in it nor the name of its site. */
+/** What an agent wrote, with neither the address of the page in it nor the name of its site, however much of it was typed. */
 export function unaddressed(a: Json): Json {
   const at = typeof a.page === 'string' ? a.page.trim() : '';
   if (!isAddress(at)) return a;
-  const u = new URL(at), site = u.hostname.replace(/^www\./, ''), named = new RegExp(`(?<![\\w@.-])(?:https?://)?(?:www\\.)?${site.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')}(?::\\d+)?/?(?![\\w-]|\\.\\w)`, 'gi');
-  const out = (t: unknown) => (typeof t === 'string' ? [at, u.href].reduce((s, x) => s.split(x).join('the page'), t).replace(named, 'the site') : t);
+  const u = new URL(at), typed = /^https?:\/\/(?:[^/?#@]*@)?(\[[^\]]*\]|[^/?#:]*)/i.exec(at)![1]!, path = (p: string) => p.split(/[?#]/)[0]!.replace(/\/+$/, '').toLowerCase();
+  const sites = [...new Set([u.hostname, typed])].map((h) => h.replace(/^www\./i, '').replace(/[\\^$.*+?()[\]{}|]/g, '\\$&'));
+  const word = '[^\\s<>"\'`)\\]]*[^\\s<>"\'`)\\].,;:!?]';
+  const named = new RegExp(`(?<![\\w@.-])(?:https?://(?:[^\\s/?#@]*@)?)?(?:www\\.)?(?:${sites.join('|')})(?::\\d+)?(?![\\w-]|\\.\\w)(/(?:${word})?|[?#]${word})?`, 'gi');
+  const out = (t: unknown) => (typeof t === 'string' ? [at, u.href].reduce((s, x) => s.split(x).join('the page'), t).replace(named, (_, rest: string = '') => (!path(rest) && !/[?#]./.test(rest) ? 'the site' : path(rest) === path(u.pathname) ? 'the page' : 'another page of the site')) : t);
   return { ...a, prompt: out(a.prompt), system: out(a.system) };
 }

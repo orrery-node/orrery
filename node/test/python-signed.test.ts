@@ -77,6 +77,10 @@ print(json.dumps([say(extra_body={"signed": True}).signed, [p.signed for p in pi
     assert.equal(await py(net, `${chat}print(json.dumps(say(extra_body={"signed": True}).signed))`), null);
     porch.signsWith = own;
     porch.signs = false;
+    // Some model servers send what a tool is given as a piece of JSON and not as text. The answer is not lost over that.
+    porch.runs = [{ name: 'bash', arguments: { command: 'ls' } as never }];
+    assert.deepEqual(await py(net, `${chat}print(json.dumps([say().choices[0].message.content, len(say(stream=True) and [1])]))`), [porch.says, 1]);
+    porch.runs = [];
     assert.deepEqual(await py(net, `${chat}a = ask("Is it?", **at)\na.conversation.save("bare.txt")\nprint(json.dumps([say(extra_body={"signed": True}).signed, a.signed]))`), [null, null]);
     assert.doesNotMatch(readFileSync(at('bare.txt'), 'utf8'), /=== Signed|The signature under/);
     assert.equal(talkOf(readFileSync(at('bare.txt'), 'utf8'))!.turns.length, 1);

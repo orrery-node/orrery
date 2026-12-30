@@ -798,8 +798,8 @@ class OpenAI:
                     words += "".join(d["content"] for d, _ in said[:1] if isinstance(d.get("content"), str))
                     for t in (t for d, _ in said[:1] for t in d.get("tool_calls") or [] if isinstance(t, dict)):
                         call, f = calls.setdefault(t.get("index") or 0, ["", ""]), t.get("function") or {}
-                        call[0] += f.get("name") or ""
-                        call[1] += f.get("arguments") or ""
+                        for i, more in enumerate((f.get("name"), f.get("arguments"))):
+                            call[i] += more if isinstance(more, str) else ""
                     held.append(_Said(dict(about, choices=[{"index": 0, "delta": d, "finish_reason": why} for d, why in said[:1]])))
                     begun = begun or any(str(d.get("content") or "").strip() or d.get("tool_calls") or why and why != "length" for d, why in said)
                     full = full or any(why == "length" for _, why in said)
