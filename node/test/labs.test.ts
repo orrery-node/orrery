@@ -168,7 +168,7 @@ describe('a question about a lab report', () => {
     assert.match(page, /go to them and not to an AI/);
     assert.match(box, /labs && !file \? \(\s*<AddResults onFiles=\{addFiles\}/);
     assert.match(add, /import\('@\/lib\/sampleresults'\)/);
-    assert.match(kept, /if \(labs\) return <Results l=\{labs\} stays=\{listOf\(here\)\} goes=\{leaving\(file\)\.text\} open=\{open\} \/>;/, 'the words shown are the words that go');
+    assert.match(kept, /if \(labs\) return <>\{read\}<Results l=\{labs\} photo=\{!!file\.photo\} stays=\{listOf\(here\)\} goes=\{leaving\(file\)\.text\} open=\{open\} \/><\/>;/, 'the words shown are the words that go');
     assert.match(src('components/Results.tsx'), /<b>Only these tests, numbers and ranges go, whatever you ask\.<\/b>[^]*<pre>\{goes\}<\/pre>/);
     for (const f of ['lib/labs.ts', 'components/Results.tsx']) assert.doesNotMatch(src(f), /fetch\(|localStorage|sessionStorage|sendBeacon/, f);
     assert.equal(src('lib/labs.ts'), readFileSync(fileURLToPath(new URL('../src/labs.ts', import.meta.url)), 'utf8'), 'the browser and the terminal read alike');

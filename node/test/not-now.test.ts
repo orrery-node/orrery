@@ -166,7 +166,7 @@ describe('a model its node cannot answer with right now', () => {
   it('is what the site goes by: its list, a press, its rounds, and where a visitor pays', () => {
     const route = src('lib/askable.ts') + src('app/api/try/route.ts'), demo = src('lib/demo.ts');
     assert.match(route, /const offered = \(d: Demo, long = false\) => d\.notNow\.offered\(d\.registry\.usable\(\), long\);/);
-    assert.match(route, /sealable\(\{ \.\.\.d, registry: \{ usable: \(\) => offered\(d, file\) \} \}/);
+    assert.match(route, /sealable\(\{ \.\.\.d, registry: \{ usable: \(\) => offered\(d, file && !photo\) \} \}/);
     assert.match(route, /turnedAway: \(address, m\) => d\.notNow\.turnedAway\(address, m, file\)/);
     assert.match(route, /takesIt\(false\) && !takesIt\(true\)\) return json\(400, \{ error: 'Nobody who serves that model takes a question this long right now\. Pick another one\.' \}\)/);
     assert.match(demo, /q = n\.long \? LONG : OWN;[\s\S]{0,200}ownQuestion\(d, n, port, \{ \.\.\.q, again: go > 1 \}\)[\s\S]{0,260}d\.notNow\.heard\(n, r!\);/, 'it asks until the model is there, and then it judges');

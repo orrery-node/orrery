@@ -285,7 +285,7 @@ describe('a question about a hospital bill', () => {
     assert.match(page, /It doesn\u2019t say a charge is wrong\./);
     assert.match(src('components/TryBox.tsx'), /bill && !file \? \(\s*<AddBill onFiles=\{addFiles\}/);
     assert.match(src('components/Attach.tsx'), /import\('@\/lib\/samplebill'\)/);
-    assert.match(kept, /if \(bill\) return <Charges b=\{bill\} stays=\{listOf\(here\)\}/);
+    assert.match(kept, /if \(bill\) return <>\{read\}<Charges b=\{bill\} photo=\{!!file\.photo\} stays=\{listOf\(here\)\} goes=\{\[/);
     assert.match(shown, /<b>Only charges go, whatever you ask\.<\/b>[^]*<pre>\{goes\}<\/pre>/);
     assert.match(shown, /doesn&apos;t make it wrong/);
     for (const f of ['lib/charges.ts', 'components/Charges.tsx']) assert.doesNotMatch(src(f), /fetch\(|localStorage|sessionStorage|sendBeacon/, f);
