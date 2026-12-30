@@ -190,14 +190,14 @@ describe('the site', () => {
 
   it('counts a holder\u2019s question against the holders\u2019 purse and not against the address', () => {
     const route = src('app/api/try/route.ts'), branch = route.slice(route.indexOf('async function sealed('), route.indexOf('const cooling = '));
-    assert.match(branch, /cost = pass !== undefined \? 0 : /, 'a holder\u2019s question costs the address none of its five');
+    assert.match(branch, /cost = pass !== undefined \|\| voice \? 0 : /, 'a holder\u2019s question costs the address none of its five');
     assert.match(branch, /: !cost \? null : allow\(ip, cost\);/, 'and what costs nothing is not counted');
     assert.match(branch, /together = pass === undefined && /, 'nor does it join a set of the address\u2019s own');
     assert.match(branch, /purse: pass === undefined \? purse : club!\.purse\(\)/);
-    assert.match(branch, /all = box \? onPages\.purse\(programs\.purse\(everybody\)\) : page\(req\) \? everybody : programs\.purse\(everybody\),/, 'a page asks from what everybody shares, a program from its part of that, and a box on another website from its part of the programs\u2019');
+    assert.match(branch, /all = box \? onPages\.purse\(programs\.purse\(everybody\)\) : voice \? spoken\.purse\(everybody\) : page\(req\) \? everybody : programs\.purse\(everybody\),/, 'a page asks from what everybody shares, a program from its part of that, and a box on another website from its part of the programs\u2019');
     assert.match(branch, /todaySpent\(\) - \(club\?\.spent\(\) \?\? 0n\)/, 'and what holders were answered for does not use up what everybody shares');
     assert.match(branch, /else club\?\.back\(pass\);/);
-    assert.ok(branch.indexOf('past.get(ip)') < branch.indexOf('club?.take(pass)'));
+    assert.ok(branch.indexOf('past.get(held)') > 0 && branch.indexOf('past.get(held)') < branch.indexOf('club?.take(pass)'));
   });
 
   it('is told on the first page only while the site has an amount to pay, with the numbers it gives', () => {

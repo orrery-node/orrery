@@ -4,10 +4,13 @@ import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { Keypair } from '@solana/web3.js';
 import { signerOf } from '../src/keys.ts';
-import { estimateInputTokens, SOUND_CHARS_PER_TOKEN } from '../src/pricing.ts';
+import { estimateInputTokens, LEAST_SOUND_TOKENS, SOUND_CHARS_PER_TOKEN, SQUEEZED_CHARS_PER_TOKEN } from '../src/pricing.ts';
 import { encrypt, mlkemKey, mlkemMessage, newEnclaveKey, openRequest, padFrame, wireMessage, type SealedBox } from '../src/seal.ts';
 import { heardOf, MOST_SECONDS, RATE, records, requestOf, spoke, tape, wavOf, WRITE_DOWN, writeDown, type Taped } from '../../web/src/lib/hear.ts';
+import { Spoken, SPOKEN_CAP } from '../../web/src/lib/free.ts';
+import { SOUND_OUT } from '../../web/src/lib/newcomers.ts';
 import { NotNow } from '../../web/src/lib/notnow.ts';
+import { DAY_CAP, OURS_CAP_UNITS } from '../../web/src/lib/passon.ts';
 import { charsOf, PHOTO_BYTES } from '../../web/src/lib/sealbox.ts';
 
 const src = (p: string) => readFileSync(new URL(`../../web/src/${p}`, import.meta.url), 'utf8');
@@ -20,10 +23,10 @@ function site(says: (by: string) => string | { status: number; error: string } |
   const nodes = names.map((name) => ({ name, address: Keypair.generate().publicKey.toBase58(), key: Keypair.generate(), wire: { ...newEnclaveKey(), mlkem: mlkemKey() } }));
   const lists: unknown[] = [], boxes: number[] = [], heard: { by: string; request: ReturnType<typeof requestOf> }[] = [];
   const get = async (_: string, init: { body: string }): Promise<Response> => {
-    const b = JSON.parse(init.body) as { sealed?: { to: string; box: string } & Record<string, string> };
+    const b = JSON.parse(init.body) as { node?: string; sealed?: { to: string; box: string } & Record<string, string> };
     if (!b.sealed) {
       lists.push(b);
-      return Response.json({ nodes: nodes.map((n) => ({ address: n.address, name: n.name, model: 'mimo-v2.6-flash', outside: n.name !== 'Alder', context: 1_000_000, node: hex(n.key.publicKey.toBytes()), key: hex(n.wire.publicKey), sig: hex(signerOf(n.key)(wireMessage(n.wire.publicKey))), mlkem: Buffer.from(n.wire.mlkem.ek).toString('base64'), mlkemSig: hex(signerOf(n.key)(mlkemMessage(n.wire.publicKey, n.wire.mlkem.ek))) })) });
+      return Response.json({ nodes: nodes.filter((n) => !b.node || n.address === b.node).map((n) => ({ address: n.address, name: n.name, model: 'mimo-v2.6-flash', outside: n.name !== 'Alder', context: 1_000_000, node: hex(n.key.publicKey.toBytes()), key: hex(n.wire.publicKey), sig: hex(signerOf(n.key)(wireMessage(n.wire.publicKey))), mlkem: Buffer.from(n.wire.mlkem.ek).toString('base64'), mlkemSig: hex(signerOf(n.key)(mlkemMessage(n.wire.publicKey, n.wire.mlkem.ek))) })) });
     }
     boxes.push(b.sealed.box.length);
     const n = nodes.find((x) => x.address === b.sealed!.to)!, opened = openRequest(n.wire, b.sealed as unknown as SealedBox), said = says(n.name);
@@ -33,7 +36,8 @@ function site(says: (by: string) => string | { status: number; error: string } |
     const lines = said === 'breaks off' ? [{ t: 'box', d: box('My landl') }, { t: 'error', error: `${n.name} broke off.`, went: true }] : [{ t: 'box', d: box(said.slice(0, 4)) }, { t: 'box', d: box(said.slice(4)) }, { t: 'paid' }];
     return new Response(lines.map((e) => `${JSON.stringify(e)}\n`).join(''));
   };
-  return { get, lists, boxes, heard };
+  const to = (name: string) => ({ address: nodes.find((n) => n.name === name)?.address ?? 'gone', model: 'mimo-v2.6-flash', name, outside: name !== 'Alder' });
+  return { get, lists, boxes, heard, to };
 }
 
 describe('a recording, before it goes', () => {
@@ -61,8 +65,17 @@ describe('a recording, before it goes', () => {
   it('does not go at all when nobody spoke', async () => {
     for (const s of [new Float32Array(3 * RATE), talking(3, 0), Float32Array.from({ length: 3 * RATE }, () => (Math.random() - 0.5) * 0.006), new Float32Array(100)]) assert.equal(spoke(s), false);
     for (const s of [talking(3), talking(1, 0.03), talking(20, 0.1, 0.01)]) assert.equal(spoke(s), true);
+    /** A room with a fan in it, and what else there is to hear. */
+    const room = (fan: number, also: (t: number) => number = () => 0, from = 0) => Float32Array.from({ length: 4 * RATE }, (_, i) => (i < from * RATE ? 0 : (Math.random() - 0.5) * 2 * Math.sqrt(3) * fan + also(i / RATE) * Math.sin(i * 0.07) * Math.SQRT2));
+    for (const [what, s] of Object.entries({
+      'a loud fan': room(0.05), 'the finger on the button at the end': room(0.002, (t) => (t > 3.85 ? 0.3 : 0)), 'a knock': room(0.002, (t) => (t > 1 && t < 1.05 ? 0.3 : 0)),
+      'a recorder that begins with nothing, and then a hum': room(0.006, undefined, 1),
+    })) assert.equal(spoke(s), false, what);
+    for (const [what, s] of Object.entries({
+      'somebody quiet beside a fan': room(0.018, (t) => (Math.floor(t * 4) % 2 ? 0.04 : 0)), 'one word': room(0.002, (t) => (t > 1 && t < 1.4 ? 0.05 : 0)), 'after a recorder that begins with nothing': room(0.004, (t) => (t > 2 && t < 3 ? 0.06 : 0), 1),
+    })) assert.equal(spoke(s), true, what);
     const s = site(() => 'Thank you for watching.');
-    await assert.rejects(writeDown(new Float32Array(3 * RATE), () => undefined, s.get), /Nothing was heard, so nothing was sent\./);
+    await assert.rejects(writeDown(new Float32Array(3 * RATE), s.to('Alder'), () => undefined, s.get), /Nothing was heard, so nothing was sent\./);
     assert.deepEqual([s.lists, s.boxes], [[], []]);
   });
 
@@ -75,45 +88,56 @@ describe('a recording, before it goes', () => {
     const wav = Buffer.from(wavOf(talking(MOST_SECONDS))).toString('base64'), n = estimateInputTokens(requestOf('m', wav));
     assert.ok(n > wav.length / SOUND_CHARS_PER_TOKEN && n < wav.length / SOUND_CHARS_PER_TOKEN + 200, String(n));
     assert.ok(n < 17_000, 'within what the site pays for');
-    // The least room speech takes is about 1,000 characters a second, and models read up to 30 tokens in that.
-    assert.ok(1_000 / SOUND_CHARS_PER_TOKEN >= 30);
+    // The least a second takes is 10,667 characters in a WAV of a telephone line and about 1,000 squeezed, and models read up
+    // to 30 tokens in it, some of them never less than half a minute.
+    assert.ok(10_667 / SOUND_CHARS_PER_TOKEN >= 30 && 1_000 / SQUEEZED_CHARS_PER_TOKEN >= 30 && LEAST_SOUND_TOKENS >= 900);
+    const held = (data: string, format?: string) => estimateInputTokens({ messages: [{ role: 'user', content: [{ type: 'input_audio', input_audio: { data, ...(format ? { format } : {}) } }] }] });
+    const words = held('', 'wav') - LEAST_SOUND_TOKENS;
+    assert.ok(words > 0 && words < 40);
+    for (const [chars, format, is] of [[64_000, 'wav', 2_000], [64_000, 'mp3', 8_000], [64_000, undefined, 8_000], [800, 'mp3', 1_000], [800, 'wav', 1_000]] as const) assert.ok(Math.abs(held('A'.repeat(chars), format) - words - is) <= 4, `${chars} ${format}`);
     assert.equal(estimateInputTokens({ messages: [{ role: 'user', content: 'input_audio' }] }), estimateInputTokens({ messages: [{ role: 'user', content: 'input_radio' }] }), 'the word alone is a word');
   });
 });
 
 describe('who hears it', () => {
-  it('is one computer that listens, and the words come back in boxes', async () => {
-    const s = site(() => 'My landlord wants $340 more.'), seen: string[] = [];
-    const got = await writeDown(talking(3), (e) => seen.push(`${e.name}: ${e.text}`), s.get);
-    assert.deepEqual(got, { text: 'My landlord wants $340 more.', by: 'Alder', outside: false, had: ['Alder'] });
-    assert.deepEqual(s.lists, [{ to: null, bytes: PHOTO_BYTES, sound: true }]);
-    assert.deepEqual(seen, ['Alder: ', 'Alder: My l', 'Alder: My landlord wants $340 more.'], 'as they are written');
+  it('is the computer somebody said yes to and no other, and the words come back in boxes', async () => {
+    const s = site(() => 'My landlord wants $340 more.'), seen: string[] = [], had: string[] = [], to = s.to('Birch');
+    const got = await writeDown(talking(3), to, (text) => seen.push(text), s.get, undefined, had);
+    assert.deepEqual([got, had], [{ text: 'My landlord wants $340 more.', cut: false }, ['Birch']]);
+    assert.deepEqual(s.lists, [{ to: 'mimo-v2.6-flash', node: to.address, bytes: PHOTO_BYTES, sound: true }]);
+    assert.deepEqual(s.heard.map((h) => h.by), ['Birch'], 'though Alder is first on the list');
+    assert.deepEqual(seen, ['', 'My l', 'My landlord wants $340 more.'], 'as they are written');
     const [{ request }] = s.heard, part = request.messages[0]!.content[1] as { type: string; input_audio: { data: string; format: string } };
     assert.deepEqual([part.type, part.input_audio.format, Buffer.from(part.input_audio.data, 'base64').length], ['input_audio', 'wav', 44 + 3 * RATE]);
   });
 
   it('can\u2019t be told from a longer one by its size, or from a photo', async () => {
     const s = site(() => 'Yes.');
-    for (const seconds of [1, 9, 24]) await writeDown(talking(seconds), () => undefined, s.get);
+    for (const seconds of [1, 9, 24]) await writeDown(talking(seconds), s.to('Alder'), () => undefined, s.get);
     assert.deepEqual([...new Set(s.boxes)], [charsOf(PHOTO_BYTES)]);
   });
 
-  it('is named with every other one that had it, when the first broke off', async () => {
-    const got = await writeDown(talking(2), () => undefined, site((by) => (by === 'Alder' ? 'breaks off' : 'Is he allowed to?')).get);
-    assert.deepEqual([got.text, got.by, got.outside, got.had], ['Is he allowed to?', 'Birch', true, ['Alder', 'Birch']], 'and what the first one wrote is not in it');
+  it('is nobody else when that one breaks off or is gone by then, and whoever had it is named', async () => {
+    const s = site((by) => (by === 'Alder' ? 'breaks off' : 'Is he allowed to?')), had: string[] = [];
+    await assert.rejects(writeDown(talking(2), s.to('Alder'), () => undefined, s.get, undefined, had), /Alder broke off\./);
+    assert.deepEqual([had, s.boxes.length, s.heard.map((h) => h.by)], [['Alder'], 1, ['Alder']], 'Birch would have taken it');
+    const none: string[] = [];
+    await assert.rejects(writeDown(talking(2), s.to('Cedar'), () => undefined, s.get, undefined, none), /^Error: Cedar can\u2019t listen any more, so nothing was sent\. You can press the microphone again\.$/);
+    assert.deepEqual([none, s.boxes.length], [[], 1]);
   });
 
   it('is nobody any more once somebody stops it', async () => {
     const s = site(() => 'Yes.'), stop = new AbortController();
     stop.abort();
-    await assert.rejects(writeDown(talking(2), () => undefined, s.get, stop.signal), { name: 'AbortError' });
+    await assert.rejects(writeDown(talking(2), s.to('Alder'), () => undefined, s.get, stop.signal), { name: 'AbortError' });
     assert.deepEqual([s.lists.length, s.boxes.length], [0, 0]);
   });
 
-  it('says so when there is none, when it heard no words, and when it is asked too often', async () => {
-    await assert.rejects(writeDown(talking(2), () => undefined, site(() => '', []).get), /No computer that can listen is up right now/);
-    await assert.rejects(writeDown(talking(2), () => undefined, site(() => '\u2014').get), /Alder heard no words in that/);
-    await assert.rejects(writeDown(talking(2), () => undefined, site(() => ({ status: 429, error: 'That is as often as this site writes down what somebody says.' })).get), /as often as this site writes down/);
+  it('says so when it heard no words, and when it is asked too often', async () => {
+    const quiet = site(() => '\u2014'), often = site(() => ({ status: 429, error: 'That is as often as this site writes down what somebody says.' })), had: string[] = [];
+    assert.deepEqual(await writeDown(talking(2), quiet.to('Alder'), () => undefined, quiet.get), { text: '', cut: false });
+    await assert.rejects(writeDown(talking(2), often.to('Alder'), () => undefined, often.get, undefined, had), /as often as this site writes down/);
+    assert.deepEqual(had, [], 'and then nobody had it');
   });
 
   it('gives the words back as one line, without the marks some models put around them', () => {
@@ -125,13 +149,14 @@ describe('the microphone', () => {
   type Track = { stop(): void };
   /** A browser with a microphone, and what happened to it. */
   const browser = (mic: 'yes' | Error = 'yes', decodes = true) => {
-    const did: string[] = [];
+    const did: string[] = [], made: { stop(): void }[] = [];
     class Recorder { state = 'inactive'; mimeType = 'audio/mp4'; ondataavailable: ((e: { data: Blob }) => void) | null = null; onstop: (() => void) | null = null; onerror: (() => void) | null = null;
+      constructor() { made.push(this); }
       start() { this.state = 'recording'; did.push('records'); }
       stop() { this.state = 'inactive'; did.push('stops'); this.ondataavailable?.({ data: new Blob(['sound']) }); this.onstop?.(); } }
     class Offline { constructor(_: number, __: number, public rate: number) {} async decodeAudioData(b: ArrayBuffer) { if (!decodes) throw new Error('no'); did.push(`${b.byteLength} bytes at ${this.rate}`); return { getChannelData: () => talking(30) }; } }
     const track: Track = { stop: () => did.push('off') };
-    return { did, w: { navigator: { mediaDevices: { getUserMedia: async () => { if (mic !== 'yes') throw mic; did.push('open'); return { getTracks: () => [track] }; } } }, MediaRecorder: Recorder, OfflineAudioContext: Offline } };
+    return { did, /** The browser ends it, not the page. */ pull: () => made[0]!.stop(), w: { navigator: { mediaDevices: { getUserMedia: async () => { if (mic !== 'yes') throw mic; did.push('open'); return { getTracks: () => [track] }; } } }, MediaRecorder: Recorder, OfflineAudioContext: Offline } };
   };
   const run = (w: unknown, then: (t: ReturnType<typeof tape>) => void, most?: number) => new Promise<Taped>((end) => { const t = tape(w, { open: () => setTimeout(() => then(t)), end }, most); });
 
@@ -139,6 +164,11 @@ describe('the microphone', () => {
     const b = browser(), got = await run(b.w, (t) => t.stop());
     assert.deepEqual(b.did, ['open', 'records', 'stops', 'off', `5 bytes at ${RATE}`]);
     assert.ok(got.why === 'done' && got.samples.length === MOST_SECONDS * RATE, 'and no longer than it may be');
+  });
+
+  it('keeps nothing when somebody takes it back in the browser\u2019s own menu, or pulls it out', async () => {
+    const b = browser(), got = await run(b.w, () => b.pull());
+    assert.deepEqual([got, b.did], [{ why: 'cut' }, ['open', 'records', 'stops', 'off']], 'nobody pressed stop, so it is not even looked at');
   });
 
   it('goes off by itself when a recording is as long as it can be', async () => {
@@ -168,11 +198,29 @@ describe('the microphone', () => {
 describe('the page', () => {
   const mic = src('components/useMic.tsx'), tapes = src('components/useTape.ts');
   it('says who would hear it, and waits for a yes, before the microphone goes on', () => {
-    assert.match(mic, /in a box only that computer opens, and it hears your voice\./);
-    assert.match(mic, /\{far\.name\}, a computer \{far\.outside \? 'somebody else runs' : 'we run'\}, can\./);
-    assert.match(mic, /const other = \(\) => \(hasAgreed\(\) \? record\(\) : setAt\('far'\)\);/);
-    assert.equal((mic + tapes).match(/tape\.start\(\)|\{record\}|record\(\)/g)?.length, 3, 'from the yes, and from the button after one');
-    assert.match(tapes, /heard you and wrote this down\./, 'and says so again afterwards');
+    assert.match(mic, /It goes to that computer and to no other of the network, in a box only that one opens, and it hears your voice\./);
+    assert.match(mic, /\{there\.name\}, a computer \{there\.outside \? 'somebody else runs' : 'we run'\}, can write down what you say\./);
+    const asks = /\(tape\.agreed\(\) \? record\(\) : setAt\('far'\)\)/g;
+    assert.equal(mic.match(asks)?.length, 2, 'from the button, and from the other way beside a download');
+    assert.equal(mic.match(/tape\.start\(\)|\{record\}|record\(\)/g)?.length, 4, 'and from the yes, and from nowhere else');
+    assert.match(tapes, /\$\{to\.name\} heard you and wrote \$\{cut \? 'the beginning of it' : 'this'\} down\./, 'and says so again afterwards');
+  });
+
+  it('holds a yes for the computer it was said to, and asks again when another one would listen', () => {
+    assert.match(tapes, /const to = far, [^\n]+\n    agreed = to\.address;/);
+    assert.match(tapes, /agreed: \(\) => !!far && agreed === far\.address,/);
+    assert.match(tapes, /await writeDown\(got\.samples, to, /);
+    assert.match(tapes, /\n          again\(\);\n          over\(/, 'one that failed is looked up anew');
+  });
+
+  it('shows the way to stop for as long as the microphone is on, whoever can listen by then', () => {
+    assert.match(mic, /way = !!there \|\| tape\.at !== 'idle';/);
+    assert.match(mic, /if \(tape\.at === 'writing'\) return tape\.never\(\);/, 'and also while it is being written down');
+  });
+
+  it('says that somebody may have heard it, when nothing came of it', () => {
+    assert.match(tapes, /const heard = had\.length \? ` \$\{to\.name\} may have heard you\.` : '';/);
+    assert.match(tapes, /over\(heard \? `That was stopped\.\$\{heard\}` : null\)/);
   });
 
   it('never asks by itself: the words wait in the field', () => {
@@ -181,7 +229,7 @@ describe('the page', () => {
   });
 
   it('writes it down on the device wherever that can be done', () => {
-    assert.ok(mic.indexOf('if (!earOf(window)) return other();') > 0 && mic.indexOf('return way ? other() : setSays(CANT);') > mic.indexOf('await hears(window'));
+    assert.ok(mic.indexOf('if (!earOf(window) || (gaveUp && way)) return other();') > 0 && mic.indexOf('return way ? other() : setSays(CANT);') > mic.indexOf('await hears(window'));
   });
 
   it('keeps no recording', () => {
@@ -207,10 +255,31 @@ describe('what the site counts', () => {
   it('has a count of its own for what is said, and none of the five questions goes for it', () => {
     assert.match(route, /const voice = isPicture\(s\) && listens\(s\.model\);/);
     assert.match(route, /cost = pass !== undefined \|\| voice \? 0 :/);
-    assert.match(route, /voice && spoken\.length >= ASKS\.said \? /);
-    assert.match(route, /if \(voice\) said\.get\(ip\)\?\.pop\(\);\s+else if \(pass === undefined\)/, 'one that brought no words is not counted');
+    assert.match(route, /: voice \? allowSaid\(ip\) : !cost \? null : allow\(ip, cost\);/);
+    assert.match(route, /if \(mine\.length >= ASKS\.said\) return /);
+    assert.match(route, /if \(voice\) unsaid\(ip\);\s+else if \(pass === undefined\)/, 'one that brought no words is not counted');
     assert.match(route, /if \(voice && tapes >= TAPES_AT_ONCE\) return json\(503,/);
     assert.match(route, /if \(file\) files -= 1; if \(voice\) tapes -= 1;/);
+  });
+  it('holds what goes wrong with recordings against recordings, and nobody is kept from typing for it', () => {
+    assert.match(route, /held = voice \? `\$\{ip\} said` : ip,/);
+    for (const x of [/misses\.get\(held\)/, /past\.get\(held\)/, /misses\.set\(held, /, /past\.set\(held, /]) assert.match(route, x);
+    assert.doesNotMatch(route, /(misses|past)\.(get|set)\(ip\b/);
+    assert.match(route, /if \(voice && \(box \|\| pass !== undefined\)\) return json\(400,/, 'a website\u2019s box and a pass have nothing to do with one');
+  });
+  it('gives them a part of the day\u2019s money and no more, since nobody can see what is in the box', () => {
+    let units = 0n;
+    const noon = Date.UTC(2026, 11, 30, 12), spoken = new Spoken(() => noon), purse = spoken.purse({ spent: () => units, cap: DAY_CAP, over: 'the day is spent', paid: (n) => { units += n; } });
+    assert.ok(SPOKEN_CAP * 5n <= DAY_CAP && SPOKEN_CAP >= OURS_CAP_UNITS * 4n);
+    while (purse.spent() + OURS_CAP_UNITS <= purse.cap) purse.paid(OURS_CAP_UNITS);
+    assert.deepEqual([units, spoken.spent()], [SPOKEN_CAP, SPOKEN_CAP]);
+    assert.match(purse.over, /^This site has paid for as much writing down as it does in a day\..+You can still type\.$/);
+    assert.match(route, /: voice \? spoken\.purse\(everybody\) : page\(req\) \? everybody/);
+    assert.match(route, /const hears = spoken\.spent\(\) \+ OURS_CAP_UNITS > SPOKEN_CAP \? null : whoListens\(/, 'and then the page offers nobody');
+  });
+  it('waits half a minute for it at most, and its words fit what is asked for', () => {
+    assert.equal(requestOf('m', 'x').max_tokens, SOUND_OUT);
+    assert.match(route, /\.\.\.\(more === true \|\| voice \? \{ mostMs: IN_LINE_MS \} : \{\}\)/, 'and it stands in no line for long');
   });
   it('tells a page who would listen, and nothing when nobody does', () => {
     assert.match(route, /\.\.\.\(hears \? \{ hears \} : \{\}\)/);

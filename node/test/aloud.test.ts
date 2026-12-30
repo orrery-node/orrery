@@ -193,7 +193,8 @@ describe('a question said out loud', () => {
     const box = src('components/TryBox.tsx'), mic = src('components/useMic.tsx'), lib = src('lib/aloud.ts');
     assert.match(box, /const mic = useMic\(own, setOwn, [^;]*, micMore = useMic\(more, setMore, /);
     for (const x of ['{mic.button}', '{mic.line}', '{micMore.button}', '{run.paid && micMore.line}']) assert.ok(box.includes(x), x);
-    assert.match(mic, /here = can && known !== 'nothing',/);
+    assert.match(mic, /here = can && known !== 'nothing' && !\(gaveUp && there\),/);
+    assert.match(mic, /if \(why === 'failed'\) \{ known = null; gaveUp = true; \}/, 'what failed once on the device is not offered again and again');
     assert.match(mic, /button: \(here \|\| way\) && \(/);
     assert.match(mic, /line: \(can \|\| way \|\| says\) && \(/);
     // Nothing asks by itself, nothing is kept, and nothing here could send a sound anywhere: that is useTape's, after a yes.

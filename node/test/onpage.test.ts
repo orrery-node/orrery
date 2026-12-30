@@ -234,7 +234,7 @@ describe('what the site pays for answers on other websites', () => {
   it('is counted by a header the box sends', () => {
     assert.match(web('src/components/useAsk.ts'), /onPage \? \{ \.\.\.init, headers: \{ \.\.\.init\.headers, \[BOX_HEADER\]: '1' \} \} : init/);
     assert.match(web('src/components/PageBox.tsx'), /useAsk\(null, null, null, true\)/);
-    assert.match(web('src/app/api/try/route.ts'), /all = box \? onPages\.purse\(programs\.purse\(everybody\)\) : page\(req\) \? everybody : programs\.purse\(everybody\)/);
+    assert.match(web('src/app/api/try/route.ts'), /all = box \? onPages\.purse\(programs\.purse\(everybody\)\) : voice \? spoken\.purse\(everybody\) : page\(req\) \? everybody : programs\.purse\(everybody\)/);
     assert.equal(BOX_HEADER, 'x-orrery-box');
   });
 
@@ -242,7 +242,7 @@ describe('what the site pays for answers on other websites', () => {
     const route = web('src/app/api/try/route.ts'), over = route.slice(route.indexOf('if ((!page(req) || box) && pass === undefined && purse.spent()'));
     assert.ok(over.indexOf('uncount(ip);') > 0 && over.indexOf('uncount(ip);') < over.indexOf('later(purse.over, tillTomorrow())'), 'it is said before anybody is asked, as a no that is not tried again, and the count goes back');
     assert.match(route, /const uncount = \(ip: string\) => \{ hits\.get\(ip\)\?\.pop\(\); day\.n = Math\.max\(0, day\.n - 1\); \};/);
-    assert.match(route, /const box = req\.headers\.has\(BOX_HEADER\);\n  if \(box && large\(/, 'and nobody empties it with the largest models');
+    assert.match(route, /const box = req\.headers\.has\(BOX_HEADER\);\n  if \(voice && \(box [^\n]+\n[\s\S]{0,700}\n  if \(box && large\(/, 'and nobody empties it with the largest models');
   });
 
   it('is not had by a page that sends its visitors\u2019 browsers here by itself, at any door but the open one', async () => {

@@ -8,11 +8,11 @@ export type Said = { words: string; model: string; outside: boolean; /** It had 
 
 /** Asks one computer after another until one has answered. Throws what the visitor should read. Once `stop` is pressed
  * nothing more is sealed and nothing more leaves. `had` is filled with the computers that got it, whatever comes of it. */
-export async function askLarge(o: { request(model: string): unknown; /** What to say when there is none. */ nobody: string; sound?: true }, on: (e: { name: string; text: string }) => void, get: Fetch, stop?: AbortSignal, had: string[] = []): Promise<Said> {
+export async function askLarge(o: { request(model: string): unknown; /** What to say when there is none. */ nobody: string; /** It goes to this computer and to no other. */ only?: { address: string; model: string }; sound?: true }, on: (e: { name: string; text: string }) => void, get: Fetch, stop?: AbortSignal, had: string[] = []): Promise<Said> {
   const post = (body: unknown) => (stop?.throwIfAborted(), get('/api/try', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), ...(stop ? { signal: stop } : {}) }));
   const said = async (r: Response) => ((await r.json().catch(() => ({}))) as { error?: string }).error ?? `Something went wrong (${r.status}).`;
   const [{ sealTo, PHOTO_BYTES }, { cutOff, wordsOf }] = await Promise.all([import('./sealbox.ts'), import('./asksealed.ts')]);
-  const listed = await post({ to: null, bytes: PHOTO_BYTES, ...(o.sound ? { sound: true } : {}) });
+  const listed = await post({ to: o.only?.model ?? null, ...(o.only ? { node: o.only.address } : {}), bytes: PHOTO_BYTES, ...(o.sound ? { sound: true } : {}) });
   if (!listed.ok) throw new Error(await said(listed));
   const nodes = ((await listed.json()) as { nodes: SealTo[] }).nodes;
   let failed = o.nobody;

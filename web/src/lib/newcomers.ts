@@ -133,6 +133,8 @@ export const PRESS_IN = 900;
 export const PRESS_OUT = 1_000;
 /** The longest answer to a photo: every word on a page, thinking included. */
 export const PHOTO_OUT = 4_000;
+/** The same for what somebody said in 24 seconds, written down in any language. */
+export const SOUND_OUT = 700;
 /** Models that think at length unless they are told not to. An answer here has room for so many words, and thinking takes them. */
 export const thinksLong = (model: string): boolean => /^(glm-5|kimi-k3|minimax-m|deepseek-v4|qwen4)/.test(model);
 

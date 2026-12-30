@@ -13,6 +13,9 @@ export const BOXES_CAP = 150_000n;
 /** And the most that goes to the largest models, whose answers cost several times those of the others: a few people asking
  * them all morning leave the page as it is for everybody else. */
 export const LARGEST_CAP = 250_000n;
+/** And to writing down what people say, which costs a small part of a cent. What is in a sealed box can't be checked, so
+ * somebody could ask a model that listens for something else. */
+export const SPOKEN_CAP = 100_000n;
 
 const usd = (units: bigint) => `${units / 1_000_000n}.${(units % 1_000_000n).toString().padStart(6, '0')}`;
 /** When a day's dollars start again: the next midnight, UTC. */
@@ -71,6 +74,13 @@ export class OnPages extends Share {
 export class Largest extends Share {
   constructor(now: () => number = Date.now) {
     super(LARGEST_CAP, 'The largest models have used up what this site pays for them today. The others still answer. It starts again at 00:00 UTC.', now);
+  }
+}
+
+/** What has gone to writing down today. */
+export class Spoken extends Share {
+  constructor(now: () => number = Date.now) {
+    super(SPOKEN_CAP, 'This site has paid for as much writing down as it does in a day. It starts again at 00:00 UTC. You can still type.', now);
   }
 }
 

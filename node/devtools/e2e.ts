@@ -17225,7 +17225,7 @@ const quietSince = Date.now();
   // A photo of a paper on the site: the browser seals it to a node with a model that reads pictures, and what comes back is
   // its words. The site hands over a box, pays the node over its own channel, and has seen neither.
   const phLib = await import(`../../web/src/lib/${'photo'}.ts`).catch(() => null) as { readOff(picture: string, on: (e: { name: string; text: string }) => void, get: (url: string, init: { body: string }) => Promise<Response>): Promise<{ text: string; model: string; saw: string[] }>; COPY_OUT: string } | null;
-  const phSite = await import(`../../web/src/lib/${'passon'}.ts`) as { sealable(d: unknown, t: unknown, m: string | null, o: Record<string, unknown>): Promise<{ name: string; model: string }[]>; readSealed(v: unknown): unknown; passOn(d: unknown, t: unknown, s: unknown, say: (e: unknown) => void, o: Record<string, unknown>): Promise<string> };
+  const phSite = await import(`../../web/src/lib/${'passon'}.ts`) as { sealable(d: unknown, t: unknown, m: string | null, o: Record<string, unknown>): Promise<{ name: string; model: string }[]>; whoListens?(d: unknown, o: Record<string, unknown>): { address: string; name: string; outside: boolean } | null; readSealed(v: unknown): unknown; passOn(d: unknown, t: unknown, s: unknown, say: (e: unknown) => void, o: Record<string, unknown>): Promise<string> };
   const [phSeal, { costOf: phCost }, { fetchNode: phFetch }, phReading] = await Promise.all([import('../src/seal.ts'), import('../src/pricing.ts'), import('../src/proxy.ts'), import('../src/reading.ts')]);
   const phWallet = Keypair.generate(), phHeld: string[] = [], phHow: string[] = [], phOn: string[] = [];
   await fund(phWallet.publicKey, 2);
@@ -17239,9 +17239,9 @@ const quietSince = Date.now();
   let phOffered: string[] = [], phError = '';
   const phGet = async (_: string, init: { body: string }): Promise<Response> => {
     phHeld.push(init.body);
-    const b = JSON.parse(init.body) as { bytes?: number; sound?: boolean; sealed?: unknown };
+    const b = JSON.parse(init.body) as { to?: string | null; node?: string; bytes?: number; sound?: boolean; sealed?: unknown };
     if ('to' in b) {
-      const named = await phSite.sealable(phD, phTools, null, { team: [], models: [], nowMs: Date.now(), coolingUntil: () => 0, bytes: b.bytes, sound: b.sound === true });
+      const named = await phSite.sealable(phD, phTools, b.to ?? null, { team: [], models: [], nowMs: Date.now(), coolingUntil: () => 0, bytes: b.bytes, sound: b.sound === true, ...(b.node ? { only: b.node } : {}) });
       phOffered = named.map((n) => `${n.name} ${n.model}`);
       return Response.json({ nodes: named });
     }
@@ -17267,17 +17267,17 @@ const quietSince = Date.now();
     `not met: ${Object.entries(phConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 offered to ${phOffered.join(', ') || 'nobody'} \u00b7 ${phShot.length.toLocaleString('en-US')} characters of picture, ${phDrawn.length} at the model \u00b7 ${phTrip?.inputTokens ?? 0}+${phTrip?.outputTokens ?? 0} tokens for ${phLedger?.owed ?? 0n} units${phError && ` \u00b7 ${phError}`}`);
 
   // A question said out loud in a browser that can't write it down: the same way, to a model that listens.
-  const hrLib = await import(`../../web/src/lib/${'hear'}.ts`).catch(() => null) as { writeDown(samples: Float32Array, on: (e: { text: string }) => void, get: typeof phGet): Promise<{ text: string; by: string; outside: boolean; had: string[] }>; WRITE_DOWN: string; RATE: number } | null;
+  const hrLib = await import(`../../web/src/lib/${'hear'}.ts`).catch(() => null) as { writeDown(samples: Float32Array, to: unknown, on: (text: string) => void, get: typeof phGet, stop: undefined, had: string[]): Promise<{ text: string; cut: boolean }>; WRITE_DOWN: string; RATE: number } | null;
   phHeld.length = phHow.length = 0;
   let hrError = '';
-  const hrBefore = phBook.list()[0]?.cumulative ?? 0n, hrOn: string[] = [];
-  const hrGot = hrLib && await hrLib.writeDown(Float32Array.from({ length: 24 * hrLib.RATE }, (_, i) => (Math.floor(i / 4_000) % 2 ? Math.sin(i * 0.07) * 0.2 : 0)), (e) => void hrOn.push(e.text), phGet).catch((e: Error) => { hrError = e.message; return null; });
+  const hrBefore = phBook.list()[0]?.cumulative ?? 0n, hrOn: string[] = [], hrHad: string[] = [], hrTo = phSite.whoListens?.(phD, { team: [], nowMs: Date.now(), coolingUntil: () => 0 });
+  const hrGot = hrLib && hrTo && await hrLib.writeDown(Float32Array.from({ length: 24 * hrLib.RATE }, (_, i) => (Math.floor(i / 4_000) % 2 ? Math.sin(i * 0.07) * 0.2 : 0)), hrTo, (text) => void hrOn.push(text), phGet, undefined, hrHad).catch((e: Error) => { hrError = e.message; return null; });
   await sleep(400);
   const hrHeard = (await (await fetch('http://127.0.0.1:19138/recordings')).json().catch(() => [])) as { model: string; bytes: number; rate: number; format: string; said: string }[], hrTrip = phRouter.trips.at(-1), hrChannel = phBook.list()[0], hrLedger = (wdNode as unknown as { ledger: Map<string, { owed: bigint; best: { cumulative: bigint } | null }> }).ledger.get(hrChannel?.channel ?? '');
   const hrConds = {
     offered: phOffered.join() === 'Wide Gate mimo-v2.6-flash',
     heard: hrHeard.length === 1 && hrHeard[0]!.model === 'mimo-v2.6-flash' && hrHeard[0]!.bytes === 44 + 24 * 16_000 && hrHeard[0]!.rate === 16_000 && hrHeard[0]!.format === 'wav' && hrHeard[0]!.said === hrLib?.WRITE_DOWN,
-    back: !!hrGot && hrGot.text.startsWith('Requests travel from your computer') && hrGot.had.join() === 'Wide Gate' && hrGot.outside && hrOn.at(-1) === hrGot.text && phHow.join() === 'answered',
+    back: !!hrGot && hrGot.text.startsWith('Requests travel from your computer') && !hrGot.cut && hrHad.join() === 'Wide Gate' && hrTo?.name === 'Wide Gate' && hrTo.outside && hrOn.at(-1) === hrGot.text && phHow.join() === 'answered',
     // By its own tokens, a few hundred, and not by the half a million letters it came as.
     paid: !!hrTrip && hrTrip.inputTokens > 240 && hrTrip.inputTokens < 400 && !!hrChannel && hrChannel.cumulative - hrBefore === phCost({ input: 170_000n, output: 350_000n } as never, hrTrip.inputTokens, hrTrip.outputTokens) && hrLedger?.best?.cumulative === hrLedger?.owed && hrLedger?.owed === hrChannel.cumulative,
     unseen: phHeld.length > 3 && !/UklGR|input_audio|stenographer|Requests travel/.test(phHeld.join('\n')),
