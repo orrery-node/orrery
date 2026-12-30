@@ -172,7 +172,7 @@ npx -y orrery-node ask --paid-by orrerynode.com --talk boss.txt "And if they off
 
 The next question goes back to the computer that heard the rest, with what was said sealed in with it, and to no other one. When that computer is off, nobody is asked until you add `--another`: another computer then reads the talk and goes on. orrerynode.com has no copy. `boss.txt` is plain text with everything in it, the file you asked about and the real names too, so it is as private as the place you keep it in. What `--keep-names` held back stays back for the whole talk. orrerynode.com/try saves the same file and opens yours.
 
-`--phone` takes it along: the terminal draws a code, you point your phone at it, and the talk is open there with the next question ready.
+`--phone` takes it along (from 1.23.0): the terminal draws a code, you point your phone at it, and the talk is open there with the next question ready.
 
 ```bash
 npx -y orrery-node ask --talk boss.txt --phone
