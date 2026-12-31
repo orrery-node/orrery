@@ -61,6 +61,19 @@ describe('one payment for one answer, with x402 on Solana', () => {
     }
   });
 
+  it('is taken with as many checks of a wallet\u2019s own as it adds, before the transfer and after it', () => {
+    const check = (n: number) => only(LIGHTHOUSE, Buffer.from([n]), [{ pubkey: ata(PAYER.publicKey), isSigner: false, isWritable: false }, { pubkey: PAYER.publicKey, isSigner: true, isWritable: false }]);
+    for (const ixs of [[...usual(), ...[1, 2, 3, 4, 5, 6].map(check)], [check(1), check(2), ...usual(), check(3), check(4)], [limit(100_000), price(1n), check(1), check(2), move(), check(3), memo()], [memo(), move(), check(1), price(1n), limit(20_000)]]) {
+      const p = readPayment(written(ixs), WANT);
+      assert.ok(typeof p !== 'string', p as string);
+      assert.equal(p.units, 10_000n);
+    }
+    // The checks are a wallet's own program and no other, and the transfer is still looked at when it stands somewhere else.
+    no(written([check(1), limit(20_000), price(1n), only(OTHER.publicKey, Buffer.from([1])), move()]), /only a transfer, a memo and a wallet's own checks/);
+    no(written([check(1), check(2), limit(20_000), price(1n), move({ to: ata(OTHER.publicKey) })]), /to somebody else/);
+    no(written([check(1), limit(20_000), price(1n), check(2), move({ units: 1n })]), /less than an answer costs/);
+  });
+
   it('cannot make the desk sign for anything but the network fee', () => {
     const s = SELLER.publicKey, out = SystemProgram.transfer({ fromPubkey: s, toPubkey: PAYER.publicKey, lamports: 1_000_000 });
     no(written([limit(20_000), price(1n), move(), out]), /network fee and nothing else/);
@@ -68,7 +81,7 @@ describe('one payment for one answer, with x402 on Solana', () => {
     no(written([limit(20_000), price(1n), move({ from: ata(s), owner: s, to: ata(PAYER.publicKey) })]), /network fee and nothing else|signed by the payer and/);
     no(written([limit(20_000), price(1n), move(), only(MEMO, Buffer.from('x'), [{ pubkey: s, isSigner: true, isWritable: false }])]), /network fee and nothing else/);
     no(written([limit(20_000), price(1n), move(), only(LIGHTHOUSE, Buffer.from([1]), [{ pubkey: s, isSigner: false, isWritable: true }])]), /network fee and nothing else/);
-    no(written([limit(20_000), price(1n), move(), transferChecked({ from: ata(s), mint: MINT, to: ata(PAYER.publicKey), owner: PAYER.publicKey, units: 5n, decimals: 6 })]), /only be a memo/);
+    no(written([limit(20_000), price(1n), move(), transferChecked({ from: ata(s), mint: MINT, to: ata(PAYER.publicKey), owner: PAYER.publicKey, units: 5n, decimals: 6 })]), /one transfer in the payment, and no more/);
   });
 
   it('has to be the transfer that was asked for: to this desk, of USDC, of enough, from whoever signed', () => {
@@ -76,10 +89,12 @@ describe('one payment for one answer, with x402 on Solana', () => {
     no(written([limit(20_000), price(1n), move({ units: 9_999n }), memo()]), /\$0\.009999, less than an answer costs/);
     no(written([limit(20_000), price(1n), move({ mint: OTHER.publicKey }), memo()]), /not of USDC/);
     no(written([limit(20_000), price(1n), move({ decimals: 9 }), memo()]), /not of USDC/);
-    no(written([limit(20_000), price(1n), move({ program: OTHER.publicKey }), memo()]), /has to be the transfer/);
-    no(written([limit(20_000), price(1n), memo(), move()]), /has to be the transfer/);
-    no(written([limit(20_000), price(1n), move(), move()]), /only be a memo/);
-    no(written([limit(20_000), price(1n)]), /parts a payment has|signed by the payer/);
+    no(written([limit(20_000), price(1n), move({ program: OTHER.publicKey }), memo()]), new RegExp(`a part for ${OTHER.publicKey.toBase58()}`));
+    no(written([limit(20_000), price(1n), move(), move()]), /one transfer in the payment, and no more/);
+    no(written([limit(20_000), price(1n), only(MEMO, Buffer.from('x'), [{ pubkey: PAYER.publicKey, isSigner: true, isWritable: false }])]), /one transfer in the payment/);
+    no(written([price(1n), move()]), /once how much compute/);
+    no(written([limit(20_000), move()]), /once how much compute/);
+    no(written([limit(20_000), price(1n), price(2n), move()]), /once how much compute/);
     no(written(usual(), { fee: OTHER.publicKey, by: [PAYER, OTHER] }), /for the network fee, by this desk/);
   });
 
@@ -100,8 +115,13 @@ describe('one payment for one answer, with x402 on Solana', () => {
     no(written([limit(200_000), price(5_000_000n), move()]), /higher network fee/);
     no(written([limit(20_000), price(2n ** 64n - 1n), move()]), /higher network fee/);
     assert.ok(typeof readPayment(written([limit(20_000), price(500_000n), move()]), WANT) !== 'string', 'ten thousand lamports is still paid');
-    no(written([price(1n), limit(20_000), move()]), /has to start with/);
-    no(written([only(BUDGET, Buffer.from([1, 0, 0, 1, 0])), price(1n), move()]), /has to start with/);
+    no(written([limit(400_001), price(1n), move()]), /higher network fee/);
+    // A key costs a dollar or more, and then the desk pays a little more for a wallet that raises the price. Never without end.
+    const key = { ...WANT, amount: 1_000_000n };
+    assert.ok(typeof readPayment(written([limit(100_000), price(1_000_000n), move({ units: 1_000_000n })]), key) !== 'string', 'a hundred thousand lamports for a key');
+    assert.match(String(readPayment(written([limit(100_000), price(1_000_001n), move({ units: 1_000_000n })]), key)), /higher network fee/);
+    no(written([limit(100_000), price(1_000_000n), move()]), /higher network fee/);
+    no(written([only(BUDGET, Buffer.from([1, 0, 0, 1, 0])), price(1n), move()]), /once how much compute/);
   });
 
   it('is nothing else a header may hold', () => {

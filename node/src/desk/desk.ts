@@ -589,7 +589,7 @@ export async function startDesk(o: DeskOptions): Promise<StartedDesk> {
   const left = found.reduce((x, c) => x + c.deposit - c.cumulative, 0n);
   if (found.length) log(`went on with ${found.length === 1 ? 'a payment channel' : `${found.length} payment channels`} this wallet already had open, $${(Number(left) / 1e6).toFixed(2)} left in ${found.length === 1 ? 'it' : 'them'}`);
   const till: Till = { router, channels, registry, own: (e) => e.account.authority.equals(wallet.publicKey), perAnswer, perDay, longest: { question, answer }, log };
-  const paidIn = new PublicKey(o.mint ?? USDC_MAINNET), charge = price === null ? null : await Charge.on(conn, wallet, paidIn, price);
+  const paidIn = new PublicKey(o.mint ?? USDC_MAINNET), charge = price === null ? null : await Charge.on(conn, wallet, paidIn, price, log);
   const share = bps === null ? null : new BurnShare({ dir: home, bps, log, ...(o.market ? { market: o.market } : await marketOf(conn, wallet, paidIn)) });
   const payout = given === null ? null : await (async () => {
     const of = token ?? (await networkToken(conn, '--to-holders has nobody to pay')), program = (await conn.getAccountInfo(of))?.owner;

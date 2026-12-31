@@ -73,6 +73,9 @@ export function termsIn(header: string | null, usd: string, mint: string = USDC)
   return t as Terms;
 }
 
+/** What the transfer may use of the network. It takes some 18,000 with its memo, and a wallet adds checks of its own to what
+ * it signs, which use the rest. The price is the least there is, so more room costs nothing. */
+const COMPUTE_UNITS = 100_000n;
 /** The transfer for the wallet to sign: so much USDC to the desk, which pays the network fee, and a memo of its own. */
 export function transferFor(t: Terms, payer: string, nonce: Uint8Array = crypto.getRandomValues(new Uint8Array(16))): Uint8Array {
   if (payer === t.extra.feePayer) throw new Error('This wallet is the one the site is paid into.');
@@ -82,7 +85,7 @@ export function transferFor(t: Terms, payer: string, nonce: Uint8Array = crypto.
   const message = join(
     // Version 0. Two sign: the desk, which pays the fee, and this wallet, whose own account is not written to.
     [0x80, 2, 1, 4, keys.length], ...keys.map(fromBase58), fromBase58(t.extra.recentBlockhash!),
-    [4], ix(6, [], [2, ...le(20_000n, 4)]), ix(6, [], [3, ...le(1n, 8)]), ix(5, [2, 4, 3, 1], [12, ...le(BigInt(t.amount), 8), 6]), ix(7, [], memo),
+    [4], ix(6, [], [2, ...le(COMPUTE_UNITS, 4)]), ix(6, [], [3, ...le(1n, 8)]), ix(5, [2, 4, 3, 1], [12, ...le(BigInt(t.amount), 8), 6]), ix(7, [], memo),
     [0],
   );
   return join([2], new Uint8Array(128), message);
@@ -121,7 +124,10 @@ export async function buy(k: NewKey, sale: OnSale, get: Get, pay: { address: str
     r = await send(btoa(JSON.stringify({ x402Version: 2, resource: { url, description: '', mimeType: '' }, accepted: terms, payload: { transaction: b64(signed) } })));
   }
   const j = (await r.json().catch(() => null)) as { error?: unknown; signed?: { elements?: unknown[]; proof?: unknown }[] } | null;
-  if (!r.ok) throw new Error(typeof j?.error === 'string' ? j.error.slice(0, 300) : `Something went wrong (${r.status}).`);
+  const why = typeof j?.error === 'string' ? j.error.slice(0, 300) : `Something went wrong (${r.status}).`;
+  // Asked to pay once more: the payment was turned away or failed, so this key is nobody's and the next try makes its own.
+  if (r.status === 402) throw new NotPaid(why);
+  if (!r.ok) throw new Error(why);
   on('checking');
   const parts = Array.isArray(j?.signed) ? j.signed : [], passes: SentPass[] = [];
   if (parts.length !== Math.ceil(k.answers / AT_A_TIME)) throw new Error('The site did not sign the whole key. Ask for it again: it is not paid for twice.');
