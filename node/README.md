@@ -585,6 +585,7 @@ If you can set the address of its OpenAI API, yes: `http://127.0.0.1:7171/v1`, w
 | `orrery ask "<question>"` | asks a model and prints the answer: through your own router, or with no router and no wallet when a site pays (`--paid-by`) |
 | `orrery desk` | private AI for the visitors of your website: their browser seals each question, your wallet pays (`--origin`, `--per-answer`, `--per-day`, `--per-visitor`, `--model`); with `--members ana,bo`, for the people you name and nobody else; with `--holders <token>`, for whoever holds that token, so many questions a day; with `--charge 0.01`, whoever asks pays you with x402 |
 | `orrery key buy <50, 250 or 1000> --at <site> --pay <keypair.json>` | answers paid for in advance, as one line to use like an API key. The site that sells it never sees it; `orrery key` lists yours |
+| `orrery key give <5, 10 or 15>` | takes that many answers off your key and prints a link with them. Whoever has it asks with no account and no wallet: in a browser, or with `--key '<the link>'` |
 | `orrery desk invite <name…>` | prints the line to send each of those people (`--at` your desk's address); nothing is stored |
 | `orrery mcp` | an MCP server on stdio for agents, in front of your running router (`--router`) |
 | `orrery mcp --paid-by <site>` | the same for an agent on a computer with no wallet and no router: a site pays for `ask`, and `--files <folder>` lets the agent ask about files it never sees, and `--web` about web pages |

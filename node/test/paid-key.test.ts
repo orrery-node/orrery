@@ -4,12 +4,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { deskAt, type Get } from '../src/ask.ts';
-import { KeyBook, keyFrom, keyLine, KeyShelf, keysAt, listOf, nameOf, newKey, PACKS, signedFor, siteOf, type PaidKey } from '../src/desk/key.ts';
+import { giftOf, KeyBook, keyFrom, keyLine, KeyShelf, keysAt, listOf, nameOf, newKey, PACKS, signedFor, siteOf, type PaidKey } from '../src/desk/key.ts';
 import { Prepaid } from '../src/desk/prepaid.ts';
 import type { SentPass } from '../src/desk/pass.js';
 import { Keypair } from '@solana/web3.js';
 import { NO_SOL, type OnePayment, type Settled } from '../src/x402.ts';
 import { sealed, sealedFetch } from '../src/sealed-fetch.ts';
+import { GIFTS } from '../src/giftlink.ts';
 
 // Answers paid for in advance. What matters: nobody who paid is left without them, no answer is given twice, and nothing the
 // site ever holds says which key an answer came with.
@@ -293,4 +294,47 @@ describe('the answers of a key on the computer that uses it', () => {
   });
 
   it('come in the sizes every desk sells', () => assert.deepEqual(PACKS, [50, 250, 1_000]));
+
+  it('can be given away as a link: gone from the key at once, and good for somebody with nothing but the link', async () => {
+    const s = shop(), { key, passes } = await bought(s), mine = bookOf(key, s.get);
+    mine.shelf.keep(key, { line: keyLine(key), at: '2027-01-01T00:00:00.000Z', passes });
+    const given = mine.book.give(5), link = keyLine(giftOf(given, key.host));
+    assert.deepEqual(given.map((p) => p.i), passes.slice(-5).map((p) => p.i), 'the ones another computer with this key comes to last');
+    assert.deepEqual([mine.book.left(), new KeyBook(key, SITE, s.get, new KeyShelf(mine.path)).left()], [45, 45]);
+    assert.ok(link.startsWith('https://desk.example.com/gift#gift=') && !link.includes(keyLine(key).split('-')[2]));
+    const got = keyFrom(`  ${link}\n`), friend = bookOf(got, s.get), calls = s.held.length;
+    assert.deepEqual([got.host, got.answers, got.gift, keyLine(got), friend.book.gift, mine.book.gift], [key.host, 5, given, link, true, false]);
+    assert.equal(await uses(friend.book, s, 5), 5);
+    assert.equal(s.held.length, calls, 'no site is asked to sign anything for a gift');
+    // Typed again it is still used up, and so it is for somebody else with the same link.
+    await assert.rejects(new KeyBook(keyFrom(link), SITE, s.get, new KeyShelf(friend.path)).renew(), /the 5 answers of this gift are used, here or by somebody else/);
+    await assert.rejects(uses(bookOf(keyFrom(link), s.get).book, s, 1), /the 5 answers of this gift are used/);
+    assert.equal(await uses(mine.book, s, 45), 45, 'and the key goes on to its end');
+  });
+
+  it('are not given away twice, nor more of them than there are', async () => {
+    const s = shop(), { key, passes } = await bought(s), { book, shelf } = bookOf(key, s.get);
+    shelf.keep(key, { line: keyLine(key), at: '2027-01-01T00:00:00.000Z', passes: passes.slice(0, 12) });
+    const asked = book.next()!, one = book.give(5), two = book.give(5);
+    assert.equal(new Set([asked, ...one, ...two].map((p) => p.i)).size, 11);
+    assert.throws(() => book.give(5), /this key has 1 answer left to give, and 5 were asked for/);
+    assert.equal(book.left(), 2, 'nothing was taken');
+    // After another computer used the front of the list, what was skipped may be used. It is not given to anybody.
+    shelf.keep(key, { line: keyLine(key), at: '2027-01-01T00:00:00.000Z', passes, step: 4, behind: 3 });
+    assert.deepEqual(new KeyBook(key, SITE, s.get, shelf).give(5).map((p) => p.i), passes.slice(42, 47).map((p) => p.i));
+    const nowhere = new KeyShelf(null);
+    nowhere.keep = () => false;
+    nowhere.get = () => ({ line: '', at: '', passes });
+    assert.throws(() => new KeyBook(key, SITE, s.get, nowhere).give(5), /cannot be written, so nothing was taken/);
+  });
+
+  it('say what is wrong with a gift that lost a piece on the way', () => {
+    const p = (n: number): SentPass => ({ i: Buffer.alloc(32, n).toString('base64'), o: Buffer.alloc(64, n).toString('base64'), paid: true }), link = keyLine(giftOf([p(1), p(2), p(3), p(4), p(5)], '127.0.0.1:4100'));
+    assert.ok(link.startsWith('http://127.0.0.1:4100/gift#gift='), 'a desk in this house has no certificate');
+    assert.equal(siteOf(keyFrom(link)), 'http://127.0.0.1:4100');
+    assert.throws(() => keyFrom(link.slice(0, -3)), /a piece of this gift is missing\. Copy the whole link/);
+    assert.throws(() => keyFrom('https://orrerynode.com/gift'), /or the link of a gift/);
+    assert.deepEqual([...GIFTS], [5, 10, 15]);
+    assert.equal(readFileSync(new URL('../src/giftlink.ts', import.meta.url), 'utf8'), readFileSync(new URL('../../web/src/lib/giftlink.ts', import.meta.url), 'utf8'), 'the page and the terminal read the same link');
+  });
 });

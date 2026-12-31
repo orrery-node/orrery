@@ -808,6 +808,7 @@ The program has **not been audited yet**. Read [SECURITY.md](SECURITY.md) for wh
 | `orrery ask "<question>"` | asks a model and prints the answer: through your own router, or with no router and no wallet when a site pays (`--paid-by`) |
 | `orrery desk` | private AI for the visitors of your website: their browser seals each question to the node that answers, and your wallet pays, within limits you set; with `--members ana,bo`, for the people you name and nobody else; with `--holders <token>`, for whoever holds that token, so many questions a day; with `--charge 0.01`, whoever asks pays you with x402 |
 | `orrery key buy <50, 250 or 1000> --at <site> --pay <keypair.json>` | answers paid for in advance, as one line to use like an API key. The site that sells it never sees it; `orrery key` lists yours |
+| `orrery key give <5, 10 or 15>` | takes that many answers off your key and prints a link with them. Whoever has it asks with no account and no wallet: in a browser, or with `--key '<the link>'` |
 | `orrery desk invite <name…> --at <address>` | prints the line to send each of those people; nothing is stored |
 | `orrery router --wallet <keypair> --rpc <url>` | run the router on `127.0.0.1:7171` |
 | `orrery router --paid-by <site>` | the same address with no wallet: that site carries each request, sealed on this computer, and pays |

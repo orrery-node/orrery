@@ -11201,6 +11201,21 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
       // Another computer, with nothing but the line: it finds out by itself how many were used.
       const kyThere = await kyRun(kyHomes[1], ['ask', '--key', kyLine, 'Who mended the lighthouse lamp?']);
       const kyAgain = async () => (kyUsed.length ? await fetch(`${x4Site}/api/try`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(kyUsed[0]) }).then(async (r) => ({ status: r.status, text: await r.text() }), () => null) : null);
+      // Five of its answers go to somebody else as a link: a terminal makes it, and a computer that never saw the key asks with it.
+      const gvLib = await import(`../../web/src/lib/${'giftlink'}.ts`).catch(() => null) as { giftIn(hash: string): { i: string }[] | null } | null, gvWas = kyHeard.length, gvMade = await kyRun(kyHomes[0], ['key', 'give', '5', '--key', kyLine]), gvLink = gvMade.out.trim(), gvQuiet = kyHeard.length === gvWas;
+      const gvIn = gvLib?.giftIn(gvLink.slice(gvLink.indexOf('#'))) ?? [], gvAsk = gvIn.length ? await kyRun(join(WORK, 'gv-home'), ['ask', '--key', gvLink, 'Who keeps the lighthouse soup warm?']) : { code: 1 as number | null, out: '', err: 'no gift' };
+      const gvList = gvIn.length ? await kyRun(join(WORK, 'gv-home'), ['key']) : gvAsk, gvMine = gvIn.length ? await kyRun(kyHomes[0], ['key', '--json']) : gvAsk, gvSent = kyHeard.slice(gvWas).filter((h) => h.path === 'POST /api/try' && h.text.includes('"paid":true'));
+      const gvConds = {
+        made: gvMade.code === 0 && gvIn.length === 5 && gvLink.startsWith('http://127.0.0.1:17362/gift#gift=') && !gvLink.includes(kySeed),
+        quiet: gvQuiet,
+        off: gvMine.code === 0 && gvMade.err.includes(`${(JSON.parse(gvMine.out || '[{}]') as { left?: number }[])[0].left} stay on your key`),
+        answers: gvAsk.code === 0 && gvAsk.out.trim().length > 0 && gvAsk.err.replace(/\s+/g, ' ').includes('one answer of what you were given, 4 left'),
+        numbers: gvSent.length === 1 && gvIn.some((p) => gvSent[0].text.includes(p.i)),
+        listed: /4 of 5 answers left.*\n\s+a gift/.test(gvList.out) && !gvList.out.includes('#gift='),
+      };
+      check('orrery key give 5: five answers leave a key as a link, the site that sold it hears nothing of that, and somebody with the link and no key, wallet or account asks with them',
+        Object.values(gvConds).every(Boolean),
+        `not met: ${Object.entries(gvConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 a link of ${gvLink.length} characters${Object.values(gvConds).every(Boolean) ? '' : ` \u00b7 ${[gvMade.err, gvAsk.err, gvList.out, gvMine.out].join(' / ').replace(/\s+/g, ' ').slice(0, 1200)}`}`);
       // The page's own way (web/src/lib/keybuy.ts): it writes the transfer itself, and a wallet in the browser signs it. The
       // key it makes is then used in a terminal.
       type KbLib = { newKey(host: string, answers: number): { line: string; answers: number }; buy(k: object, sale: unknown, get: (u: string, i: RequestInit) => Promise<Response>, pay: { address: string; sign(tx: Uint8Array): Promise<Uint8Array> } | null, on?: () => void, mint?: string): Promise<{ usd: string | null; transaction: string | null }> };

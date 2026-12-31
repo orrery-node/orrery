@@ -3,7 +3,8 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { keyAtHand, type AtHand } from '@/lib/allowance';
-import { forgetMade, GIFT, GIFTS, giftIn, madeHere, makeGift, takeGift, type Made } from '@/lib/gift';
+import { forgetMade, madeHere, makeGift, takeGift, type Made } from '@/lib/gift';
+import { GIFT, GIFTS, giftIn } from '@/lib/giftlink';
 import type { SentPass } from '@/lib/holderday';
 import { HaveOne } from './KeyAsk';
 
