@@ -14,6 +14,7 @@ export type Stop = {
 };
 
 const TODAY: Stop[] = [
+  { name: 'A present in one link', is: 'Take 5, 10 or 15 answers off your key and send them to a friend. They open the link and ask, with no account and no wallet.', at: { href: '/gift', say: 'Make one' } },
   { name: 'The big open models', is: 'GLM-5.4, Kimi K3.1 Pro, MiniMax M4, DeepSeek, Qwen and Llama. No account, no card.', at: { href: '/models', say: 'See them all' } },
   { name: 'A photo of the paper', is: 'Take a picture of the hospital bill and draw over your name. It leaves sealed, like everything else, and its words come back.', at: { href: '/hospital-bill', say: 'Try it on a bill' } },
   { name: 'A memory that is yours', is: 'Tell it once that you rent in Texas. The note stays in your browser, goes along sealed with the questions it fits, and moves to your phone by a link.', at: { href: '/try', say: 'Write the first line' } },
