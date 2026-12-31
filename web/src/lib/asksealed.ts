@@ -102,6 +102,10 @@ export function requestFitting(bytes: number, model: string, question: string, b
 /** What a page of this site has to say to a question put to it, and the words around that. */
 export type Lines = { pick: (question: string, before?: readonly string[]) => Fact[]; head: string; tail: string };
 
+/** What this site's own router says of an answer and the desk that takes keys doesn't (DeskEvent in node/src/desk/carry.ts):
+ * it pays its nodes from another wallet, and what this site spent today is no matter of a key. */
+const OF_A_KEY = { sealed: 'browser' as const, holderOff: 0, channel: null, spentToday: '', card: null };
+
 /** Asks one question and tells `on` what happens as it happens, the way the site's own stream does. When a node does not
  * answer, the question is sealed again, to the next one. Throws what the visitor should read when nobody did.
  * With `past`, it is a follow-up: it goes to the computer that heard the rest, and to no other one when that is off
@@ -154,7 +158,8 @@ export async function askSealed(question: string, model: string | null, on: (e: 
         mark ??= signedIn(frame);
         words += d;
         show(names.more(d));
-      } else if (e.t === 'paid') paid = e;
+      } else if (e.t === 'paid') paid = { ...OF_A_KEY, ...e };
+      else if (e.t === 'node') on({ ...e, sealed: 'browser' });
       else if (e.t === 'error') { failed = e.error; broke = true; }
       else if (e.t !== 'reading') on(e);
     });

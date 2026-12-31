@@ -5,6 +5,7 @@ import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
+import bs58 from 'bs58';
 import { Keypair, PublicKey, TransactionInstruction, TransactionMessage, VersionedTransaction } from '@solana/web3.js';
 import { deskAt, type Get } from '../src/ask.ts';
 import { pda, TOKEN_PROGRAM } from '../src/chain/program.ts';
@@ -21,7 +22,8 @@ const purse = (units: bigint) => { const b = Buffer.alloc(165); b.writeBigUInt64
 async function shop(amount = 20_000n, chain: Record<string, unknown> = {}, log: (line: string) => void = () => undefined) {
   const sent: VersionedTransaction[] = [], heard: string[] = [], conn = {
     getLatestBlockhash: async () => ({ blockhash: Keypair.generate().publicKey.toBase58(), lastValidBlockHeight: 9 }),
-    getMultipleAccountsInfo: async () => [{ lamports: 1_000_000 }, { data: purse(0n) }],
+    // What a buyer holds, who has USDC and no SOL, and what the desk has before it is paid.
+    getMultipleAccountsInfo: async ([who]: PublicKey[]) => (who.equals(SELLER.publicKey) ? [{ lamports: 1_000_000 }, { data: purse(0n) }] : [null, { data: purse(50_000_000n) }]),
     simulateTransaction: async (_: unknown, c: { accounts?: unknown }) => ({ value: { err: null, logs: [], accounts: c.accounts ? [{ lamports: 990_000 }, { data: [purse(5_000_000n).toString('base64'), 'base64'] }] : null } }),
     sendRawTransaction: async (raw: Uint8Array) => { sent.push(VersionedTransaction.deserialize(raw)); return 'x'; },
     getSignatureStatuses: async () => ({ value: [{ confirmationStatus: 'confirmed' }] }),
@@ -102,6 +104,29 @@ describe('a key bought in the browser', () => {
     const s = await shop(), me = Keypair.generate(), r = await s.page('', { headers: {}, body: JSON.stringify({ answers: 50, list: (await listOf(newKey(HOST, 50))).map((b) => Buffer.from(b.element).toString('base64')) }) });
     const tx = VersionedTransaction.deserialize(transferFor(termsIn(r.headers.get('payment-required'), '1.00', MINT.toBase58()), me.publicKey.toBase58())), limit = Buffer.from(tx.message.compiledInstructions[0].data);
     assert.deepEqual([limit[0], limit.readUInt32LE(1)], [2, 100_000]);
+  });
+
+  it('is paid by a wallet with SOL alone, so that it is asked for one signature and no other is on it', async () => {
+    const me = Keypair.generate(), s = await shop(20_000n, { getMultipleAccountsInfo: async (k: PublicKey[]) => { assert.deepEqual(k.map(String), [me.publicKey, pda.ata(me.publicKey, MINT, TOKEN_PROGRAM)].map(String)); return [{ lamports: 10_000_000 }, { data: purse(1_000_000n) }]; } });
+    const got = await buy(newKey(HOST, 50), s.sale, s.page, walletOf(me), undefined, MINT.toBase58()), [tx] = s.sent;
+    assert.deepEqual([got.usd, got.passes.length, s.sent.length], ['1.00', 50, 1]);
+    assert.deepEqual([tx.signatures.length, tx.message.staticAccountKeys[0].toBase58(), tx.message.header.numRequiredSignatures], [1, me.publicKey.toBase58(), 1]);
+    assert.equal(tx.message.staticAccountKeys.some((k) => k.equals(SELLER.publicKey)), false, 'the site\u2019s own wallet is not in it');
+    assert.equal(got.transaction, bs58.encode(tx.signatures[0]));
+    // The same with a wallet that adds checks of its own.
+    const g = await shop(20_000n, { getMultipleAccountsInfo: async () => [{ lamports: 10_000_000 }, { data: purse(9_000_000n) }] });
+    assert.equal((await buy(newKey(HOST, 50), g.sale, g.page, guarding(Keypair.generate(), 2, 4), undefined, MINT.toBase58())).passes.length, 50);
+  });
+
+  it('asks no wallet for what it doesn\u2019t hold', async () => {
+    for (const [holds, says] of [[999_999n, /^That wallet holds \$0\.99 in USDC on Solana, and this key costs \$1\.00\. Put some USDC in it, or switch to another account in your wallet, and press again\. Nothing was charged\.$/], [0n, /^That wallet holds no USDC on Solana, and this key costs \$1\.00\./]] as const) {
+      const wallet = walletOf(Keypair.generate()), s = await shop(20_000n, { getMultipleAccountsInfo: async () => [{ lamports: 10_000_000 }, { data: purse(holds) }] });
+      await assert.rejects(buy(newKey(HOST, 50), s.sale, s.page, wallet, undefined, MINT.toBase58()), (e: Error) => says.test(e.message));
+      assert.deepEqual([wallet.asked, s.sent.length], [0, 0]);
+    }
+    // Solana doesn't answer: the wallet is asked, and the desk pays the network fee as before.
+    const s = await shop(20_000n, { getMultipleAccountsInfo: async () => { throw new Error('down'); } }), got = await buy(newKey(HOST, 50), s.sale, s.page, walletOf(Keypair.generate()), undefined, MINT.toBase58());
+    assert.deepEqual([got.usd, s.sent[0].signatures.length], ['1.00', 2]);
   });
 
   it('is put away when the payment was turned away or failed, with the reason and that nothing was charged', async () => {

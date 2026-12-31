@@ -83,10 +83,10 @@ export async function keysNow(desk: URL, get: Get = fetch, now: number = Date.no
 /** The list of a key at its longest: a thousand blinded numbers. */
 export const LIST_CHARS = 50_000;
 /** Hands the list of a key over, with the payment when there is one, and brings back its price or the list signed. */
-export async function sellKey(desk: URL, list: { answers?: unknown; list?: unknown }, o: { payment: string | null; visitor: string; at: string }, get: Get = fetch): Promise<Response> {
+export async function sellKey(desk: URL, list: { answers?: unknown; list?: unknown; from?: unknown }, o: { payment: string | null; visitor: string; at: string }, get: Get = fetch): Promise<Response> {
   let r: Response;
   try {
-    r = await get(new URL('key', desk), { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-for': o.visitor, ...(o.payment ? { [PAYMENT]: o.payment } : {}) }, body: JSON.stringify({ answers: list.answers, list: list.list }), redirect: 'error', cache: 'no-store', ...(o.payment ? {} : { signal: AbortSignal.timeout(60_000) }) });
+    r = await get(new URL('key', desk), { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-for': o.visitor, ...(o.payment ? { [PAYMENT]: o.payment } : {}) }, body: JSON.stringify({ answers: list.answers, list: list.list, ...(typeof list.from === 'string' && list.from.length <= 44 ? { from: list.from } : {}) }), redirect: 'error', cache: 'no-store', ...(o.payment ? {} : { signal: AbortSignal.timeout(60_000) }) });
   } catch {
     // The desk writes a sale down before it takes the money, so the same key asked for again is not paid for twice.
     return Response.json({ error: o.payment ? 'The desk that sells keys could not be reached. Ask for the same key again in a few minutes. If its payment went through, nothing more is charged.' : 'No keys are sold here right now. Try again in a minute.' }, { status: 503 });

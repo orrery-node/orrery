@@ -192,13 +192,6 @@
   color: var(--fg-3);
   white-space: nowrap;
 }
-.keys--in {
-  grid-template-columns: minmax(0, 1fr);
-  margin-top: 0;
-}
-.keys--in .keys__box {
-  padding: 16px;
-}
 @media (prefers-reduced-motion: reduce) {
   .alw__dots .alw__pick {
     transition: none;

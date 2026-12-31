@@ -88,6 +88,22 @@ describe('one payment for one answer, with x402 on Solana', () => {
     }
   });
 
+  it('is taken from a payer who pays the network fee too, and the desk then signs nothing', async () => {
+    const own = { fee: PAYER.publicKey }, p = readPayment(written(usual(), own), WANT);
+    assert.ok(typeof p !== 'string', p as string);
+    assert.deepEqual([p.alone, p.named, p.payer.toBase58(), p.units, p.tx.signatures.length], [true, false, PAYER.publicKey.toBase58(), 10_000n, 1]);
+    assert.equal(p.mark, bs58.encode(p.tx.signatures[0]));
+    // Its own fee may be as high as it likes, and its checks may look at whom they like: nothing of the desk's is in reach.
+    assert.ok(typeof readPayment(written([limit(1_400_000), price(5_000_000n), move(), only(LIGHTHOUSE, Buffer.from([5]), [{ pubkey: SELLER.publicKey, isSigner: false, isWritable: false }])], own), WANT) !== 'string');
+    // Everything else holds the way it does for the others.
+    no(written([limit(20_000), price(1n), move({ to: ata(OTHER.publicKey) })], own), /to somebody else/);
+    no(written([limit(20_000), price(1n), move({ units: 9_999n })], own), /less than an answer costs/);
+    no(written([limit(20_000), price(1n), move(), SystemProgram.transfer({ fromPubkey: PAYER.publicKey, toPubkey: OTHER.publicKey, lamports: 1 })], own), /only a transfer, a memo/);
+    no(written([limit(20_000), price(1n), move({ from: ata(SELLER.publicKey), owner: SELLER.publicKey })], { fee: SELLER.publicKey, by: [SELLER] }), /by nobody else/);
+    no(written([limit(20_000), price(1n), move({ owner: OTHER.publicKey })], { fee: PAYER.publicKey, by: [PAYER, OTHER] }), /by nobody else/);
+    no(written(usual(), { ...own, by: [] }), /has not signed/);
+  });
+
   it('is told part by part to whoever runs the desk, with no wallet in it', () => {
     const h = written([limit(20_000), price(1n), only(LIGHTHOUSE, Buffer.from([5]), [{ pubkey: SELLER.publicKey, isSigner: false, isWritable: false }]), move(), only(LIGHTHOUSE, Buffer.from([])), only(OTHER.publicKey, Buffer.from([7])), memo()]), said = partsOf(h);
     assert.equal(said, `compute 2, compute 3, check 5 with this desk in it, token 12, check empty, ${OTHER.publicKey.toBase58()} 7, memo`);
@@ -311,6 +327,23 @@ describe('what a desk does with a payment', () => {
     assert.match((await said({ err: 'SomethingElse' }))!, /would not go through/);
     assert.match((await said({ down: true }))!, /could not be asked/);
     for (const err of ['InsufficientFundsForFee', 'AccountNotFound']) assert.equal(await said({ err }), NO_SOL, 'that is the desk\u2019s own wallet, and not the payer\u2019s');
+  });
+
+  it('looks what a wallet holds before its owner is asked to sign, and who can pay the network fee', async () => {
+    const asked: string[][] = [], at = (sol: number | null, usdc: bigint | null, down = false) => new Charge({ wallet: SELLER, mint: MINT, amount: 10_000n, network: NET, conn: { getMultipleAccountsInfo: async (keys: PublicKey[]) => {
+      asked.push(keys.map((k) => k.toBase58()));
+      if (down) throw new Error('down');
+      const b = Buffer.alloc(165); b.writeBigUInt64LE(usdc ?? 0n, 64);
+      return [sol === null ? null : { lamports: sol }, usdc === null ? null : { data: b }];
+    } } as never }), me = PAYER.publicKey.toBase58();
+    assert.deepEqual(await at(5_000_000, 1_000_000n).able(me, 1_000_000n), { usdc: 1_000_000n, enough: true, fee: true });
+    assert.deepEqual(asked, [[me, ata(PAYER.publicKey).toBase58()]]);
+    assert.deepEqual(await at(1_199_999, 999_999n).able(me, 1_000_000n), { usdc: 999_999n, enough: false, fee: false });
+    assert.deepEqual(await at(null, null).able(me, 1n), { usdc: 0n, enough: false, fee: false });
+    assert.equal(await at(0, 0n, true).able(me, 1n), null, 'when Solana can\u2019t be asked, the wallet is asked as before');
+    asked.length = 0;
+    for (const odd of ['', 'x', 7, null, {}, ata(PAYER.publicKey).toBase58(), SELLER.publicKey.toBase58()]) assert.equal(await at(9, 9n).able(odd, 1n), null);
+    assert.deepEqual(asked, [], 'and nothing is asked about what is no wallet');
   });
 
   it('signs for a payment that names it only when nothing but the network fee would leave it', async () => {
