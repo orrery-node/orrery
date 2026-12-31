@@ -7,7 +7,7 @@ import { useEffect, useRef } from 'react';
 import { emit } from '@/lib/bus';
 import { afterPaint, whenNear } from '@/lib/later';
 import { perM, rehearsal, ROUTE_AT, ROUTE_WORD } from '@/lib/rehearsal';
-import type { SkyNode } from '@/lib/sky';
+import { byRoom, type SkyNode } from '@/lib/sky';
 
 export default function Orrery({ variant = 'hero', nodes: listed }: { variant?: 'hero' | 'close' | 'run'; nodes?: SkyNode[] }) {
   const host = useRef<HTMLDivElement>(null);
@@ -45,7 +45,7 @@ export default function Orrery({ variant = 'hero', nodes: listed }: { variant?: 
       <div className="orrery__chips" ref={chipLayer}>
         {real && (
           <>
-            {seated.current.map((p) => (
+            {byRoom(seated.current).map((p) => (
               <a key={p.key} className={`ochip ochip--node${p.open ? ' is-open' : p.live ? ' is-live' : ''}`} data-anchor={`p:${p.key}`} href={p.href ?? '#steps'}>
                 <b>
                   <i aria-hidden="true" />

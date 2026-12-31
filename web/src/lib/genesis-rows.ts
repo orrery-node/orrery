@@ -38,6 +38,8 @@ export function inGenesisWeek(address: string, nowMs: number, team: readonly str
 export type RegEntry = {
   address: string;
   manifest: { name: string; region?: string; models?: { id: string }[] } | null;
+  /** What it last called itself, on one that has no price list to show now (lib/called). */
+  called?: string;
   problem?: string | null;
   unansweredAt?: number;
   /** What it says about the model server behind it, and since when that one does not answer. */
@@ -79,7 +81,7 @@ export function waysIn(entries: readonly RegEntry[], doors: ReadonlyMap<string, 
   for (const e of entries) {
     const door = doors.get(e.address), via = THROUGH.exec(e.account.endpoint ?? '');
     if (door) ways.set(e.address, `lends its address: ${door.room === 0 ? 'full right now' : `room for ${door.room} more`}`);
-    else if (via) ways.set(e.address, `reached through ${own.get(via[1])?.manifest?.name ?? new URL(via[1]).host}`);
+    else if (via) ways.set(e.address, `reached through ${own.get(via[1])?.manifest?.name ?? own.get(via[1])?.called ?? new URL(via[1]).host}`);
   }
   return ways;
 }
@@ -126,7 +128,7 @@ export function genesisRows(entries: readonly RegEntry[], demoPaid: Map<string, 
   return once.map((e, i) => ({
     n: i + 1,
     address: e.address,
-    name: e.manifest?.name ?? `${e.address.slice(0, 4)}…${e.address.slice(-4)}`,
+    name: e.manifest?.name ?? e.called ?? `${e.address.slice(0, 4)}…${e.address.slice(-4)}`,
     region: e.manifest?.region ?? null,
     models: [...new Set((e.manifest?.models ?? []).map((m) => m.id))],
     registeredAt: Number(e.account.registeredAt) * 1000,
@@ -142,6 +144,9 @@ export function genesisRows(entries: readonly RegEntry[], demoPaid: Map<string, 
     ...(e.account.active ? {} : { closed: true }),
   }));
 }
+
+/** Whether a node is there and gives no answer with any of its models: `away` has the ones its model server turns away. */
+export const silent = (r: GenesisRow, away?: readonly { model: string }[]): boolean => r.live && r.models.length > 0 && r.models.every((m) => !!away?.some((a) => a.model === m));
 
 /** Where a node stands in Genesis week, in the words /run puts beside it: in, or what is left before it is. Nothing for the
  * team's nodes, outside the week, or while the demo's own record could not be read. */

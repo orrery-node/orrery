@@ -12,7 +12,7 @@ import StartHere from '@/components/StartHere';
 import { Arrow, CopyButton, NavGround } from '@/components/parts';
 import { NAME, TICKER } from '@/brand';
 import { RELEASES } from '@/data/changelog';
-import { genesis, GENESIS_SHARED, GENESIS_WEEK, nextShare, OPERATOR_CAP, place, POOL_BPS, POOL_OPEN, POOL_WALLET, poolNow, weekStage } from '@/lib/genesis';
+import { genesis, GENESIS_SHARED, GENESIS_WEEK, nextShare, OPERATOR_CAP, place, POOL_BPS, POOL_OPEN, POOL_WALLET, poolNow, silent, weekStage } from '@/lib/genesis';
 import { timeLeft } from '@/lib/genesis-rows';
 import { ANSWER_CAP_UNITS, NEWCOMER_DAYS, OWN_PRICE_UNDER } from '@/lib/newcomers';
 import { AGENT_LINE } from '@/lib/node-md';
@@ -99,7 +99,7 @@ export default async function Run() {
   const fresh = g.rows.filter((r) => r.newcomer && r.live && !r.team);
   const poolPct = (POOL_BPS / 100).toFixed(1);
   // A node whose model server turns everything away is on the network, and nobody gets an answer from it.
-  const mute = (r: (typeof g.rows)[number]) => r.live && r.models.length > 0 && r.models.every((m) => g.away.get(r.address)?.some((a) => a.model === m));
+  const mute = (r: (typeof g.rows)[number]) => silent(r, g.away.get(r.address));
   const up = g.rows.filter((r) => r.live && !mute(r)).length;
   const now = Date.now(), stage = weekStage(now), ended = stage === 'closed' || stage === 'sent';
   const stand = POOL_OPEN && g.checked ? poolNow(g.rows, g.pool.tokens, now) : null;
@@ -133,7 +133,7 @@ export default async function Run() {
       </header>
 
       <section className="hero">
-        <Orrery variant="run" nodes={sky(g.rows)} />
+        <Orrery variant="run" nodes={sky(g.rows, new Set(g.rows.filter(mute).map((r) => r.address)))} />
         <div className="hero__head" data-orrery-clear>
           <h1>
             <span className="lead">Every node on {NAME}, live.</span> The next one is yours.
@@ -197,7 +197,7 @@ export default async function Run() {
             <span className="lead">Every node,</span> in the order it listed on Solana
           </h2>
           <p className="d-lead">
-            Read from each node&apos;s own account on chain, so a place on it cannot be added later or taken away. {g.rows.length > 0 && `${g.rows.length} ${g.rows.length === 1 ? 'node' : 'nodes'} so far. `}A green light means it answered the last hourly check and its model turns nobody away.
+            Read from each node&apos;s own account on chain, so a place on it cannot be added later or taken away. {g.rows.length > 0 && `${g.rows.length} ${g.rows.length === 1 ? 'node' : 'nodes'} so far. `}A green light means it answered the last check, and its model turns nobody away. A check comes twice a minute.
           </p>
           {g.checked ? (
             <div className="runp__tablewrap">

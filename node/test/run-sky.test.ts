@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import type { GenesisRow } from '../../web/src/lib/genesis-rows.ts';
-import { CARD_MOST, cardLines, paidWhen, sky, SKY_MOST } from '../../web/src/lib/sky.ts';
+import { byRoom, CARD_MOST, cardLines, paidWhen, sky, SKY_MOST } from '../../web/src/lib/sky.ts';
 
 const row = (n: number, more: Partial<GenesisRow> = {}): GenesisRow =>
   ({ n, address: `address-${n}`, name: `node ${n}`, registeredAt: 0, models: ['llama-3.3-70b'], live: true, team: false, newcomer: false, demoUnits: '0', settledUnits: '0', ...more }) as GenesisRow;
@@ -30,6 +30,14 @@ describe('the network drawn at the top of /run', () => {
     assert.deepEqual(s.slice(0, 3).map((x) => x.name), ['node 1', 'node 2', 'node 3']);
     assert.equal(s[SKY_MOST - 1].name, 'node 20');
     assert.equal(s[SKY_MOST].sub, 'place no. 21 is open');
+  });
+
+  it('writes the names of the nodes that answer before those of the ones that do not, where there is no room for all', () => {
+    const s = sky([row(1, { live: false }), row(2), row(3), row(4, { live: false }), row(5)], new Set(['address-3']));
+    assert.deepEqual(byRoom(s).map((x) => x.name), ['Yours', 'node 2', 'node 5', 'node 1', 'node 3', 'node 4']);
+    assert.deepEqual([s[2].live, s[2].sub], [false, 'its model is not answering'], 'one whose model turns everybody away is no light either');
+    assert.deepEqual(cardLines([row(1), row(2)], new Set(['address-1'])).map((l) => l.name), ['node 2', 'Yours']);
+    assert.match(readFileSync(new URL('../../web/src/components/Orrery.tsx', import.meta.url), 'utf8'), /\{byRoom\(seated\.current\)\.map\(\(p\) => \(/);
   });
 
   it('is one click from the home page', () => {

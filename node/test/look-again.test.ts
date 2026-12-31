@@ -9,6 +9,7 @@ import { canonical, checkManifest, manifestHash } from '../src/manifest.ts';
 import { Registry } from '../src/router/registry.ts';
 import { boardRows, inOrder, modelBoard, type BoardEntry } from '../../web/src/lib/board.ts';
 import { genesisRows, type RegEntry } from '../../web/src/lib/genesis-rows.ts';
+import { called } from '../../web/src/lib/called.ts';
 import { asSeen, notAnswering, type Looked } from '../../web/src/lib/seen.ts';
 import { monitorAnswer, standing } from '../../web/src/lib/standing.ts';
 
@@ -120,6 +121,15 @@ describe('what a page says about a node', () => {
     assert.deepEqual([back.state, back.name], ['on', 'Node B']);
     assert.equal(of([a], [seen(a, { unansweredAt: since, askedAt: read - 1, checkedAt: read - 1 })], 'A').state, 'on', 'an older look changes nothing');
     assert.deepEqual([of([a], [], 'A').state, of([a], [], 'A').often], ['on', undefined]);
+  });
+
+  it('goes on calling a node that is off what it last called itself', () => {
+    const names = new Map([['W', 'Written down']]), gone = { manifest: null, problem: 'fetch failed' };
+    const call = (...e: BoardEntry[]) => genesisRows(called(e as unknown as RegEntry[], names), null, now, []).map((r) => r.name);
+    assert.deepEqual(call(entry('A'), entry('W', gone), entry('NobodyKnows', gone)), ['Node A', 'Nobo\u2026nows', 'Written down']);
+    assert.deepEqual(call(entry('A', gone)), ['Node A']);
+    assert.deepEqual(call(entry('W')), ['Node W']);
+    assert.deepEqual(call(entry('W', gone)), ['Node W'], 'the newer name wins');
   });
 
   it('tells its operator that the model server behind it does not answer, as the node itself says', () => {

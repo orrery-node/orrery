@@ -4,10 +4,16 @@ import type { GenesisRow } from './genesis-rows.ts';
 /** A node on /run's orrery. `open` is the place nobody has taken yet. */
 export type SkyNode = { key: string; name: string; sub: string; live: boolean; open?: boolean; tag?: string; href?: string };
 
+/** Whose name is written first where there is no room for all: the open place, the nodes that answer, then the others. */
+export const byRoom = (nodes: readonly SkyNode[]): SkyNode[] => { const at = (n: SkyNode) => (n.open ? 0 : n.live ? 1 : 2); return [...nodes].sort((a, b) => at(a) - at(b)); };
+
+const NOBODY: ReadonlySet<string> = new Set();
+
 export const SKY_MOST = 11;
 
-/** The list as the hero's orrery takes it: every node with what the chain and the demo say of it, and the open place. */
-export function sky(rows: GenesisRow[]): SkyNode[] {
+/** The list as the hero's orrery takes it: every node with what the chain and the demo say of it, and the open place.
+ * `silent`: the ones that are there and whose models give no answer. */
+export function sky(rows: GenesisRow[], silent = NOBODY): SkyNode[] {
   // More nodes than seats: the first ones and the newest are drawn, and the list under it has them all.
   const shown = rows.length > SKY_MOST ? [...rows.slice(0, 3), ...rows.slice(rows.length - (SKY_MOST - 3))] : rows;
   const clip = (t: string, n: number) => (t.length > n ? `${t.slice(0, n - 1)}\u2026` : t);
@@ -15,8 +21,8 @@ export function sky(rows: GenesisRow[]): SkyNode[] {
     ...shown.map((r) => ({
       key: r.address,
       name: clip(r.name, 24),
-      sub: !r.live ? 'off right now' : `${clip(r.models[0] ?? 'live', 22)}${r.demoUnits && BigInt(r.demoUnits) > 0n && !r.team ? ' \u00b7 paid by the demo' : ''}`,
-      live: r.live,
+      sub: !r.live ? 'off right now' : silent.has(r.address) ? 'its model is not answering' : `${clip(r.models[0] ?? 'live', 22)}${r.demoUnits && BigInt(r.demoUnits) > 0n && !r.team ? ' \u00b7 paid by the demo' : ''}`,
+      live: r.live && !silent.has(r.address),
       tag: r.team ? 'team' : r.newcomer && r.live ? 'first week' : undefined,
       href: `/address/${r.address}`,
     })),
@@ -31,8 +37,8 @@ export const CARD_MOST = 3;
 
 /** The nodes answering now, the ones other people run first and the newest of those on top, then the place nobody has
  * taken. A node that is off is left out: the card is a picture of what is up. */
-export function cardLines(rows: readonly GenesisRow[]): CardLine[] {
-  const up = rows.filter((r) => r.live).sort((a, b) => Number(a.team) - Number(b.team) || b.registeredAt - a.registeredAt);
+export function cardLines(rows: readonly GenesisRow[], silent = NOBODY): CardLine[] {
+  const up = rows.filter((r) => r.live && !silent.has(r.address)).sort((a, b) => Number(a.team) - Number(b.team) || b.registeredAt - a.registeredAt);
   const clip = (t: string, n: number) => (t.length > n ? `${t.slice(0, n - 1).trimEnd()}\u2026` : t);
   return [
     ...up.slice(0, CARD_MOST).map((r) => ({
