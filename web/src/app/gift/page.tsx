@@ -10,9 +10,16 @@ import '../scam/scam.css';
 import '../key/key.css';
 import './gift.css';
 
+const TITLE = 'Private AI, as a gift';
+const ABOUT = 'Open the link and ask any open model in private: no account, no wallet, nothing to install. The site that passes the question on can\u2019t read it.';
+
+/** What a chat shows of a gift before anybody opens it. The numbers in the link aren't sent to this site, so the picture is
+ * the same for every one. */
 export const metadata: Metadata = {
   title: `Private AI answers, as a gift — ${NAME}`,
-  description: 'Open the link and ask any open model in private: no account, no wallet, nothing to install. The site that passes the question on can\u2019t read it.',
+  description: ABOUT,
+  openGraph: { title: TITLE, description: ABOUT, images: [{ url: '/og-gift.jpg', width: 1280, height: 670, alt: 'Five green blocks, each with the 128 characters that pay for one answer' }] },
+  twitter: { card: 'summary_large_image', site: '@OrreryNode', creator: '@OrreryNode', title: TITLE, description: ABOUT, images: ['/og-gift.jpg'] },
 };
 
 /** Some answers of a key, handed on as a link. Whoever opens one sees what they were given instead of how to make one. */
