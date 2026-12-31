@@ -70,14 +70,14 @@ export default function Signed() {
           <h2><span className="lead">It proves who said it.</span> Not that it is right.</h2>
           <div>
             <p>A wrong answer carries as good a signature as a right one. It also doesn&apos;t prove which model really ran: the computer signs the name it lists. To hold what an answer says against the paper it is about, there is <Link href="/check">a page for that</Link>.</p>
-            <p>Who asked is not in the signature. This page asks the site for one thing, the key that computer has in its listing, and says nothing of the talk. With <Link href="/docs#signed"><code>orrery verify</code></Link>, from version 1.23.0, your own computer reads that key from Solana.</p>
+            <p>Who asked is not in the signature. This page asks the site for one thing, the key that computer has in its listing, and says nothing of the talk. With <Link href="/docs#signed"><code>orrery verify</code></Link> your own computer reads that key from Solana.</p>
           </div>
         </section>
 
         <section className="scam__how" aria-label="For an agent">
           <h2><span className="lead">What was your agent told to do?</span> Drop its record here too.</h2>
           <div>
-            <p>From version 1.23.0, <code>orrery router --record agent.jsonl</code> keeps every answer an agent gets, in a file on your computer: what the model was sent, what it said, the commands it had run, each under the signature of the computer that said it. Here it opens step by step, and a command somebody changed since stands out. <Link href="/docs#record">How to keep one</Link>.</p>
+            <p><code>orrery router --record agent.jsonl</code> keeps every answer an agent gets, in a file on your computer: what the model was sent, what it said, the commands it had run, each under the signature of the computer that said it. Here it opens step by step, and a command somebody changed since stands out. <Link href="/docs#record">How to keep one</Link>.</p>
             <p>The file is read in your browser, like a talk. For one of any size there is <code>orrery verify agent.jsonl</code>.</p>
           </div>
         </section>

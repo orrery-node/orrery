@@ -65,7 +65,7 @@ The npm package \`${NPM_PACKAGE}\` runs a router on your computer that speaks th
 
 ${code('sh', FREE_ROUTER)}
 
-Past the free questions, ${PAID_USD} an answer: ${SITE}/docs#paid. Your own wallet: ${SITE}/docs. Each tool: ${SITE}/integrations.
+Past the free questions, ${PAID_USD} an answer: ${SITE}/docs#paid. For programs: ${SITE}/openapi.json. Your own wallet: ${SITE}/docs.
 
 ## Run a node
 

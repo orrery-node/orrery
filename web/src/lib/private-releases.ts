@@ -6,6 +6,7 @@ import { RELEASES } from '../data/changelog';
 export type PrivateStep = { version: string; added: string; mark: string };
 
 export const PRIVATE_STEPS: PrivateStep[] = [
+  { version: '1.23.0', added: 'every answer signed by the computer that gave it, so whoever gets it from you can check that no word was changed, and web pages opened on the computer that asks, without telling the model which page it was', mark: 'orrery verify' },
   { version: '1.22.0', added: 'a whole folder searched on the computer that asks, with only the parts close to the question sent', mark: 'orrery ask --folder' },
   { version: '1.21.0', added: 'a bank statement, a blood test or a hospital bill is gone through on the computer that asks, and the node gets what was found in it instead of the pages, and two versions of a contract are compared there too', mark: 'statement.csv' },
   { version: '1.20.0', added: 'every request is sealed to two keys, one of them for ML-KEM-768, the names the computer that asks finds stay on it, in the terminal and in an agent\'s folder, and a router checks the kernel an Intel enclave booted', mark: 'ML-KEM-768' },
