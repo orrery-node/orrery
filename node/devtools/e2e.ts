@@ -17299,17 +17299,19 @@ const quietSince = Date.now();
   const hrGot = hrLib && hrTo && await hrLib.writeDown(Float32Array.from({ length: 24 * hrLib.RATE }, (_, i) => (Math.floor(i / 4_000) % 2 ? Math.sin(i * 0.07) * 0.2 : 0)), hrTo, (text) => void hrOn.push(text), phGet, undefined, hrHad).catch((e: Error) => { hrError = e.message; return null; });
   await sleep(400);
   const hrHeard = (await (await fetch('http://127.0.0.1:19138/recordings')).json().catch(() => [])) as { model: string; bytes: number; rate: number; format: string; said: string }[], hrTrip = phRouter.trips.at(-1), hrChannel = phBook.list()[0], hrLedger = (wdNode as unknown as { ledger: Map<string, { owed: bigint; best: { cumulative: bigint } | null }> }).ledger.get(hrChannel?.channel ?? '');
+  const hrSeen = /UklGRiTcBQBX|input_audio|stenographer|Requests travel/.exec(phHeld.join('\n'))?.[0] ?? null;
   const hrConds = {
     offered: phOffered.join() === 'Wide Gate mimo-v2.6-flash',
     heard: hrHeard.length === 1 && hrHeard[0]!.model === 'mimo-v2.6-flash' && hrHeard[0]!.bytes === 44 + 24 * 16_000 && hrHeard[0]!.rate === 16_000 && hrHeard[0]!.format === 'wav' && hrHeard[0]!.said === hrLib?.WRITE_DOWN,
     back: !!hrGot && hrGot.text.startsWith('Requests travel from your computer') && !hrGot.cut && hrHad.join() === 'Wide Gate' && hrTo?.name === 'Wide Gate' && hrTo.outside && hrOn.at(-1) === hrGot.text && phHow.join() === 'answered',
     // By its own tokens, a few hundred, and not by the half a million letters it came as.
     paid: !!hrTrip && hrTrip.inputTokens > 240 && hrTrip.inputTokens < 400 && !!hrChannel && hrChannel.cumulative - hrBefore === phCost({ input: 170_000n, output: 350_000n } as never, hrTrip.inputTokens, hrTrip.outputTokens) && hrLedger?.best?.cumulative === hrLedger?.owed && hrLedger?.owed === hrChannel.cumulative,
-    unseen: phHeld.length > 3 && !/UklGR|input_audio|stenographer|Requests travel/.test(phHeld.join('\n')),
+    // A WAV of this length begins with these letters. Fewer of them turn up in a sealed box of this size by chance.
+    unseen: phHeld.length > 3 && !hrSeen,
   };
   check('a question said out loud on the site: the browser seals the recording to a node whose model listens, the words come back, the node is paid for what it heard, and the site has neither the voice nor the words',
     Object.values(hrConds).every(Boolean),
-    `not met: ${Object.entries(hrConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 offered to ${phOffered.join(', ') || 'nobody'} \u00b7 ${hrHeard[0]?.bytes.toLocaleString('en-US') ?? 0} bytes of sound at the model \u00b7 ${hrTrip?.inputTokens ?? 0}+${hrTrip?.outputTokens ?? 0} tokens${hrError && ` \u00b7 ${hrError}`}`);
+    `not met: ${Object.entries(hrConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 offered to ${phOffered.join(', ') || 'nobody'} \u00b7 ${hrHeard[0]?.bytes.toLocaleString('en-US') ?? 0} bytes of sound at the model \u00b7 ${hrTrip?.inputTokens ?? 0}+${hrTrip?.outputTokens ?? 0} tokens${hrError && ` \u00b7 ${hrError}`} \u00b7 ${phHeld.length} things at the site${hrSeen ? `, with ${hrSeen} in one` : ''}`);
   await phRouter.close();
   await wdNode.close();
   wdUp.kill();
