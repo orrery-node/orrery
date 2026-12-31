@@ -16,7 +16,7 @@ export const CHANGED: Record<string, string> = {
   '/signed': '2026-12-31T10:39Z',
   '/embed': '2026-12-31T10:42Z',
   '/apps': '2026-12-30T11:51Z',
-  '/key': '2026-12-31T11:26Z',
+  '/key': '2026-12-31T11:27Z',
   '/private': '2026-12-31T10:39Z',
   '/onchain': '2026-12-25T11:11Z',
   '/compare': '2026-12-26T12:45Z',
