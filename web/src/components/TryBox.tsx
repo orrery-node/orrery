@@ -76,8 +76,8 @@ export default function TryBox({ mail = false, contract = false, statement = fal
   /** They are all removed, and with them the button that opened them. */
   const gone = () => requestAnimationFrame(() => document.getElementById('try-prompt')?.focus({ preventScroll: true }));
 
-  // Both fields take what is said out loud, in a browser that writes it down by itself.
-  const mic = useMic(own, setOwn, { off: unseen || busy || status?.online === false || !!run }), micMore = useMic(more, setMore, { off: unseen || busy || !run?.paid });
+  // Both fields take what is said out loud, written down by the browser itself or by a computer of the network.
+  const mic = useMic(own, setOwn, { far: status?.hears, off: unseen || busy || status?.online === false || !!run }), micMore = useMic(more, setMore, { far: status?.hears, off: unseen || busy || !run?.paid });
 
   // /network sends people here with a model in the address, once the site says it can be asked.
   const known = status?.newModels;

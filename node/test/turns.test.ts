@@ -69,7 +69,7 @@ describe('the places a site has for questions', () => {
     assert.match(route, /const turns = new Turns\(AT_ONCE\);/);
     const asks = route.slice(route.indexOf('async function sealed('), route.indexOf('const page = ')), line = asks.indexOf('await turns.take(s.to, {');
     assert.ok(line > 0 && line < asks.indexOf('await passOn('));
-    assert.match(asks, /left: left\.signal, tick: \(\) => say\(\{ t: 'reading' \}\), \.\.\.\(more === true \? \{ mostMs: IN_LINE_MS \} : \{\}\)/);
+    assert.match(asks, /left: left\.signal, tick: \(\) => say\(\{ t: 'reading' \}\), \.\.\.\(more === true \|\| voice \? \{ mostMs: IN_LINE_MS \} : \{\}\)/);
     assert.match(asks, /cancel\(\) \{\n\s+left\.abort\(\);/);
     assert.match(asks, /turns\.take\(s\.to, \{ atOnce: d\.router\.atOnce\?\.\(s\.to\),/, 'as many at once as its router asks of that node');
     assert.match(asks, /place\(how === 'missed'\);/, 'the next in line hear that it did not answer');

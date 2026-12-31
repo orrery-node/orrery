@@ -18,15 +18,25 @@ export function costOf(p: Price, inputTokens: number, outputTokens: number, cach
  * (around a thousand at common sizes, a few thousand at the largest), not as the length of its base64. */
 export const IMAGE_INPUT_TOKENS = 8_192;
 
+/** The most a recording inside a prompt is counted as. Models that listen read some 10 to 30 tokens a second, some of them
+ * never less than half a minute. A second in a WAV takes 10,000 characters of base64 or more. Squeezed it takes about 1,000
+ * when somebody speaks, and far fewer when nobody does. */
+export const SOUND_CHARS_PER_TOKEN = 32, SQUEEZED_CHARS_PER_TOKEN = 8, LEAST_SOUND_TOKENS = 1_000;
+const soundTokens = (a: { data: string; format?: unknown }): number => Math.max(LEAST_SOUND_TOKENS, Math.ceil(a.data.length / (a.format === 'wav' ? SOUND_CHARS_PER_TOKEN : SQUEEZED_CHARS_PER_TOKEN)));
+
 /** A rough upper bound for a request's prompt before it runs: 4 characters per token over everything the model
  * reads (messages, tool definitions, response schema), with each image or other file sent inline (a data: URI)
- * counted as at most IMAGE_INPUT_TOKENS, so a screenshot does not count as hundreds of thousands of tokens of text.
- * Router and provider compute it the same way. */
+ * counted as at most IMAGE_INPUT_TOKENS, so a screenshot does not count as hundreds of thousands of tokens of text,
+ * and a recording (`input_audio`) by how long it can be at most. Router and provider compute it the same way. */
 export function estimateInputTokens(body: unknown): number {
   const b = body && typeof body === 'object' && !Array.isArray(body) ? (body as Record<string, unknown>) : null;
   const read = b && ('messages' in b || 'tools' in b) ? { m: b.messages, t: b.tools, r: b.response_format } : body;
   let inline = 0;
-  const text = JSON.stringify(read ?? '', (_, v) => {
+  const text = JSON.stringify(read ?? '', (k, v) => {
+    if (k === 'input_audio' && typeof v?.data === 'string') {
+      inline += soundTokens(v);
+      return { ...v, data: '' };
+    }
     if (typeof v === 'string' && v.length > IMAGE_INPUT_TOKENS * 4 && v.startsWith('data:')) {
       inline += IMAGE_INPUT_TOKENS;
       return '';

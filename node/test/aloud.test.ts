@@ -193,15 +193,19 @@ describe('a question said out loud', () => {
     const box = src('components/TryBox.tsx'), mic = src('components/useMic.tsx'), lib = src('lib/aloud.ts');
     assert.match(box, /const mic = useMic\(own, setOwn, [^;]*, micMore = useMic\(more, setMore, /);
     for (const x of ['{mic.button}', '{mic.line}', '{micMore.button}', '{run.paid && micMore.line}']) assert.ok(box.includes(x), x);
-    assert.match(mic, /button: can && known !== 'nothing' && \(/);
-    assert.match(mic, /line: \(can \|\| says\) && \(/);
-    // Nothing asks by itself, nothing is kept, and nothing here could send a sound anywhere.
+    assert.match(mic, /here = can && known !== 'nothing' && !\(gaveUp && way\),/);
+    assert.match(mic, /if \(why === 'failed'\) giveUp\(\);/, 'what failed once on the device is not offered again and again');
+    assert.match(mic, /button: \(here \|\| way\) && \(/);
+    assert.match(mic, /line: \(can \|\| way \|\| says\) && \(/);
+    // Nothing asks by itself, nothing is kept, and nothing here could send a sound anywhere: that is useTape's, after a yes.
     assert.doesNotMatch(mic + lib, /fetch\(|XMLHttp|WebSocket|MediaRecorder|getUserMedia|localStorage|sessionStorage|sendBeacon/);
     assert.doesNotMatch(mic, /submit|send\(/);
     // Off when somebody types, asks, turns to another tab, leaves the page, or puts the talk out of sight.
-    assert.match(mic, /if \(document\.hidden\) typed\(\)/);
+    assert.match(mic, /if \(document\.hidden\) gone\(\)/);
+    assert.match(mic, /const gone = \(\) => \{ changed\.current\+\+; ear\.current\?\.drop\(\); tape\.drop\(\); \};\s+const typed = \(\) => \{ gone\(\); tape\.typed\(\); \};/);
     assert.match(mic, /away\.current = true; ear\.current\?\.drop\(\);/);
-    assert.match(mic, /changed\.current !== was \|\| blocked\.current \|\| document\.hidden\)\) return;/);
+    assert.match(mic, /const left = \(since: number\) => changed\.current !== since \|\| blocked\.current \|\| document\.hidden;/);
+    assert.equal(mic.match(/left\(was\)/g)?.length, 2, 'after asking the browser, and after asking who can listen');
     for (const x of ['mic.typed(); setOwn(e.target.value)', 'micMore.typed(); setMore(e.target.value)', 'off: unseen || busy || status?.online === false || !!run', 'off: unseen || busy || !run?.paid']) assert.ok(box.includes(x), x);
     assert.match(src('components/AskSeveral.tsx'), /<TryBox [^>]*away=\{!talking\}/);
     // Asking a browser before anybody pressed brings some of them down.

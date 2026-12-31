@@ -34,10 +34,10 @@ const RELEASE: Stop[] = [
   { name: 'Answers that carry a signature', is: 'The computer that wrote the words signs them. Change one, and anybody can tell.', at: { href: '/signed', say: 'Check one' }, since: '1.23.0' },
   { name: 'A flight recorder for agents', is: 'Every answer your agent got and every command it was told to run, in one file on your own disk, signed line by line.', at: { href: '/signed', say: 'Open a record' }, since: '1.23.0' },
   { name: 'Whole contracts, translated', is: 'The names come out on your computer before anything leaves, and every number is looked up in the original.', at: { href: '/translate', say: 'Try it on a letter' }, since: '1.23.0' },
+  { name: 'Your voice, from any phone', is: 'Where a browser can’t write down what you say by itself, one computer of the network does it, ours or somebody else’s, once you say yes to that one. The sound leaves in a sealed box, and the words come back for you to read.', at: { href: '/docs#aloud', say: 'Who hears it' }, since: '1.24.0' },
 ];
 
 const AFTER: Stop[] = [
-  { name: 'Your voice, from any phone', is: 'Where a browser can’t write down what you say by itself, a computer of the network does it. The sound leaves in the same sealed box as the words.' },
   { name: 'Computers nobody can look into', is: 'Their owner included. Put :private behind a model’s name, and your own machine checks a report signed by the chip before a word leaves. The checks are in the code. The first seat on mainnet is open.', at: { href: '/private', say: 'What gets checked' } },
 ];
 

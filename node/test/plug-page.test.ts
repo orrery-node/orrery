@@ -49,7 +49,7 @@ describe('/integrations starts with no wallet', () => {
     const page = read('web/src/app/integrations/page.tsx'), route = read('web/src/app/api/try/route.ts');
     assert.match(page, /five questions every ten minutes/);
     assert.match(route, /const PER_IP = ASKS\.questions;\nconst WINDOW_MS = ASKS\.minutes \* 60_000;/);
-    assert.match(read('web/src/lib/free.ts'), /ASKS = \{ questions: 5, minutes: 10 \}/);
+    assert.match(read('web/src/lib/free.ts'), /ASKS = \{ questions: 5, minutes: 10, /);
     assert.match(page, /\$\{LONGEST\.question \/ 1024\} KB/);
   });
 

@@ -4,7 +4,7 @@
 // for: which node, which model, how many tokens. It never holds a key that opens a question or an answer.
 //   `D` is the router the site runs (lib/demo). Its functions come in from the caller, so the rehearsal can hand over its own.
 import type { LiveEvent } from './live.ts';
-import { askable, PHOTO_OUT, pickOutside, PRESS_CAP_UNITS, PRESS_IN, PRESS_OUT, turnsOf } from './newcomers.ts';
+import { askable, PHOTO_OUT, pickOutside, PRESS_CAP_UNITS, PRESS_IN, PRESS_OUT, SOUND_OUT, turnsOf } from './newcomers.ts';
 import type { Purse } from './holderday.ts';
 import { charsOf, LONG_BYTES, PHOTO_BYTES, QUESTION_BYTES, type SealKey } from './sealbox.ts';
 
@@ -58,19 +58,25 @@ export const isFile = (s: Pick<Sealed, 'box'>): boolean => s.box.length > charsO
 export const isPicture = (s: Pick<Sealed, 'box'>): boolean => s.box.length === charsOf(PHOTO_BYTES);
 /** The models that read a picture. A node says what it serves and not what a model can see. */
 const SEE: readonly string[] = ['qwen4-35b-a3b', 'deepseek-v4.1-flash', 'minimax-m4', 'glm-5.4', 'kimi-k3.1-pro'];
+/** The models that listen to a recording, of the ones tried with five languages: a name or an amount that was misheard is
+ * still wrong when it is answered, so a faster one that wrote other words down is not among them. */
+const HEAR: readonly string[] = ['mimo-v2.6-flash'];
+export const listens = (model: string): boolean => HEAR.includes(model);
+/** What a recording comes to at most, in tokens: half a million characters of a WAV (soundTokens in node/src/pricing.ts). */
+const SOUND_IN = 17_000;
 /** What a photo of a paper comes to at most, in tokens: a node counts a picture as up to 8,192 (IMAGE_INPUT_TOKENS in
  * node/src/pricing.ts), and a page written full is some 2,000 on its way back. */
 const PHOTO_IN = 9_000;
 /** Whether this site pays for this model: a typed question within a press, one with a file within the cap, at four bytes to
  * a token. On its own node both may come to the cap of that one. */
-const fits = (m: Offer, ours: boolean, bytes: number = QUESTION_BYTES) => bytes === PHOTO_BYTES ? SEE.includes(m.id) && askable(m, PHOTO_IN, PHOTO_OUT, Number(ours ? OURS_CAP_UNITS : SEALED_CAP_UNITS)) : askable(m, bytes > QUESTION_BYTES ? bytes / 4 : PRESS_IN, PRESS_OUT, ours ? Number(OURS_CAP_UNITS) : bytes > QUESTION_BYTES ? Number(SEALED_CAP_UNITS) : PRESS_CAP_UNITS);
+const fits = (m: Offer, ours: boolean, bytes: number = QUESTION_BYTES, sound?: boolean) => bytes === PHOTO_BYTES ? (sound === undefined ? SEE.includes(m.id) || listens(m.id) : sound ? listens(m.id) : SEE.includes(m.id)) && askable(m, listens(m.id) ? SOUND_IN : PHOTO_IN, listens(m.id) ? SOUND_OUT : PHOTO_OUT, Number(ours ? OURS_CAP_UNITS : SEALED_CAP_UNITS)) : askable(m, bytes > QUESTION_BYTES ? bytes / 4 : PRESS_IN, PRESS_OUT, ours ? Number(OURS_CAP_UNITS) : bytes > QUESTION_BYTES ? Number(SEALED_CAP_UNITS) : PRESS_CAP_UNITS);
 /** A model of which one typed question costs more than a press. */
 export const isLarge = (m: Offer): boolean => !askable(m, PRESS_IN, PRESS_OUT, PRESS_CAP_UNITS);
 /** Whether a model is sure to read all of so many bytes and still answer, at three bytes to a token (roomIn in ask.ts). */
 const hasRoom = (m: Offer, bytes: number) => !m.context || (bytes === PHOTO_BYTES ? m.context >= PHOTO_IN + PHOTO_OUT : (m.context - PRESS_OUT) * 3 >= bytes);
 /** How long a node has to begin on a typed question while whoever asked has another one to go to, and how long its stream
- * may then stay silent. */
-const TAKE_MS = 25_000, SILENT_MS = 30_000;
+ * may then stay silent. A recording is written down in a second or two, and somebody is waiting for the words. */
+const TAKE_MS = 25_000, SILENT_MS = 30_000, WRITE_MS = 30_000;
 const usd = (units: bigint) => `${units / 1_000_000n}.${(units % 1_000_000n).toString().padStart(6, '0')}`;
 const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
 const at = (e: Entry, path: string) => `${e.account.endpoint.replace(/\/$/, '')}${path}`;
@@ -80,13 +86,13 @@ const at = (e: Entry, path: string) => `${e.account.endpoint.replace(/\/$/, '')}
  * follow-up is not offered to a computer that has not heard the rest. With `not`, none of those: somebody who wants a second
  * answer wants another computer's. `bytes`: how long the question is, when it is longer than a page's; a model with room for
  * all of it goes first. */
-export async function sealable(d: Passer, t: Tools, model: string | null, o: { team: readonly string[]; models: readonly string[]; nowMs: number; coolingUntil: (a: string) => number; only?: string; not?: readonly string[]; bytes?: number; blind?: (address: string, model: string) => boolean; small?: boolean }): Promise<SealTo[]> {
+export async function sealable(d: Passer, t: Tools, model: string | null, o: { team: readonly string[]; models: readonly string[]; nowMs: number; coolingUntil: (a: string) => number; only?: string; not?: readonly string[]; bytes?: number; sound?: boolean; blind?: (address: string, model: string) => boolean; small?: boolean }): Promise<SealTo[]> {
   const nodes = d.registry.usable().filter((e) => answers(e, o));
   const long = o.bytes === PHOTO_BYTES ? PHOTO_BYTES : (o.bytes ?? 0) > QUESTION_BYTES ? LONG_BYTES : null;
   return keysOf(long ? forFile(d, nodes, model, long, o) : inTurn(d, nodes, model, o), t, o.team);
 }
 
-type Asking = { team: readonly string[]; models: readonly string[]; nowMs: number; coolingUntil: (a: string) => number; /** A model whose server turned away a picture of the site's own (lib/notnow). */ blind?: (address: string, model: string) => boolean; /** None of the models that cost more than a press: for a box on another website. */ small?: boolean };
+type Asking = { /** The large box holds a recording and not a photo. */ sound?: boolean; team: readonly string[]; models: readonly string[]; nowMs: number; coolingUntil: (a: string) => number; /** A model whose server turned away a picture of the site's own (lib/notnow). */ blind?: (address: string, model: string) => boolean; /** None of the models that cost more than a press: for a box on another website. */ small?: boolean };
 /** The nodes for a typed question, the first one to try first: other people's before the team's, and of those that serve
  * the same model the one whose turn it is. */
 function inTurn(d: Passer, nodes: readonly Entry[], model: string | null, o: Asking): Picked[] {
@@ -108,16 +114,24 @@ export function dueFor(d: Passer, model: string | null, o: Asking & { not?: read
   return p && !o.team.includes(p.e.address) ? { address: p.e.address, model: p.model, name: p.e.manifest?.name || `${p.e.address.slice(0, 4)}\u2026` } : null;
 }
 
+export type Listener = { address: string; model: string; name: string; outside: boolean };
+/** The computer a recording would go to now, or null. A page offers this only when there is one, and says which: a yes to it
+ * is a yes to no other. */
+export function whoListens(d: Passer, o: Pick<Asking, 'team' | 'nowMs' | 'coolingUntil' | 'blind'>): Listener | null {
+  const [p] = forFile(d, d.registry.usable().filter((e) => answers(e, o)), null, PHOTO_BYTES, { ...o, models: [], sound: true });
+  return p ? { address: p.e.address, model: p.model, name: p.e.manifest?.name || `${p.e.address.slice(0, 4)}\u2026`, outside: !o.team.includes(p.e.address) } : null;
+}
+
 const answers = (e: Entry, o: { nowMs: number; coolingUntil: (a: string) => number; only?: string; not?: readonly string[] }) => !!e.wire && !e.unansweredAt && e.upstream !== 'down' && o.coolingUntil(e.address) <= o.nowMs && (!o.only || e.address === o.only) && !o.not?.includes(e.address);
 
 type Picked = { e: Entry; model: string };
 type Timed = { provider: string; ttftMs?: number };
 /** The nodes for a question with a file in it: a model that has room for all of it first, other people's before the
  * team's, then the one whose turn it is. Few models read a photo, so a node that has two of them is named with both. */
-function forFile(d: Passer, nodes: readonly Entry[], model: string | null, bytes: number, { team, blind, small }: Asking): Picked[] {
+function forFile(d: Passer, nodes: readonly Entry[], model: string | null, bytes: number, { team, blind, small, sound = false }: Asking): Picked[] {
   const turn = turnsOf(d.router.trips as Timed[]), tight = (m: Offer) => Number(!hasRoom(m, bytes)), photo = bytes === PHOTO_BYTES;
   const picks = nodes.flatMap((e) => (e.manifest?.models ?? [])
-    .filter((x) => (model === null || x.id === model) && fits(x, team.includes(e.address), bytes) && !(small && isLarge(x)) && !(photo && blind?.(e.address, x.id)))
+    .filter((x) => (model === null || x.id === model) && fits(x, team.includes(e.address), bytes, sound) && !(small && isLarge(x)) && !(photo && blind?.(e.address, x.id)))
     .sort((x, y) => tight(x) - tight(y) || Number(x.price.output) - Number(y.price.output)).slice(0, photo ? 2 : 1)
     .map((m) => ({ e, model: m.id, tight: tight(m) })));
   return picks.sort((x, y) => x.tight - y.tight || Number(team.includes(x.e.address)) - Number(team.includes(y.e.address)) || turn(x.e.address) - turn(y.e.address));
@@ -176,9 +190,10 @@ async function* frames(body: ReadableStream<Uint8Array>, silentMs: number): Asyn
  * leaves halfway changes nothing: the node did the work, so the answer is read to its end and paid. `refused` is a node
  * that answered with a refusal, which says nothing about the node, since only it saw what was in the box. `over` is an
  * answer longer than the page ever asks for, or a photo that was a book: somebody sealed a request of their own, and the caller stops taking theirs.
+ * `long` is a recording that was written down and paid as more than one can hold.
  * `more`: there is another node to seal it to, so one that is slow to begin on a typed question is not waited for as long. */
-export async function passOn(d: Passer, t: Tools, s: Sealed, say: (e: LiveEvent) => void, o: { team: readonly string[]; silentMs?: number; from?: 'browser' | 'terminal'; purse?: Purse; more?: boolean; /** Its model server turned the question away. */ turnedAway?: (address: string, model: string) => void }): Promise<'answered' | 'missed' | 'refused' | 'over'> {
-  const e = d.registry.entries.get(s.to), offer = e?.manifest?.models.find((m) => m.id === s.model), size = sizeOf(s.box) ?? QUESTION_BYTES, photo = size === PHOTO_BYTES;
+export async function passOn(d: Passer, t: Tools, s: Sealed, say: (e: LiveEvent) => void, o: { team: readonly string[]; silentMs?: number; from?: 'browser' | 'terminal'; purse?: Purse; more?: boolean; /** Its model server turned the question away. */ turnedAway?: (address: string, model: string) => void }): Promise<'answered' | 'long' | 'missed' | 'refused' | 'over'> {
+  const e = d.registry.entries.get(s.to), offer = e?.manifest?.models.find((m) => m.id === s.model), size = sizeOf(s.box) ?? QUESTION_BYTES, photo = size === PHOTO_BYTES, spoken = photo && listens(s.model);
   if (!e || !offer || !e.wire || !fits(offer, o.team.includes(s.to), size)) return say({ t: 'error', error: 'That node is not on the list any more. Ask again.' }), 'refused';
   // What is inside cannot be checked, so what it can cost is worked out from the longest answer the node gives anyone, and
   // two bytes to a token. That holds for a box with a photo too: somebody can seal half a megabyte of words in one.
@@ -242,11 +257,13 @@ export async function passOn(d: Passer, t: Tools, s: Sealed, say: (e: LiveEvent)
     const post = () => {
       went = true;
       const init = { method: 'POST', headers: { ...paying(), 'x-orrery-frame-ms': '100' }, body: JSON.stringify({ wire: 1, epk: s.epk, ...(s.kem ? { kem: s.kem } : {}), box: s.box }) }, go = at(e, '/v1/chat/completions');
-      return t.whileItReads((signal) => t.fetchNode(go, { ...init, signal }), { there, mostMs: o.more && !isFile(s) ? TAKE_MS : t.firstWordMs(photo ? PHOTO_IN : Math.ceil(size / 3.5)) });
+      return t.whileItReads((signal) => t.fetchNode(go, { ...init, signal }), { there, mostMs: spoken ? WRITE_MS : o.more && !isFile(s) ? TAKE_MS : t.firstWordMs(photo ? PHOTO_IN : Math.ceil(size / 3.5)) });
     };
+    let need = 0n, asked = false;
     const codeOf = async (r: Response): Promise<string> => {
       if (r.ok && r.body) return '';
-      const code = ((await r.json().catch(() => null)) as { error?: { code?: unknown } } | null)?.error?.code;
+      const error = ((await r.json().catch(() => null)) as { error?: { code?: unknown; need?: unknown } } | null)?.error, code = error?.code;
+      need = typeof error?.need === 'string' && /^\d{1,15}$/.test(error.need) ? BigInt(error.need) : 0n;
       return typeof code === 'string' && /^[a-z_]{1,40}$/.test(code) ? code : `status ${r.status}`;
     };
     try {
@@ -257,6 +274,11 @@ export async function passOn(d: Passer, t: Tools, s: Sealed, say: (e: LiveEvent)
         } else if (code === 'unknown_channel' || code === 'channel_closing') {
           d.channels.forget(door);
           ch = await d.channels.ensure(door, most);
+        } else if (code === 'channel_exhausted' && spoken && !asked && need <= cap * 3n) {
+          // It counts a recording as more than this site does, and wants to see that much behind it before it starts. Nobody
+          // else gets the recording, so there is no other node to go to.
+          asked = true;
+          ch = await d.channels.ensure(door, need || cap * 3n);
         } else break;
         r = await post();
         code = await codeOf(r);
@@ -265,7 +287,7 @@ export async function passOn(d: Passer, t: Tools, s: Sealed, say: (e: LiveEvent)
         t.log(`${name} turned a sealed question away (${code})`);
         if (code === 'tools_not_supported') e.noTools = [...new Set([...(e.noTools ?? []), s.model])];
         if (code === 'upstream_error' || code === 'context_length_exceeded') o.turnedAway?.(e.address, s.model);
-        return failed(code === 'tools_not_supported' ? `${s.model} cannot use tools on ${name}.` : code === 'busy' ? `${name} is too busy for ${s.model} right now.` : `${name} did not take the ${photo ? 'photo' : 'question'}.`), 'refused';
+        return failed(code === 'tools_not_supported' ? `${s.model} cannot use tools on ${name}.` : code === 'busy' ? `${name} is too busy for ${s.model} right now.` : `${name} did not take the ${spoken ? 'recording' : photo ? 'photo' : 'question'}.`), 'refused';
       }
       say({ t: 'node', name, address: e.address, outside, sealed: 'browser', ms: Date.now() - t0 });
       let ttftMs = 0, whole = false;
@@ -287,7 +309,10 @@ export async function passOn(d: Passer, t: Tools, s: Sealed, say: (e: LiveEvent)
       t.log(`sealed in a ${o.from ?? 'browser'}: ${s.model} \u2192 ${name}  ${bill?.inputTokens ?? 0}+${bill?.outputTokens ?? 0} tok  $${usd(cost)}  first word ${ttftMs} ms`);
       const now = d.registry.entries.get(e.address) ? { address: ch.channel, deposit: usd(ch.deposit), signed: usd(ch.cumulative) } : null;
       say({ t: 'paid', model: s.model, provider: { address: e.address, name }, outside, inputTokens: bill?.inputTokens ?? 0, outputTokens: bill?.outputTokens ?? 0, cost: bill === undefined ? null : usd(cost), ttftMs, totalMs, sealed: 'browser', holderOff: 0, channel: now, spentToday: usd(d.channels.todaySpent()), card: null });
-      return (bill?.outputTokens ?? 0) > (photo ? PHOTO_OUT : PRESS_OUT) + 50 || (photo && (bill?.inputTokens ?? 0) > PHOTO_IN) ? 'over' : 'answered';
+      const wrote = bill?.outputTokens ?? 0, read = bill?.inputTokens ?? 0;
+      if (wrote > (spoken ? SOUND_OUT : photo ? PHOTO_OUT : PRESS_OUT) + 50 || (photo && !spoken && read > PHOTO_IN)) return 'over';
+      // A node from before 1.24.0 counts a recording as text, so this may be nobody's doing. It is still as much as many of them.
+      return spoken && read > SOUND_IN ? 'long' : 'answered';
     } catch (err) {
       return missed((err as Error).name === 'AbortError' || (err as Error).name === 'TimeoutError' ? 'nothing in time' : (err as Error).message.split('\n')[0].slice(0, 120));
     }
