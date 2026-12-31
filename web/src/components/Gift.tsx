@@ -11,7 +11,7 @@ import { HaveOne } from './KeyAsk';
 const store = () => { try { return localStorage; } catch { return null; } };
 const WORDS: Record<number, string> = { 5: 'five', 10: 'ten', 15: 'fifteen' };
 const said = (n: number) => WORDS[n] ?? String(n);
-const hex = (p: SentPass) => Array.from(atob(p.i).slice(0, 4), (c) => c.charCodeAt(0).toString(16).padStart(2, '0')).join('');
+const hex = (p: SentPass) => Array.from(atob(p.i).slice(0, 2), (c) => c.charCodeAt(0).toString(16).padStart(2, '0')).join('');
 const s = (n: number) => (n === 1 ? '' : 's');
 
 /** What came in the link, one cell for each answer. Each shows the start of its own number. */
