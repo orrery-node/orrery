@@ -87,13 +87,16 @@ export class Prepaid {
     const unpaid = (error: string): Sold => ({ ...no(402, error), price });
     if (!header) return unpaid(`${answers.toLocaleString('en-US')} answers cost $${usdOf(units)} in USDC on Solana, paid with x402.`);
     const payment = this.o.charge.take(header, units);
-    if (typeof payment === 'string') return unpaid(`${big(payment)}.`);
+    if (typeof payment === 'string') {
+      this.o.log(`a payment for a key was turned away: ${payment}`);
+      return unpaid(`${big(payment)}. Nothing was charged.`);
+    }
     let done: Sold;
     try {
       const short = await this.o.charge.trouble(payment);
       if (short) {
         this.o.charge.free(payment);
-        return short === NO_SOL ? no(503, `${big(short)}. Nothing was charged.`) : unpaid(`${big(short)}.`);
+        return short === NO_SOL ? no(503, `${big(short)}. Nothing was charged.`) : unpaid(`${big(short)}. Nothing was charged.`);
       }
       // Signed before anything is charged: a list that can't be signed costs nothing.
       done = await this.signed(given);

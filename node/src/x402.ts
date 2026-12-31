@@ -13,11 +13,14 @@ import { ed25519Verify } from './keys.ts';
 
 const COMPUTE_BUDGET = new PublicKey('ComputeBudget111111111111111111111111111111');
 const MEMO = new PublicKey('MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr');
-/** Checks some wallets add to what they sign, to protect the person signing. */
+/** Checks a wallet adds to what it signs, to protect the person signing: the transfer is undone when it would do something
+ * else than the wallet showed. How many there are, and whether they stand before the transfer or after it, is up to the wallet. */
 const LIGHTHOUSE = new PublicKey('L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95');
 export const USDC_DECIMALS = 6;
 /** What a payment may use of the network, and the most the desk pays on top of the fee for its two signatures. */
-const MOST_COMPUTE = 200_000n, MOST_PRIORITY = 10_000n;
+const MOST_COMPUTE = 400_000n, MOST_PRIORITY = 10_000n;
+/** The same for a payment of a dollar or more: a wallet that raises the price of what it signs is still taken. */
+const DOLLAR = 1_000_000n, MOST_PRIORITY_DOLLAR = 100_000n;
 /** What the standard's own client asks for. A transfer and a memo take about half of it. */
 const COMPUTE = 20_000;
 /** A transaction on Solana is at most this long, and in base64 it is a third longer. */
@@ -172,20 +175,23 @@ export function readPayment(header: string | null, want: { amount: bigint; mint:
   if (m.header.numRequiredSignatures !== 2 || !keys[0].equals(want.seller) || keys[1].equals(want.seller)) return 'the payment has to be signed by the payer and, for the network fee, by this desk, and by nobody else';
   const payer = keys[1], ixs = m.compiledInstructions;
   if (tx.signatures.length !== 2 || !ed25519Verify(payer.toBytes(), m.serialize(), tx.signatures[1])) return 'the payer has not signed it';
-  if (ixs.length < 3 || ixs.length > 7) return 'the payment is not made of the parts a payment has';
   if (ixs.some((ix) => ix.programIdIndex === 0 || ix.accountKeyIndexes.includes(0) || ix.accountKeyIndexes.some((i) => i >= keys.length))) return 'this desk pays the network fee and nothing else, so its key may stand in no part of the payment';
-  const by = (i: number) => keys[ixs[i].programIdIndex], data = (i: number) => Buffer.from(ixs[i].data);
-  if (!by(0).equals(COMPUTE_BUDGET) || data(0).length !== 5 || data(0)[0] !== 2 || !by(1).equals(COMPUTE_BUDGET) || data(1).length !== 9 || data(1)[0] !== 3) return 'the payment has to start with the compute it may use and the price of it';
-  const compute = BigInt(data(0).readUInt32LE(1));
-  if (compute > MOST_COMPUTE || compute * data(1).readBigUInt64LE(1) > MOST_PRIORITY * 1_000_000n) return 'the payment asks for a higher network fee than this desk pays';
-  const at = ixs[2].accountKeyIndexes.map((i) => keys[i]), d = data(2);
-  if (!by(2).equals(TOKEN_PROGRAM) || d.length !== 10 || d[0] !== 12 || at.length !== 4) return 'the third part has to be the transfer';
+  // By what each part is for and not by where it stands: a wallet puts its own checks among them.
+  const of = (program: PublicKey) => ixs.filter((ix) => keys[ix.programIdIndex].equals(program)), strange = ixs.find((ix) => ![COMPUTE_BUDGET, TOKEN_PROGRAM, MEMO, LIGHTHOUSE].some((k) => keys[ix.programIdIndex].equals(k)));
+  if (strange) return `the payment has a part for ${keys[strange.programIdIndex].toBase58()}, and only a transfer, a memo and a wallet's own checks may be in it`;
+  const budget = of(COMPUTE_BUDGET).map((ix) => Buffer.from(ix.data)), limits = budget.filter((b) => b.length === 5 && b[0] === 2), prices = budget.filter((b) => b.length === 9 && b[0] === 3);
+  if (limits.length !== 1 || prices.length !== 1 || budget.length !== 2) return 'the payment has to say once how much compute it may use and once at what price';
+  const compute = BigInt(limits[0].readUInt32LE(1));
+  if (compute > MOST_COMPUTE || compute * prices[0].readBigUInt64LE(1) > (want.amount >= DOLLAR ? MOST_PRIORITY_DOLLAR : MOST_PRIORITY) * 1_000_000n) return 'the payment asks for a higher network fee than this desk pays';
+  const moves = of(TOKEN_PROGRAM);
+  if (moves.length !== 1) return 'there has to be one transfer in the payment, and no more';
+  const at = moves[0].accountKeyIndexes.map((i) => keys[i]), d = Buffer.from(moves[0].data);
+  if (d.length !== 10 || d[0] !== 12 || at.length !== 4) return 'the payment has to be a transfer that names its coin';
   if (!at[1].equals(want.mint) || d[9] !== USDC_DECIMALS) return 'the transfer is not of USDC';
   if (!at[2].equals(pda.ata(want.seller, want.mint, TOKEN_PROGRAM))) return 'the transfer goes to somebody else';
   if (!at[3].equals(payer)) return 'the transfer is not signed by the payer';
   const units = d.readBigUInt64LE(1);
   if (units < want.amount) return `the transfer is of $${usdOf(units)}, less than ${want.costs ?? 'an answer costs'}`;
-  if (ixs.slice(3).some((_, i) => !by(i + 3).equals(MEMO) && !by(i + 3).equals(LIGHTHOUSE))) return 'after the transfer there may only be a memo';
   return { tx, payer, units, mark: bs58.encode(tx.signatures[1]) };
 }
 
@@ -206,10 +212,10 @@ export class Charge {
   /** Payments being worked for or sent already, so one pays for one answer. A payment is dead long before it is dropped. */
   private readonly used = new Map<string, number>();
 
-  constructor(private readonly o: { conn: Chain; wallet: Keypair; mint: PublicKey; amount: bigint; network: string; now?: () => number; everyMs?: number; sendMs?: number }) {}
+  constructor(private readonly o: { conn: Chain; wallet: Keypair; mint: PublicKey; amount: bigint; network: string; now?: () => number; everyMs?: number; sendMs?: number; log?: (line: string) => void }) {}
 
-  static async on(conn: Chain, wallet: Keypair, mint: PublicKey, amount: bigint): Promise<Charge> {
-    return new Charge({ conn, wallet, mint, amount, network: `solana:${(await conn.getGenesisHash()).slice(0, 32)}` });
+  static async on(conn: Chain, wallet: Keypair, mint: PublicKey, amount: bigint, log?: (line: string) => void): Promise<Charge> {
+    return new Charge({ conn, wallet, mint, amount, ...(log ? { log } : {}), network: `solana:${(await conn.getGenesisHash()).slice(0, 32)}` });
   }
 
   get amount(): bigint { return this.o.amount; }
@@ -260,7 +266,10 @@ export class Charge {
     if (said.value.err === 'AccountNotFound' || said.value.err === 'InsufficientFundsForFee') return NO_SOL;
     if (/BlockhashNotFound/.test(err)) return 'the payment is too old. Ask again';
     if (/insufficient funds/i.test(logs)) return 'that wallet does not hold enough USDC';
-    return /AccountNotFound|InvalidAccountData|could not find account/i.test(err + logs) ? 'that wallet holds no USDC' : 'the payment would not go through on Solana';
+    if (/AccountNotFound|InvalidAccountData|could not find account/i.test(err + logs)) return 'that wallet holds no USDC';
+    // What went wrong is for whoever runs the desk. Neither line names a wallet.
+    this.o.log?.(`a payment would not go through: ${err.slice(0, 120)}${(said.value.logs ?? []).filter((l) => /failed|exceeded/i.test(l)).slice(-1).map((l) => `, ${l.slice(0, 160)}`).join('')}`);
+    return 'the payment would not go through on Solana';
   }
 
   /** Signs for the network fee, sends the payment and waits until Solana has it. It is over when the chain says so, or when
