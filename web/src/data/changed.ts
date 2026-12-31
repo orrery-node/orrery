@@ -26,7 +26,7 @@ export const CHANGED: Record<string, string> = {
   '/compare/surplus': '2026-12-29T07:34Z',
   '/compare/chutes': '2026-12-29T07:34Z',
   '/models': '2026-12-30T14:55Z',
-  '/network': '2026-12-31T14:25Z',
+  '/network': '2026-12-31T21:33Z',
   '/run': '2026-12-31T12:11Z',
   '/prices': '2026-12-25T14:26Z',
   '/agents': '2026-12-25T11:14Z',
