@@ -12,9 +12,14 @@ import './key.css';
 
 const IN = `${LONGEST.question / 1_024} KB`, OUT = `${LONGEST.answer.toLocaleString('en-US')} tokens`;
 
+const TITLE = 'An API key we never see';
+const ABOUT = 'Pay once for 50, 250 or 1,000 private AI answers. The key is made in your browser and works like any API key. This site can tell that an answer was paid for, and not with which key.';
+
 export const metadata: Metadata = {
   title: `A private AI key the seller never sees — ${NAME}`,
-  description: 'Pay once for 50, 250 or 1,000 private AI answers. The key is made in your browser and works like any API key. This site can tell that an answer was paid for, and not with which key.',
+  description: ABOUT,
+  openGraph: { title: TITLE, description: ABOUT, images: [{ url: '/og-key.jpg', width: 1280, height: 670, alt: 'A key as this site knows it: how many answers it is for and where it is good, and 44 green blocks for the part it is never sent' }] },
+  twitter: { card: 'summary_large_image', site: '@OrreryNode', creator: '@OrreryNode', title: TITLE, description: ABOUT, images: ['/og-key.jpg'] },
 };
 
 /** Answers paid for in advance, as a key made in the visitor's own browser. */
