@@ -119,7 +119,7 @@ describe('a key bought in the browser', () => {
   });
 
   it('asks no wallet for what it doesn\u2019t hold', async () => {
-    for (const [holds, says] of [[999_999n, /^That wallet holds \$0\.99 in USDC on Solana, and this key costs \$1\.00\. Nothing was asked of it\.$/], [0n, /^That wallet holds no USDC on Solana, and this key costs \$1\.00\./]] as const) {
+    for (const [holds, says] of [[999_999n, /^That wallet holds \$0\.99 in USDC on Solana, and this key costs \$1\.00\. Put some USDC in it, or switch to another account in your wallet, and press again\. Nothing was charged\.$/], [0n, /^That wallet holds no USDC on Solana, and this key costs \$1\.00\./]] as const) {
       const wallet = walletOf(Keypair.generate()), s = await shop(20_000n, { getMultipleAccountsInfo: async () => [{ lamports: 10_000_000 }, { data: purse(holds) }] });
       await assert.rejects(buy(newKey(HOST, 50), s.sale, s.page, wallet, undefined, MINT.toBase58()), (e: Error) => says.test(e.message));
       assert.deepEqual([wallet.asked, s.sent.length], [0, 0]);

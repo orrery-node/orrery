@@ -90,7 +90,7 @@ export class Prepaid {
     const unpaid = (error: string): Sold => ({ ...no(402, error), price });
     if (!header) {
       const has = from === undefined ? null : await this.o.charge.able(from, units);
-      if (has && !has.enough) return no(400, `That wallet ${has.usdc ? `holds $${cents(has.usdc)} in USDC on Solana` : 'holds no USDC on Solana'}, and this key costs $${usdOf(units)}. Nothing was asked of it.`);
+      if (has && !has.enough) return no(400, `That wallet ${has.usdc ? `holds $${cents(has.usdc)} in USDC on Solana` : 'holds no USDC on Solana'}, and this key costs $${usdOf(units)}. Put some USDC in it, or switch to another account in your wallet, and press again. Nothing was charged.`);
       if (has?.fee) price.fee = String(from);
       return unpaid(`${answers.toLocaleString('en-US')} answers cost $${usdOf(units)} in USDC on Solana, paid with x402.`);
     }

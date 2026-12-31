@@ -123,6 +123,8 @@ export default function KeyShop({ onHave }: { onHave?: () => void }) {
     );
   }
 
+  // Right under the button that was pressed, above the small print.
+  const trouble = said && <p className="keys__said" role="alert">{said}</p>;
   return (
     <div className={onHave ? 'keys keys--in' : 'keys'}>
       <section className="keys__box" aria-label="Buy a key">
@@ -133,6 +135,7 @@ export default function KeyShop({ onHave }: { onHave?: () => void }) {
             <div className="keys__go">
               <button type="button" className="pill" disabled={!sale || step !== null} onClick={() => void go(null)}>{step ? SAYS[step] : 'Get its answers'}</button>
             </div>
+            {trouble}
           </>
         ) : sale === null ? (
           <p className="keys__none">Keys aren&rsquo;t on sale right now. Five questions are free, and <a href="/docs#paid">a program can pay for one answer at a time</a>.</p>
@@ -156,11 +159,11 @@ export default function KeyShop({ onHave }: { onHave?: () => void }) {
                 ))}
               </div>
             ) : looked && <p className="keys__none">No Solana wallet found in this browser. On a phone, open this page inside your wallet&rsquo;s own browser.</p>}
+            {trouble}
             <p className="keys__fine">One transfer of USDC on Solana, and nothing to sign up for. The network fee, about 0.000005 SOL, comes from your wallet if it has some SOL and from ours if it doesn&rsquo;t. This site pays for a limited number of answers a day. When they are gone, a key waits for the next day and loses nothing.</p>
             {sale && <p className="keys__fine">Every key bought here is signed with <code>{markOf(sale)}</code>. It is the same for everybody. If you and somebody else see two different ones, this site is telling buyers apart.</p>}
           </>
         )}
-        {said && <p className="keys__said" role="alert">{said}</p>}
       </section>
       {!onHave && <Numbers />}
     </div>
