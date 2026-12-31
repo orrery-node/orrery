@@ -125,7 +125,7 @@ describe('a key that is paid for in advance', () => {
     assert.deepEqual(await no({ answers: 60, list }), [400, 'A key here has 50, 250 or 1,000 answers.']);
     for (const wrong of [undefined, [], list.slice(1), [...list.slice(1), 'x'], 'text']) assert.deepEqual(await no({ answers: 50, list: wrong }), [400, 'That is not the list of a key.']);
     assert.deepEqual(await no({ answers: 50, list: [...list.slice(1), Buffer.alloc(32, 255).toString('base64')] }), [400, 'That is not the list of a key. Nothing was charged.']);
-    assert.deepEqual(await no({ answers: 50, list }, 'bad'), [402, 'That is not a payment of x402 version 2.']);
+    assert.deepEqual(await no({ answers: 50, list }, 'bad'), [402, 'That is not a payment of x402 version 2. Nothing was charged.']);
     assert.deepEqual([s.bank.settled, s.took, existsSync(join(s.dir, 'keys-sold.json'))], [0, [], false]);
     s.bank.ends = { why: 'the payment did not reach Solana in time' };
     await assert.rejects(signedFor(key, SITE, said, s.get, payment()), /The payment did not reach Solana in time\. Buy it again with a new payment/);
