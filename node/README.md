@@ -56,9 +56,9 @@ The answer alone goes to standard output, so it works in a pipe:
 git diff | npx -y orrery-node ask --paid-by orrerynode.com "What could break here?"
 ```
 
-Without a question it is a conversation, and an empty line ends it. `/another` asks your question of a second computer, so you can hold one answer against the other. `--effort low` has the model think less before it answers, which is quicker and costs less, and `--effort high` more (from 1.23.0). With `--keep-names` the names, emails, phone numbers, addresses and account numbers in your question and in what you pipe in stay on your computer: the node reads `Person A`, and you see the answer with the real ones back. It can miss a name, so `--look` prints the words as they would go and sends nothing. A site pays for short answers, a few in ten minutes; with your own router running, `orrery ask "<question>"` goes through it and has no limit but yours.
+Without a question it is a conversation, and an empty line ends it. `/another` asks your question of a second computer, so you can hold one answer against the other. `--effort low` has the model think less before it answers, which is quicker and costs less, and `--effort high` more. With `--keep-names` the names, emails, phone numbers, addresses and account numbers in your question and in what you pipe in stay on your computer: the node reads `Person A`, and you see the answer with the real ones back. It can miss a name, so `--look` prints the words as they would go and sends nothing. A site pays for short answers, a few in ten minutes; with your own router running, `orrery ask "<question>"` goes through it and has no limit but yours.
 
-Put a page's address beside the question (from 1.23.0) and the question is about that page:
+Put a page's address beside the question and the question is about that page:
 
 ```bash
 npx -y orrery-node ask --paid-by orrerynode.com "What do they do with my photos?" https://example.com/terms
@@ -66,7 +66,7 @@ npx -y orrery-node ask --paid-by orrerynode.com "What do they do with my photos?
 
 Your computer opens the page as a browser would, leaves out the menus around it and what it hides, and seals its words in with the question; of a long page, the parts closest to the question. The model never gets the address, which can have your name or a key in it, and the site gets a visit from your computer and nothing of what you asked. With `--tor` or `--proxy` that visit goes the same way. A page that needs you to sign in, or that stays empty until a browser has run it, can't be read like this: copy its words and pipe them in. `orrery check https://example.com/terms` holds an answer you copied against the page.
 
-`orrery notes` is what an AI should know about you, written down once (from 1.23.0), a line for each thing in one file on your computer:
+`orrery notes` is what an AI should know about you, written down once, a line for each thing in one file on your computer:
 
 ```bash
 npx -y orrery-node notes add "I rent an apartment in Texas"
@@ -76,7 +76,7 @@ npx -y orrery-node ask --paid-by orrerynode.com "Can my landlord keep my deposit
 
 A question on its own takes along up to four lines that have to do with it, found by their words on your computer, and the ones for every question, as far as there is room. They leave inside the question, so what seals it seals them too, and the terminal prints which. What comes in a pipe, a file or a page goes without them. The computer that answers reads them and is not told who you are, though the same line in two questions can show it that one person asked both. `orrery notes for "<question>"` shows them and sends nothing, `--no-notes` leaves them all at home, and a program that reads the answer of `ask` gets none along unless it says `--notes`. [The page](https://orrerynode.com/try) keeps the same kind of lines in your browser, and `orrery notes --phone --paid-by orrerynode.com` takes yours there by a code that works once.
 
-`--talk` keeps the talk in a file on your computer (from 1.23.0), and the same command goes on with it tomorrow:
+`--talk` keeps the talk in a file on your computer, and the same command goes on with it tomorrow:
 
 ```bash
 npx -y orrery-node ask --paid-by orrerynode.com --talk boss.txt "How do I tell my boss I am leaving?"
@@ -85,7 +85,7 @@ npx -y orrery-node ask --paid-by orrerynode.com --talk boss.txt "And if they off
 
 The next question goes back to the computer that heard the rest, with what was said sealed in with it, and to no other one. When that computer is off, nobody is asked until you add `--another`: another computer then reads the talk and goes on. orrerynode.com has no copy. `boss.txt` is plain text with everything in it, the file you asked about and the real names too, so it is as private as the place you keep it in. What `--keep-names` held back stays back for the whole talk. orrerynode.com/try saves the same file and opens yours.
 
-`--phone` takes it along (from 1.23.0): the terminal draws a code, you point your phone at it, and the talk is open there with the next question ready.
+`--phone` takes it along: the terminal draws a code, you point your phone at it, and the talk is open there with the next question ready.
 
 ```bash
 npx -y orrery-node ask --paid-by orrerynode.com --talk boss.txt --phone
@@ -93,7 +93,7 @@ npx -y orrery-node ask --paid-by orrerynode.com --talk boss.txt --phone
 
 The talk is locked on your computer first. orrerynode.com holds the box for up to ten minutes and has no key to it: the key is in the link alone, and the link works once. It goes the other way too. Under an answer on [orrerynode.com/try](https://orrerynode.com/try), "Continue on another device" gives such a link, and `orrery ask --paid-by orrerynode.com --talk '<the link>'` keeps the talk in a file on your computer and goes on with it.
 
-The computer that answers signs its words, with the key in its listing on Solana, and the file keeps the signature (from 1.23.0, for answers from nodes that run it too). So whoever gets the file from you can see whether an answer is still what that computer said, and needs nobody's word for it:
+The computer that answers signs its words, with the key in its listing on Solana, and the file keeps the signature. A node on an older version than 1.23.0 does not sign yet. So whoever gets the file from you can see whether an answer is still what that computer said, and needs nobody's word for it:
 
 ```bash
 npx -y orrery-node verify boss.txt
@@ -101,7 +101,7 @@ npx -y orrery-node verify boss.txt
 
 It says of each answer who signed it and when, whether a word was changed since, and whether the question above it is all that was asked: an instruction that went first or a question that was cut out of the file does not stay hidden. orrerynode.com/signed says the same in a browser, without an account. A signature says which computer gave an answer, and not that the answer is right. An app gets one too: send `"signed": true` with a chat request, and the answer comes back with `signed`, or with one more chunk that has it when it is streamed. The six lines a node signs are in [PROTOCOL.md](https://github.com/orrery-node/orrery/blob/main/docs/PROTOCOL.md#an-answer-its-node-signs).
 
-An agent did something, and you want to know which model told it to. From 1.23.0 a router can keep that:
+An agent did something, and you want to know which model told it to. A router can keep that:
 
 ```bash
 npx -y orrery-node router --paid-by orrerynode.com --record agent.jsonl
@@ -109,7 +109,7 @@ npx -y orrery-node router --paid-by orrerynode.com --record agent.jsonl
 
 Every chat answer goes into `agent.jsonl` with the messages that went along, the words, the tools it had the agent run, what it cost, and the signature of the computer that gave it. It works with a wallet of your own too, and for whatever speaks to the router: Claude Code, Codex or your own program. `orrery verify agent.jsonl` checks every line of it: one word, one command or one message that was changed since, and the line is named. It exits with 0 only when every answer in the file is what was signed, so a script can go by it. `grep -n "rm -rf" agent.jsonl` finds a command, and `orrery verify agent.jsonl --line 57` shows that step in full.
 
-The file is plain text and stays on your computer: the computer that answers keeps nothing, and you keep everything. A message is written once, however often the agent sends it again. What a signature covers is the model, the time, the messages, the words and the tools it had run; the cost and the names in a line are your router's own notes. Two things it can't show: that a whole answer was taken out of the file, and that the model was right. Nodes sign from 1.23.0, and an answer of an older one stands there without a signature. What `--local` answers is not in the file.
+The file is plain text and stays on your computer: the computer that answers keeps nothing, and you keep everything. A message is written once, however often the agent sends it again. What a signature covers is the model, the time, the messages, the words and the tools it had run; the cost and the names in a line are your router's own notes. Two things it can't show: that a whole answer was taken out of the file, and that the model was right. An answer of a node older than 1.23.0 stands there without a signature. What `--local` answers is not in the file.
 
 A contract gets read before it is asked about. Pipe in a lease, a job offer or a subscription's terms and up to ten lines of it are printed first: what renews by itself, money to give back, what the other side decides alone, each with its clause number. Your computer finds them by the words such lines are written with, with no AI, in English contracts, and it can miss one. When the contract is too long for one question those lines go along with every question. `orrery ask --look < lease.pdf` prints them and sends nothing.
 
@@ -131,7 +131,7 @@ What an answer puts in quotation marks is looked up in the file too, word for wo
 
 So are its dates. One the contract doesn't name is counted again on your computer, from the dates and the lengths of time it does name: `December 1, 2027 is 61 days before January 31, 2028, and not 60`. A weekday that belongs to another date is named too. Which days count as business days it doesn't know.
 
-A paper in a language you can't read, with names in it you'd rather not hand out? From 1.23.0 `npx -y orrery-node translate contract.pdf --into English --out contract.html` keeps the names, addresses and account numbers it finds on your computer, sends the rest to the nodes in parts, each sealed, and writes a page with both languages beside each other. Every number, date and name is looked up again when it is back, with no AI, and the paragraphs where one doesn't match are named. It can miss a name, `--look` shows the words as they would go, and whether a sentence says the same is more than it can tell.
+A paper in a language you can't read, with names in it you'd rather not hand out? `npx -y orrery-node translate contract.pdf --into English --out contract.html` keeps the names, addresses and account numbers it finds on your computer, sends the rest to the nodes in parts, each sealed, and writes a page with both languages beside each other. Every number, date and name is looked up again when it is back, with no AI, and the paragraphs where one doesn't match are named. It can miss a name, `--look` shows the words as they would go, and whether a sentence says the same is more than it can tell.
 
 `orrery check` does all of that for an answer you already have, from ChatGPT, Claude or any other AI. Copy the answer and name the file: `pbpaste | npx -y orrery-node check lease.pdf`. Every quote, clause number, amount and date in it is looked up on your computer. No AI is in that, nothing is sent, and it needs no wallet and no router. The exit code is 1 when something needs a second look, so a script or a coding agent can act on it (`--json` for the list). The same in a browser: [orrerynode.com/check](https://orrerynode.com/check).
 
@@ -159,7 +159,7 @@ To have every file read whole, `--each` asks the same question about every file 
 npx -y orrery-node ask --each ~/invoices --columns "vendor, date, total" --out invoices.csv --budget 0.50
 ```
 
-What one invoice says can only change its own row. Your computer looks up every number and every date the model wrote in the file it came from, and the last column names the ones that are not there, and a date like 12/10/2026 when nothing in the folder says which way round it goes. It goes through your own router (`orrery router` in another window) and pays from your wallet; `--budget 0.50` is the most all of it may cost. With `--paid-by orrerynode.com` the site pays for five answers every ten minutes. Stopped halfway, or got more invoices? The same command goes on with the ones that have no row yet. `--keep-names` keeps the names on your computer and puts them back into the table (from 1.23.0: also somebody whom one file only mentions and another introduces), and `--each ~/letters "What does this one want from me?"` works without columns. In a browser, up to five files at a time go to [orrerynode.com/invoices](https://orrerynode.com/invoices).
+What one invoice says can only change its own row. Your computer looks up every number and every date the model wrote in the file it came from, and the last column names the ones that are not there, and a date like 12/10/2026 when nothing in the folder says which way round it goes. It goes through your own router (`orrery router` in another window) and pays from your wallet; `--budget 0.50` is the most all of it may cost. With `--paid-by orrerynode.com` the site pays for five answers every ten minutes. Stopped halfway, or got more invoices? The same command goes on with the ones that have no row yet. `--keep-names` keeps the names on your computer and puts them back into the table (also somebody whom one file only mentions and another introduces), and `--each ~/letters "What does this one want from me?"` works without columns. In a browser, up to five files at a time go to [orrerynode.com/invoices](https://orrerynode.com/invoices).
 
 A file full of requests goes the same way. `orrery batch` takes the file OpenAI's Batch API takes, one request on each line with a `custom_id`, and writes the answers in the lines that API writes:
 
@@ -213,7 +213,7 @@ orrery router --paid-by desk.example.com --pay wallet.json --per-day 1     # eve
 
 `--most` (0.05 dollars) is the most `ask` pays for one answer, and `--per-day` (1 dollar) is what a router spends in a day. A program of your own pays through any x402 client: `await ask(question, { fetch: wrapFetchWithPayment(fetch, client) })` with the desk's `ask.js`. You pay the node out of what comes in and keep the difference; `--per-answer` cannot go above `--charge`. The network fee of each payment is the desk’s, 0.00001 SOL, so its wallet needs a little of that too. The desk is paid and cannot read the question. The node reads it and is not told who paid. The transfer itself is on Solana, so anybody can see that this wallet paid this desk, and not what for.
 
-From 1.23.0, a desk can sell answers in advance, as a key. `orrery desk --charge 0.02 --prepaid` sells 50, 250 or 1,000 of them for one payment, and whoever buys gets one line to use like any API key:
+A desk can sell answers in advance, as a key. `orrery desk --charge 0.02 --prepaid` sells 50, 250 or 1,000 of them for one payment, and whoever buys gets one line to use like any API key:
 
 ```bash
 orrery key buy 50 --at desk.example.com --pay wallet.json
@@ -360,9 +360,9 @@ A fourth tool, `dates`, lists what is coming up in the papers of that folder: th
 
 Add `--keep-names` and the agent does not learn who is in the file either. The names, companies, emails, phone numbers, addresses and account numbers in it stay on your computer: the node reads `Person A`, and the answer the agent gets says `Person A` too. A name the agent wrote itself comes back to it as it wrote it. When you need a text with the real names in it, the agent writes it with the stand-ins and hands it to one more tool, `save`: your computer puts the names back and writes a new file into the folder, which the agent is not shown. It never writes over a file. It can miss a name, and an agent that has another tool for reading files can still open the originals, so keep the folder out of its reach.
 
-Web pages work the same way from 1.23.0. Start the server with `--web`, and the agent can put the address of a page into `page`: your computer opens it, leaves out the menus and what the page hides, and seals its words in with the question. The model gets no address, and the agent gets the answer without taking in the page. A page can hold orders meant for an agent that reads it. This way they reach a model that can answer and do nothing else. The answer can still repeat them, so the agent is told under it that this is the page speaking and not you. Pages on your computer and in its network are refused, except that the address your router has on the internet looks like any other from here. `--web docs.example.com` allows that site and no other, and behind `--proxy` it takes such a name, because a proxy looks names up by itself. An agent with another tool for reading the web can still use that one, so turn it off if you want it to go this way.
+Web pages work the same way. Start the server with `--web`, and the agent can put the address of a page into `page`: your computer opens it, leaves out the menus and what the page hides, and seals its words in with the question. The model gets no address, and the agent gets the answer without taking in the page. A page can hold orders meant for an agent that reads it. This way they reach a model that can answer and do nothing else. The answer can still repeat them, so the agent is told under it that this is the page speaking and not you. Pages on your computer and in its network are refused, except that the address your router has on the internet looks like any other from here. `--web docs.example.com` allows that site and no other, and behind `--proxy` it takes such a name, because a proxy looks names up by itself. An agent with another tool for reading the web can still use that one, so turn it off if you want it to go this way.
 
-`orrery mcp --notes` (from 1.23.0) gives an agent's questions what `orrery notes` keeps about you. The lines that have to do with a question go into it on your computer, and so do the ones for every question. What seals the question seals them, which with `--paid-by` is always. The agent, which is often a hosted AI, is told how many went and not what they say. The answer can still tell something of them. A question about a file or a page goes without.
+`orrery mcp --notes` gives an agent's questions what `orrery notes` keeps about you. The lines that have to do with a question go into it on your computer, and so do the ones for every question. What seals the question seals them, which with `--paid-by` is always. The agent, which is often a hosted AI, is told how many went and not what they say. The answer can still tell something of them. A question about a file or a page goes without.
 
 With `--near` (or `ORRERY_NEAR=1` in the server's environment) every call the agent makes goes to a node on your own network first, without the agent naming a route; a route on the model name (`:cheap`, `:fast`, `:lan`) still decides.
 
@@ -521,7 +521,7 @@ Yes. While the computer sleeps, questions go to other nodes, and your listing an
 
 ### How do I move my node to a new computer?
 
-Stop it on the old one, with Ctrl-C or `npx orrery-node join --always-on off`. Copy the folder `~/.orrery` into the home folder of the new one, and type `npx orrery-node join` there. It is the same node: the same listing on Solana, the same wallet, the same prices, and no listing to pay for a second time. The new computer needs a model server that has the models your node lists; take one it does not have out of `"models"` in `~/.orrery/provider.json`. From 1.23.0, a node whose old computer still runs it says so and does not start, because two at once would share its questions out between them. Up to 1.22.0, when your home folder has another name there, put the new place of `wallet.json` in `"wallet"` in `provider.json`.
+Stop it on the old one, with Ctrl-C or `npx orrery-node join --always-on off`. Copy the folder `~/.orrery` into the home folder of the new one, and type `npx orrery-node join` there. It is the same node: the same listing on Solana, the same wallet, the same prices, and no listing to pay for a second time. The new computer needs a model server that has the models your node lists; take one it does not have out of `"models"` in `~/.orrery/provider.json`. A node whose old computer still runs it says so and does not start, because two at once would share its questions out between them.
 
 ### Can a node run on a server, or in Docker?
 
@@ -569,7 +569,7 @@ If you can set the address of its OpenAI API, yes: `http://127.0.0.1:7171/v1`, w
 |---|---|
 | `orrery ask "<question>"` | asks a model and prints the answer: through your own router, or with no router and no wallet when a site pays (`--paid-by`) |
 | `orrery desk` | private AI for the visitors of your website: their browser seals each question, your wallet pays (`--origin`, `--per-answer`, `--per-day`, `--per-visitor`, `--model`); with `--members ana,bo`, for the people you name and nobody else; with `--holders <token>`, for whoever holds that token, so many questions a day; with `--charge 0.01`, whoever asks pays you with x402 |
-| `orrery key buy <50, 250 or 1000> --at <site> --pay <keypair.json>` | from 1.23.0: answers paid for in advance, as one line to use like an API key. The site that sells it never sees it; `orrery key` lists yours |
+| `orrery key buy <50, 250 or 1000> --at <site> --pay <keypair.json>` | answers paid for in advance, as one line to use like an API key. The site that sells it never sees it; `orrery key` lists yours |
 | `orrery desk invite <name…>` | prints the line to send each of those people (`--at` your desk's address); nothing is stored |
 | `orrery mcp` | an MCP server on stdio for agents, in front of your running router (`--router`) |
 | `orrery mcp --paid-by <site>` | the same for an agent on a computer with no wallet and no router: a site pays for `ask`, and `--files <folder>` lets the agent ask about files it never sees, and `--web` about web pages |

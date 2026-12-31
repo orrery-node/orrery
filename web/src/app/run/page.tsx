@@ -448,7 +448,7 @@ export default async function Run() {
             <h3 id="move">When you get a new computer</h3>
             <div className="runp__asleep">
               <p>A new laptop is not a new node. Yours is one folder, <code>~/.orrery</code>, and to move the node is to copy that folder. Stop it on the old computer, copy the folder into the home folder of the new one, and type <code>npx orrery-node join</code> there. It is the same node: the same listing, the same wallet, the same prices, and no listing to pay for a second time.</p>
-              <p>The wallet is a file in it, so move the folder the way you would move money, and delete the old one once the new computer answers. The new computer needs a model server with the models your node lists. Up to 1.22.0, when your home folder has another name there, put the new place of <code>wallet.json</code> in <code>&quot;wallet&quot;</code> in <code>provider.json</code>.</p>
+              <p>The wallet is a file in it, so move the folder the way you would move money, and delete the old one once the new computer answers. The new computer needs a model server with the models your node lists.</p>
             </div>
           </div>
           <div className="runp__check">
