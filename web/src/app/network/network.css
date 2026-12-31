@@ -645,6 +645,20 @@
     margin-top: 72px;
   }
 }
+/* A long model name breaks before the table runs past the edge of a small phone. */
+@media (max-width: 400px) {
+  .nt__table--models td:first-child {
+    white-space: normal;
+  }
+  .nt__table--models .nt__name {
+    overflow-wrap: anywhere;
+    text-align: left;
+  }
+  .nt__table--models > tbody > tr > td,
+  .nt__table--models > thead > tr > th {
+    padding-inline: 6px;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .nt__bar-fill {
     transition: none;
