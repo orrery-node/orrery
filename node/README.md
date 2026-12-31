@@ -240,6 +240,21 @@ Part of every payment can go to $OREY. `orrery desk --charge 0.02 --burn 50` buy
 
 A part can also go to the people who hold a token, in USDC. `orrery desk --charge 0.02 --to-holders 20` sets aside 20% of each payment for the holders of $OREY, or of your own token when the desk runs with `--holders <token>`. They sign nothing and claim nothing. Once a day, at a moment nobody is told beforehand, the desk reads from Solana who holds how much and divides what has come together, from a dollar. A wallet is sent its part once it is worth ten cents, into the USDC account it already has; until then it adds up. Pools and program vaults hold tokens for others, so they take no part, and neither does the desk's own wallet. `--not-to <wallet,…>` leaves out others, like an exchange's or your team's, and the desk's page names them. The desk's page and `GET /api/try` list what was sent, each transfer with its transaction. This needs a Solana RPC that lists the holders of a token, and a folder that stays: `~/.orrery/desk` keeps what each wallet is due.
 
+### In a web app, paid by its users
+
+An app in a browser can have private AI with no API key and no server of its own. Its users bring the answers:
+
+```js
+import { connect } from 'https://orrerynode.com/app.js';
+
+button.onclick = async () => {
+  const ai = await connect({ answers: 20 });
+  const { answer } = await ai.ask('What does this clause mean?');
+};
+```
+
+`connect()` opens a window of orrerynode.com, where the person says how many answers the app may use, from a key they paid for. The app is handed as many signed numbers, each good for one answer, and never sees the key. The question is sealed on the app's page, so neither orrerynode.com nor your server reads it on the way. The OpenAI library takes the same thing: `new OpenAI({ ...ai, dangerouslyAllowBrowser: true })`. orrerynode.com/apps has it at work.
+
 ## Use the network in 30 seconds
 
 ```bash

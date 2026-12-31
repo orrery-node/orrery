@@ -9,6 +9,7 @@
 //   agent. The list says the longest question this site carries and the longest answer it pays for.
 //   A program whose free questions are used up is told a price instead (402, x402), and asks on by paying it (lib/paiddesk).
 //   With a "pass" that says it was paid for in advance (/api/key), a question goes to the same desk, and is not one of the five.
+//   An app on another website asks that way too (public/app.js), and only that way.
 //   {"to": model, "node": address} lists that node alone, or nothing: a follow-up goes to the computer that heard the rest.
 //   {"to": model, "not": [addresses]} lists the others: the same question goes to a computer that has not answered it.
 //   `set` beside a sealed question is a word the page made up for one question to several models: they count as two (lib/sets).
@@ -19,7 +20,8 @@
 import { askableModels, offered, theirModels } from '@/lib/askable';
 import { parsed, readUpTo } from '@/lib/body';
 import { DEMO_MODELS, DEMO_PORT, demo, demoWalletKey, sweepIfDue, warm, type Demo } from '@/lib/demo';
-import { fromElsewhere, notFromThere } from '@/lib/elsewhere';
+import { countedAs, UsedAnswers } from '@/lib/appdoor';
+import { fromElsewhere, maySend, notFromThere, readable } from '@/lib/elsewhere';
 import { ASKS, Largest, limitsAt, nextDay, OnPages, Programs, waitSeconds } from '@/lib/free';
 import { holders } from '@/lib/holderpool';
 import { TEAM_NODES } from '@/lib/genesis-rows';
@@ -131,12 +133,12 @@ let files = 0;
 const FILES_AT_ONCE = 2;
 
 /** Carries one sealed question to its node and the boxes of its answer back. */
-async function sealed(req: Request, given: unknown, pass: unknown, more: unknown, set: unknown): Promise<Response> {
+async function sealed(req: Request, given: unknown, pass: unknown, more: unknown, set: unknown, visitor: string = visitorOf(req.headers)): Promise<Response> {
   const s = readSealed(given);
   if (!s) return json(400, { error: 'That is not a sealed question.' });
   if (inAdvance(pass)) {
     const at = paidDesk();
-    return (at && await handOver(at, given, { payment: null, visitor: visitorOf(req.headers), at: ASKED_AT, pass, more: more === true })) ?? json(503, { error: 'Keys are not taken here right now. None of its answers was used.' });
+    return (at && await handOver(at, given, { payment: null, visitor, at: ASKED_AT, pass, more: more === true })) ?? json(503, { error: 'Keys are not taken here right now. None of its answers was used.' });
   }
   const desk = page(req) ? null : paidDesk(), payment = desk && paymentIn(req.headers), who = { visitor: visitorOf(req.headers), at: ASKED_AT };
   if (desk && payment) return (await handOver(desk, given, { ...who, payment })) ?? json(503, { error: 'Payments are not taken here right now. Nothing was charged.' });
@@ -353,8 +355,23 @@ export async function GET(req: Request) {
   return json(200, { online: true, next, providers: d.registry.usable().length, newModels, models: [...DEMO_MODELS, ...newModels], waits: waitsOf(d.router.trips, [...DEMO_MODELS, ...newModels]), wallet: d.wallet, spentToday: usd(d.channels.todaySpent()), cap: '0.500000', limits: limitsAt(Date.now(), programs.spent()), recent, ...(charge ? { charge } : {}), ...(keys.length ? { keys } : {}) });
 }
 
+/** An app on another website (/apps). It is told who can answer, and a question goes on when it brings along an answer that
+ * was paid for. It never uses one of the visitor's five, nor anything this site pays for. */
+async function fromAnApp(req: Request): Promise<Response> {
+  const words = await readUpTo(req, MOST_BODY), body = (words === null ? null : parsed(words)) as { to?: unknown; bytes?: unknown; node?: unknown; not?: unknown; sealed?: unknown; pass?: unknown; more?: unknown } | null;
+  if (body && 'to' in body) return sealTargets(typeof body.to === 'string' ? body.to : null, typeof body.node === 'string' ? body.node : null, typeof body.bytes === 'number' ? body.bytes : 0, body.not, false);
+  if (!body || !('sealed' in body) || !inAdvance(body.pass)) return notFromThere();
+  const visitor = visitorOf(req.headers);
+  if (used.over(visitor)) return later('Too many used answers from this address. Try again in an hour.', 3_600);
+  const r = await sealed(req, body.sealed, body.pass, body.more, undefined, countedAs(visitor, req.headers.get('origin')));
+  if (r.status === 409) used.add(visitor);
+  return r;
+}
+const used = new UsedAnswers();
+export const OPTIONS = maySend;
+
 export async function POST(req: Request) {
-  if (fromElsewhere(req)) return notFromThere();
+  if (fromElsewhere(req)) return readable(await fromAnApp(req));
   const words = await readUpTo(req, MOST_BODY);
   if (words === null) return json(413, { error: 'That is more than one question holds.' });
   const body = parsed(words) as { prompt?: unknown; model?: unknown; live?: unknown; to?: unknown; node?: unknown; not?: unknown; bytes?: unknown; sealed?: unknown; pass?: unknown; more?: unknown; set?: unknown } | null;

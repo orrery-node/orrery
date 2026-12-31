@@ -1,0 +1,206 @@
+/* /allow — the window an app opens to be given answers, and the same card on /apps */
+.alwp {
+  max-width: 460px;
+  margin: 0 auto;
+  padding: 20px 24px 32px;
+}
+.alwp__by {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 28px;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--fg);
+}
+.alwp__by span {
+  margin-left: auto;
+  color: var(--fg-3);
+}
+.alw {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+.alw .alw__title {
+  margin: 0;
+  font-size: 28px;
+  line-height: 36px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  color: var(--fg-3);
+  text-wrap: balance;
+}
+.alw .alw__title b {
+  font-weight: 500;
+  color: var(--fg);
+  overflow-wrap: anywhere;
+}
+.alw h2 {
+  margin: 8px 0 0;
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 500;
+}
+.alw p {
+  margin: 0;
+  font-size: 15px;
+  line-height: 24px;
+  color: var(--fg-2);
+}
+.alw .alw__fine {
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--fg-3);
+}
+.alw .alw__said {
+  color: #ffbd7a;
+}
+.alw__dots {
+  display: block;
+  width: 100%;
+  margin-top: 8px;
+  overflow: visible;
+}
+.alw__dots path {
+  fill: #6f6f6f;
+}
+.alw__dots .alw__used {
+  fill: #232323;
+}
+.alw__dots .alw__pick {
+  fill: var(--green);
+  transition: transform 0.7s var(--ease-out), opacity 0.7s ease;
+}
+.alw__dots.is-gone .alw__pick {
+  transform: translateY(-3px);
+  opacity: 0;
+}
+.alw .alw__left {
+  display: flex;
+  gap: 6px;
+  margin-top: -4px;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--fg-3);
+}
+.alw__left .num {
+  color: var(--fg);
+}
+.alw__sizes {
+  display: flex;
+  gap: 8px;
+}
+.alw__sizes button {
+  flex: 1;
+  height: 40px;
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--fg-2);
+  font: 500 15px/1 var(--sans);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.alw__sizes button:hover:not(:disabled) {
+  background: var(--ground-3);
+}
+.alw__sizes button[aria-checked='true'] {
+  border-color: var(--green);
+  background: var(--ground-3);
+  color: var(--fg);
+}
+.alw button:focus-visible,
+.alw a:focus-visible,
+.alw input:focus-visible {
+  outline: 2px solid var(--violet);
+  outline-offset: 2px;
+}
+.alw__go {
+  display: flex;
+  gap: 8px;
+}
+.alw__go .pill:first-child {
+  flex: 1;
+  justify-content: center;
+}
+.alw .pill:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.alw__plain {
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--fg-3);
+  font: inherit;
+  font-size: 14px;
+  line-height: 20px;
+  text-decoration: underline;
+  text-decoration-color: var(--line-2);
+  text-underline-offset: 0.22em;
+  cursor: pointer;
+}
+.alw__plain:hover {
+  color: var(--fg);
+}
+.alw__paste {
+  display: grid;
+  gap: 8px;
+}
+.alw__paste label {
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--fg-3);
+}
+.alw__paste div {
+  display: flex;
+  gap: 8px;
+}
+.alw__paste input {
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+  background: var(--well);
+  color: var(--fg);
+  font: 16px/1 var(--mono);
+}
+.alw dl {
+  display: grid;
+  margin: 0;
+}
+.alw dl div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+  font-size: 15px;
+  line-height: 24px;
+}
+.alw dt {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.alw dd {
+  margin: 0;
+  color: var(--fg-3);
+  white-space: nowrap;
+}
+.keys--in {
+  grid-template-columns: minmax(0, 1fr);
+  margin-top: 0;
+}
+.keys--in .keys__box {
+  padding: 16px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .alw__dots .alw__pick {
+    transition: none;
+  }
+}

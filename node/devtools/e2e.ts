@@ -11220,6 +11220,31 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
       check('a key bought on the page: the browser makes it and writes the transfer, the wallet in it signs once and holds no SOL, and the key then answers in a terminal',
         Object.values(kbConds).every(Boolean),
         `not met: ${Object.entries(kbConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ${kbLeft} of 500000 units left${Object.values(kbConds).every(Boolean) ? '' : ` \u00b7 ${JSON.stringify(kbGot)} \u00b7 ${kbAsk.err.replace(/\s+/g, ' ').slice(0, 500)}`}`);
+      // An app on another website is handed three answers of that key (web/src/lib/allowance.ts), and asks with them the way
+      // its page does (web/public/ask.js).
+      type ApPass = { i: string; o: string };
+      type ApLib = { keepSigned(store: object, line: string, all: ApPass[]): boolean; takeFrom(store: object, line: string, n: number): ApPass[]; listOfKey(store: object, line: string): ApPass[] | null };
+      type ApAsk = (q: string, o: object) => Promise<{ answer: string; conversation: object }>;
+      const apLib = kbLib ? await import(`../../web/src/lib/${'allowance'}.ts`).catch(() => null) as ApLib | null : null, apAsk = kbLib ? ((await import(`../../web/public/${'ask'}.js`).catch(() => null)) as { ask: ApAsk } | null)?.ask : undefined;
+      // The terminal above has used one of the fifty, so an app that draws that one is told so and takes the next.
+      const apAll = ((kbGot as { passes?: ApPass[] } | null)?.passes ?? []).filter((p) => !kyHeard.some((h) => h.path === 'POST /api/try' && h.text.includes(p.i))), apShelf = new Map<string, string>(), apStore = { getItem: (k: string) => apShelf.get(k) ?? null, setItem: (k: string, v: string) => void apShelf.set(k, v), removeItem: (k: string) => void apShelf.delete(k) };
+      const apGiven = apLib && kbKey && apAll.length && apLib.keepSigned(apStore, kbKey.line, apAll) ? apLib.takeFrom(apStore, kbKey.line, 3) : [], apFirst = apGiven[0], apFrom = kyHeard.length;
+      const apPass = { next: () => { if (!apGiven[0]) throw new Error('none left'); return { ...apGiven[0], paid: true }; }, spent: () => void apGiven.shift() };
+      const apSay = async (q: string, o: object = {}) => (apAsk ? await apAsk(q, { desk: kySite, pass: apPass, ...o }).catch((e: Error) => ({ answer: '', conversation: undefined, error: e.message })) : { answer: '', conversation: undefined, error: 'not in this version' });
+      const apOne = await apSay('Who keeps the lighthouse?'), apTwo = apOne.conversation ? await apSay('Since when?', { conversation: apOne.conversation }) : apOne, apLeft = apGiven.length;
+      // Whoever has the number that was used can't use it again; the last one still works, and there is no fourth.
+      const apUsed = apFirst ? { ...apFirst, paid: true } : null;
+      if (apFirst) apGiven.unshift(apFirst);
+      const apThree = await apSay('And who before?', { turns: [{ q: 'Who keeps the lighthouse?', a: 'Ana.' }] }), apFour = await apSay('One more?'), apHeard = kyHeard.slice(apFrom).filter((h) => h.path === 'POST /api/try' && h.text.includes('"sealed"'));
+      const apConds = {
+        answered: [apOne, apTwo, apThree].every((x) => x.answer.length > 0) && apLeft === 1,
+        used: apHeard.filter((h) => h.status === 200).length === 3 && apHeard.filter((h) => h.status === 409).length === 1 && apHeard.some((h) => h.status === 409 && !!apUsed && h.text.includes(apUsed.i)),
+        ended: apFour.answer === '' && (apFour as { error?: string }).error === 'none left' && !!kbKey && apLib?.listOfKey(apStore, kbKey.line)?.length === 46,
+        unseen: !!kbKey && !kyHeard.slice(apFrom).some((h) => h.text.includes(kbKey.line.split('-')[2]) || h.text.includes('lighthouse')),
+      };
+      check('an app on another website is handed three answers of a key: it asks a question and a follow-up with them, a number that was used is refused, there is no fourth, and neither the site nor the app ever had the key',
+        Object.values(apConds).every(Boolean),
+        `not met: ${Object.entries(apConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'}${Object.values(apConds).every(Boolean) ? '' : ` \u00b7 ${JSON.stringify([apOne, apTwo, apThree, apFour].map((x) => (x as { error?: string }).error ?? x.answer.slice(0, 40)))} \u00b7 ${apHeard.map((h) => h.status).join(' ')}`}`);
       const kyTwice = await kyAgain(), kyMoney = await x4Has(kyPayer.publicKey), kyPaid = x4Signed() - kyWas;
       // A program with an AI SDK and a wallet of its own, and no router: the SDK is given a fetch that seals and pays.
       type SfFetch = (site: string, o: Record<string, unknown>) => typeof fetch;

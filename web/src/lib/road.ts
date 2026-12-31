@@ -30,6 +30,7 @@ const TODAY: Stop[] = [
 const RELEASE: Stop[] = [
   { name: 'The same memory for your agents', is: 'Your notes in one file on your own disk. When an agent of yours asks, the lines that fit go into the sealed question, and the agent is told how many and not which.', at: { href: '/docs#notes', say: 'How it is kept' }, since: '1.23.0' },
   { name: 'An API key its seller never sees', is: 'Pay once for 50, 250 or 1,000 answers. Your browser makes the key, and we sign numbers we can’t read.', at: { href: '/key', say: 'How it stays yours' }, since: '1.23.0' },
+  { name: 'Private AI inside other people’s apps', is: 'Its owner imports one file and pays no AI bill. You say how many answers the app may use, and it never sees your key.', at: { href: '/apps', say: 'See what it asks' }, since: '1.23.0' },
   { name: 'Answers that carry a signature', is: 'The computer that wrote the words signs them. Change one, and anybody can tell.', at: { href: '/signed', say: 'Check one' }, since: '1.23.0' },
   { name: 'A flight recorder for agents', is: 'Every answer your agent got and every command it was told to run, in one file on your own disk, signed line by line.', at: { href: '/signed', say: 'Open a record' }, since: '1.23.0' },
   { name: 'Whole contracts, translated', is: 'The names come out on your computer before anything leaves, and every number is looked up in the original.', at: { href: '/translate', say: 'Try it on a letter' }, since: '1.23.0' },
@@ -37,7 +38,6 @@ const RELEASE: Stop[] = [
 
 const AFTER: Stop[] = [
   { name: 'Your voice, from any phone', is: 'Where a browser can’t write down what you say by itself, a computer of the network does it. The sound leaves in the same sealed box as the words.' },
-  { name: 'Private AI inside other people’s apps', is: 'One line of code. The app’s owner pays no AI bill and never holds a prompt: every user brings a wallet or a key.' },
   { name: 'Computers nobody can look into', is: 'Their owner included. Put :private behind a model’s name, and your own machine checks a report signed by the chip before a word leaves. The checks are in the code. The first seat on mainnet is open.', at: { href: '/private', say: 'What gets checked' } },
 ];
 

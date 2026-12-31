@@ -59,6 +59,10 @@ export default function Key() {
               <dd>Your computer takes the scrambling off, and the signature still holds. The site strikes that number off and passes your question on in a box it can&apos;t open.</dd>
             </div>
             <div>
+              <dt>An app gets some of it, never all</dt>
+              <dd>An app that knows how to ask opens a window here. You say how many answers it may use, and it never sees the key. <Link href="/apps">How that works</Link>.</dd>
+            </div>
+            <div>
               <dt>Nobody answers, nothing used</dt>
               <dd>A number counts once the model has answered, also when it only thought until its room was gone. On another computer the key alone is enough.</dd>
             </div>

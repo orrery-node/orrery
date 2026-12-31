@@ -210,13 +210,15 @@ async function* events(body, silentMs) {
  * Asks one question. `on` hears { t: 'asking', name, model, outside } when it goes out and { t: 'text', d } as the words
  * come in. `instructions` say how to answer (who the site is for, how long, in what tone); they travel in the same box and
  * take room in it. Give the `conversation` of the last answer back to ask a follow-up: it goes to the same computer and no
- * other. A desk that charges for an answer is paid with x402: hand in a `fetch` that pays, as wrapFetchWithPayment of any
- * x402 client makes it, and it signs one payment in USDC on Solana. The desk sends it once the answer has begun. A desk for
- * the holders of a token takes a `pass` with each question: hand in the PassBook of pass.js that holds them.
+ * other. `turns`, as [{ q, a }], are what was said before when no computer has heard any of it: they go along in the same
+ * box, the oldest left out when it is full. A desk that charges for an answer is paid with x402: hand in a `fetch` that
+ * pays, as wrapFetchWithPayment of any x402 client makes it, and it signs one payment in USDC on Solana. The desk sends it
+ * once the answer has begun. A desk for the holders of a token takes a `pass` with each question: hand in the PassBook of
+ * pass.js that holds them.
  * Gives back { answer, model, node: { name, address }, outside, cost, cut, dropped, conversation }.
  */
-export async function ask(question, { desk = HOME, model = null, instructions = '', conversation = null, on = () => {}, signal, silentMs = SILENT_MS, fetch = globalThis.fetch, pass = null } = {}) {
-  const at = new URL('api/try', desk.endsWith('/') ? desk : `${desk}/`).href, turns = conversation?.turns ?? [];
+export async function ask(question, { desk = HOME, model = null, instructions = '', conversation = null, turns: before = [], on = () => {}, signal, silentMs = SILENT_MS, fetch = globalThis.fetch, pass = null } = {}) {
+  const at = new URL('api/try', desk.endsWith('/') ? desk : `${desk}/`).href, turns = conversation?.turns ?? before;
   const post = async (body) => {
     let r;
     try {
@@ -241,9 +243,9 @@ export async function ask(question, { desk = HOME, model = null, instructions = 
   if (!question) throw new Error('Ask something first.');
   algorithms();
   // Which size this question takes is asked about before it is sealed: the desk names computers with room for it.
-  const bytes = boxed(conversation?.model ?? model ?? 'x'.repeat(24), question, [], instructions, { question: BOXES.at(-1), answer: ANSWER_TOKENS }).whole.length;
+  const sizeOf = (t) => boxed(conversation?.model ?? model ?? 'x'.repeat(24), question, t, instructions, { question: BOXES.at(-1), answer: ANSWER_TOKENS }).whole.length, alone = sizeOf([]), bytes = conversation ? alone : sizeOf(turns);
   const { nodes, longest: says } = await (await post(conversation ? { to: conversation.model, node: conversation.node } : { to: model, ...(bytes > BOXES[0] ? { bytes } : {}) })).json(), longest = longestOf(says);
-  if (bytes > longest.question) throw new Error('That question is too long to send from here. Shorten it and ask again.');
+  if (alone > longest.question) throw new Error('That question is too long to send from here. Shorten it and ask again.');
   const targets = (Array.isArray(nodes) ? nodes : []).slice(0, 5)
     .filter((n) => typeof n?.address === 'string' && typeof n.model === 'string' && isHex(n.key, 64) && isHex(n.sig, 128) && isHex(n.node, 64) && (!conversation || n.address === conversation.node));
   let failed = conversation ? 'The computer that heard the rest is not answering right now. A follow-up goes to no other.' : 'No computer that takes sealed questions is up right now. Try again in a minute.';
@@ -282,8 +284,9 @@ export async function ask(question, { desk = HOME, model = null, instructions = 
       };
     }
     failed = broke || (paid ? 'The model spent its whole answer thinking and said nothing. Ask again.' : 'The answer broke off.');
-    // Words are on the page already: another computer would start over, so the visitor decides.
-    if (answer) break;
+    // Words are on the page already: another computer would start over, so the visitor decides. And one question never uses up
+    // a second pass, nor is it paid for twice.
+    if (answer || (paid && (used || r.headers.get('payment-response')))) break;
   }
   throw new Error(failed);
 }

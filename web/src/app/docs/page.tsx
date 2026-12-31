@@ -110,6 +110,12 @@ then = ask("Can I get the deposit back?", conversation=first.conversation)
 # The talk as a file, with the signature of the computer under each answer.
 then.conversation.save("deposit.txt")`;
 
+const APPS = `import { connect } from 'https://orrerynode.com/app.js';
+
+button.onclick = async () => {
+  const ai = await connect({ answers: 20 });
+  const { answer } = await ai.ask('What does this clause mean?');
+};`;
 const EMBED = `curl localhost:7171/v1/embeddings -d '{"model": "bge-m3", "input": ["first text", "second text"]}'`;
 
 const LIMITS = `orrery router --wallet agent.json --max-price 0.50/1.50 --daily-cap 5
@@ -657,6 +663,11 @@ export default function Docs() {
           <p>It listens on <code>PORT</code> when the host sets one. After a restart it finds the channels it opened before on Solana, asks each node for the last payment it holds and goes on from there, so there is no second deposit. An answer that was cut by the restart is signed for with the next question. While a new version takes over from the old, both can answer from the same channels.</p>
           <p className="d-note">Give it a wallet of its own with only what you mean to spend: whoever runs the host can read its secrets. Without a disk the desk forgets what it paid today, so <code>--per-day</code> starts again after a restart. If your host writes the visitor&apos;s address in a header of its own, name that one, like <code>--behind-proxy cf-connecting-ip</code> behind Cloudflare.</p>
 
+          <h3 id="apps">In a web app, paid by its users</h3>
+          <p>An app in a browser needs no API key and no server for this. It imports one file and asks whoever uses it for some answers:</p>
+          <Code lang="js" copy>{APPS}</Code>
+          <p><code>connect()</code> opens a window of orrerynode.com. The person says there how many answers the app may use, and they come from <Link href="/key">a key that person paid for</Link>. The app is handed as many signed numbers, each good for one answer. It never sees the key, and with none left it asks again. The question is sealed on the app&apos;s page to the node that answers it, so neither orrerynode.com nor your server reads it on the way. <Link href="/apps">Try it</Link>.</p>
+          <p><code>ask()</code> takes <code>model</code>, <code>instructions</code>, <code>on</code> for the words as they come, <code>conversation</code> for a follow-up, <code>turns</code> for what was said before, and an <code>AbortSignal</code> as <code>signal</code>. The OpenAI library in a browser takes the same thing whole: <code>{'new OpenAI({ ...ai, dangerouslyAllowBrowser: true })'}</code>, for text messages, streamed or not. Which model answers is said to <code>connect()</code>, as <code>model</code>. When there is no answer the error has a <code>code</code>: <code>blocked</code>, <code>refused</code>, <code>closed</code>, <code>empty</code> or <code>no_answer</code>.</p>
           <H2 id="routes" n={n('routes')}>Models and routes</H2>
           <p>Model names are the ones providers list. <code>orrery models</code> prints every model on the network with its cheapest price and how many providers serve it; <code>orrery providers</code> prints every listing with what the chain says about it and whether its model server answers.</p>
           <Code lang="bash">{MODELS}</Code>
