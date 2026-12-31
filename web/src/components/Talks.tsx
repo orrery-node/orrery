@@ -25,7 +25,7 @@ export function useTalks(run: Run | null, busy: boolean, open: (text: string, ke
   const [lock, setLocked] = useState<Lock | null>(null), [may, setMay] = useState(false), [out, setOut] = useState(false), [held, setHeld] = useState(false), [miss, setMiss] = useState<'long' | 'failed' | 'stays' | null>(null);
   const [setting, setSetting] = useState(false), [list, setListed] = useState<List | null>(null), [asking, setAsking] = useState(false), [error, setError] = useState<string | null>(null), [stuck, setStuck] = useState(false);
   /** What came from another device and waits for a yes, and what became of it. */
-  const [came, setCame] = useState<Carried[] | null>(null), [added, setAdded] = useState<{ put: number; known: number } | null>(null);
+  const [came, setCame] = useState<Carried[] | null>(null), [added, setAdded] = useState<{ put: number; known: number } | null>(null), [putting, setPutting] = useState(false);
   const it = useRef<This | null>(null), last = useRef(''), opened = useRef(0), line = useRef<Promise<unknown>>(Promise.resolve());
   /** A passkey that was made and has to be used once more before it gives its key. */
   const half = useRef<{ cred: Bytes; name: string } | null>(null);
@@ -169,7 +169,8 @@ export function useTalks(run: Run | null, busy: boolean, open: (text: string, ke
   };
   /** Puts what came with the ones that are here. */
   const putIn = async (some: Carried[], l: Lock, key: Bytes): Promise<void> => {
-    const did = await (await import('@/lib/carry')).putTogether(some, { lock: l, key, place, may: () => same(lockHere(storeHere())?.pub, l.pub) });
+    setPutting(true);
+    const did = await import('@/lib/carry').then((c) => c.putTogether(some, { lock: l, key, place, may: () => same(lockHere(storeHere())?.pub, l.pub) })).finally(() => setPutting(false));
     // Turned off in another tab: they still wait here.
     if (did.off) return;
     // Another link may have brought more in the meantime.
@@ -279,7 +280,7 @@ export function useTalks(run: Run | null, busy: boolean, open: (text: string, ke
     return true;
   };
   return {
-    on: !!lock, name: lock?.name ?? '', may: may && !lock, out, held, miss, /** All of it is kept, up to the last answer. */ safe: held && !miss, whole, leaveOut, keepIt, setting: setting && !lock, asking, error, stuck, list,
+    on: !!lock, name: lock?.name ?? '', may: may && !lock, out, held, miss, /** All of it is kept, up to the last answer. */ safe: held && !miss, whole, leaveOut, keepIt, setting: setting && !lock, asking, putting, error, stuck, list,
     /** Somebody put the talk on the page away, and with it what they said about keeping it. */
     fresh: () => setOut(false),
     ask: () => { setError(null); setSetting(true); }, never, start: () => start(), show: () => show(), close, take, all, drop, stop,
@@ -330,20 +331,26 @@ const saysAdded = ({ put, known }: { put: number; known: number }): string => (
 /** Talks from another device, before anything is done with them. */
 export function Came({ talks, beside }: { talks: Keeps; /** There is a talk on the page. */ beside: boolean }) {
   const title = useRef<HTMLHeadingElement>(null), said = useRef<HTMLParagraphElement>(null), had = useRef(false), n = talks.came?.length ?? 0;
-  // The button that put them away goes with the panel, so what is said in its place takes the focus.
-  useEffect(() => { if (n) title.current?.focus({ preventScroll: true }); else if (had.current) said.current?.focus({ preventScroll: true }); had.current = n > 0; }, [n]);
+  // The button that was pressed goes with the panel, and the focus with it. It goes on from what stands there now, and stays with
+  // whoever is writing something in the meantime.
+  useEffect(() => {
+    if (n) title.current?.focus({ preventScroll: true });
+    else if (had.current && (!document.activeElement || document.activeElement === document.body)) (said.current ?? document.querySelector<HTMLElement>('.talks h3, #try-prompt, #try-more'))?.focus({ preventScroll: true });
+    had.current = n > 0;
+  }, [n]);
   if (!n) return talks.added && !talks.list ? <section className="notes" aria-label="Talks from another device"><p ref={said} role="status" tabIndex={-1}>{saysAdded(talks.added)}{!beside && <> &ldquo;Your talks&rdquo; under the question opens them.</>}</p></section> : null;
   const can = talks.on || talks.may;
   return (
     <section className="notes" aria-label="Talks from another device">
       <h3 ref={title} tabIndex={-1}>{n === 1 ? 'A talk' : `${n} talks`} came over with that link</h3>
-      <p>{talks.on ? 'Use your passkey, and they go to the ones that are here. What both devices have stays once, as the one that went on.' : talks.may ? 'Lock them here with a passkey: your fingerprint, your face or this device\u2019s PIN. From then on this browser puts your talks away by itself, locked, and only that passkey opens them.' : 'This browser can\u2019t make a passkey that locks talks, so they can\u2019t be kept here. The device they came from still has all of them.'}</p>
+      <p>{talks.on ? `${talks.list ? 'They' : 'Use your passkey, and they'} go to the ones that are here. What both devices have stays once, as the one that went on.` : talks.may ? 'Lock them here with a passkey: your fingerprint, your face or this device\u2019s PIN. From then on this browser puts your talks away by itself, locked, and only that passkey opens them.' : 'This browser can\u2019t make a passkey that locks talks, so they can\u2019t be kept here. The device they came from still has all of them.'}</p>
       <p className="notes__fine">Do it only if you made that link yourself. If somebody else sent it to you, the words in them are theirs.</p>
       {talks.error && !talks.list && !talks.setting && <p className="notes__no" role="alert">{talks.error}</p>}
       <div className="notes__do">
-        {can && <button type="button" className="pill" disabled={talks.asking} onClick={talks.takeIn}>{talks.asking ? 'Waiting for your passkey' : talks.on ? 'Put them with mine' : 'Lock them with a passkey'}</button>}
+        {can && <button type="button" className="pill" disabled={talks.asking} onClick={talks.takeIn}>{talks.putting ? 'Putting them away' : talks.asking ? 'Waiting for your passkey' : talks.on ? 'Put them with mine' : 'Lock them with a passkey'}</button>}
         <button type="button" className="pill pill--gray" disabled={talks.asking} onClick={talks.leaveThem}>{can ? 'Leave them out' : 'Close'}</button>
       </div>
+      {talks.stuck && <div className="notes__do"><Stop first="Remove the ones that are here, and stop" talks={talks} onGone={() => title.current?.focus({ preventScroll: true })} /></div>}
     </section>
   );
 }
@@ -427,7 +434,7 @@ export default function Talks({ talks, onClose, onGone }: { talks: Keeps; onClos
         {list.talks.length > 1 && <button type="button" className="pill" onClick={() => void talks.all()}>Ask about all of them</button>}
         <Stop first="Stop keeping talks" talks={talks} onGone={onGone} />
       </div>
-      {list.talks.length > 0 && <div className="notes__do"><MoveIt make={() => talks.pack().then(({ text, n }) => { setWent(n); return text; })} upTo={list.talks.map((t) => `${t.id} ${t.at}`).join()} label="Take them to another device" what="Your talks" there={<>{went < list.talks.length ? `${went} of your ${list.talks.length} talks go along, as many as one link has room for. Open one that stays behind to take it by itself.` : list.talks.length === 1 ? 'It goes along.' : `All ${list.talks.length} go along.`} That device puts them under a passkey of its own, and they stay here too.</>} /></div>}
+      {list.talks.length > 0 && <div className="notes__do"><MoveIt make={() => talks.pack().then(({ text, n }) => { setWent(n); return text; })} upTo={list.talks.map((t) => `${t.id} ${t.at}`).join()} label="Take them to another device" what="Your talks" there={<>{went < list.talks.length ? `${went} of your ${list.talks.length} talks go along, the newest first, as many as fit into one link.` : list.talks.length === 1 ? 'It goes along.' : `All ${list.talks.length} go along.`} That device puts them under a passkey of its own, and they stay here too.</>} /></div>}
     </section>
   );
 }

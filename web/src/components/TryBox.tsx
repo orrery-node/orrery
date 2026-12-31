@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { fromAddress } from '@/lib/addressbar';
 import { fromLink, linkIn } from '@/lib/fromlink';
-import { fitting, joined, keepNotes, notesHere, onceMore, withNotes, type Note } from '@/lib/notes';
+import { askedOf, fitting, joined, keepNotes, notesHere, onceMore, withNotes, type Note } from '@/lib/notes';
 import { fromPage } from '@/lib/thispage';
 import { SHARE_LEAVES_OUT, shareSealed } from '@/lib/live';
 import { isAll, questionsFor } from '@/lib/attach';
@@ -180,6 +180,8 @@ export default function TryBox({ mail = false, contract = false, statement = fal
 
   const again = () => {
     if (onAgain) return onAgain();
+    // A question that was answered isn't in the way of the next one.
+    if (run?.paid && askedOf(run.before[0]?.q ?? run.q).q === own.trim()) setOwn('');
     if (run) talks.fresh();
     clear();
     setAway(false);

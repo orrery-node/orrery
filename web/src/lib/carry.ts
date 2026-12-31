@@ -2,8 +2,8 @@
 // ones that are there. Both devices keep what they had, and each has a passkey of its own: no key goes along.
 import { listed, lockTalk, wordsIn, type Head } from './locked.ts';
 import { SIZES } from './moved.ts';
-import { isTalk, talkOf, type Talk } from './talk.ts';
-import { newId, same, type Bytes, type Lock, type Place } from './talkplace.ts';
+import { isTalk, talkOf, type Paper, type Talk } from './talk.ts';
+import { newId, type Bytes, type Lock, type Place } from './talkplace.ts';
 
 export type Carried = Head & { id: string; text: string };
 const HEAD = 'Orrery talks 1', ID = /^[0-9a-f]{24}$/;
@@ -45,13 +45,20 @@ export function carriedIn(text: string): Carried[] | null {
 }
 
 const alike = (a: unknown, b: unknown): boolean => !a || JSON.stringify(a) === JSON.stringify(b);
+/** The same paper. A question that names somebody adds that name to what is kept back from it, so the talk that went on has more. */
+const paperIn = (a: Paper | null | undefined, b: Paper | null | undefined): boolean => {
+  if (!a || !b) return !a;
+  const more = new Set((b.hidden ?? []).map((h) => JSON.stringify(h)));
+  return alike({ ...a, hidden: undefined }, { ...b, hidden: undefined }) && (a.hidden ?? []).every((h) => more.has(JSON.stringify(h)));
+};
 /** Whether everything in one talk is in the other one, which may have gone on from there: every question and answer, the paper it
  * was about and the signatures. */
 const within = (a: Talk, b: Talk): boolean => a.turns.length <= b.turns.length && a.also.every((x) => b.also.some((y) => y.text === x.text && alike(x.signed, y.signed)))
-  && a.turns.every((t, i) => { const u = b.turns[i]!; return t.q === u.q && t.a === u.a && alike(t.file, u.file) && alike(t.signed, u.signed); });
+  && a.turns.every((t, i) => { const u = b.turns[i]!; return t.q === u.q && t.a === u.a && paperIn(t.file, u.file) && alike(t.signed, u.signed); });
 
 /** Puts them with the ones that are here. A talk that is in another one, on either side, comes to that one, whatever the two are
- * called. Where it went on differently on each of them, both are kept. `off`: keeping them was turned off in the meantime. */
+ * called. Where it went on differently on each of them, both are kept. Nothing that is here is ever taken out: an older copy
+ * beside it may be open in another tab. `off`: keeping them was turned off in the meantime. */
 export async function putTogether(came: readonly Carried[], { lock, key, place, may }: { lock: Lock; key: Uint8Array; place: Place; may: () => boolean }): Promise<{ put: number; known: number; off: boolean }> {
   const boxes = new Map((await place.all()).map((b) => [b.id, b])), mine = new Map((await listed(key, [...boxes.values()])).talks.map((t) => [t.id, t])), read = new Map<string, Talk | null>(), put = new Set<string>();
   const wordsOf = async (id: string): Promise<Talk | null> => {
@@ -62,16 +69,16 @@ export async function putTogether(came: readonly Carried[], { lock, key, place, 
   for (const { text, id: from, ...head } of came) {
     const is = talkIn(text);
     if (!is) continue;
-    const in_: string[] = [];
-    let here = false;
+    let here = false, older = null as { id: string; n: number } | null;
     for (const m of [...mine.values()].filter((x) => x.q === head.q)) {
       const was = await wordsOf(m.id);
       if (!was) continue;
       if (within(is, was)) { here = true; break; }
-      if (within(was, is)) in_.push(m.id);
+      // The one with its own name, and otherwise the one that went furthest.
+      if (within(was, is) && older?.id !== from && (m.id === from || !older || was.turns.length > older.n)) older = { id: m.id, n: was.turns.length };
     }
     if (here) { known++; continue; }
-    let id = in_.includes(from) ? from : in_[0] ?? (boxes.has(from) ? newId() : from), seen: Bytes | null = in_.length ? boxes.get(id)!.head : null;
+    let id = older?.id ?? (boxes.has(from) ? newId() : from), seen: Bytes | null = older ? boxes.get(id)!.head : null;
     for (;;) {
       const box = await lockTalk(lock, id, head, text);
       if (!box) break;
@@ -83,8 +90,6 @@ export async function putTogether(came: readonly Carried[], { lock, key, place, 
       mine.set(id, { id, ...head });
       read.set(id, is);
       put.add(id);
-      // What it went on from is in it now.
-      for (const old of in_) if (old !== id && same(boxes.get(old)?.head, (await place.all()).find((b) => b.id === old)?.head)) { await place.drop(old); mine.delete(old); boxes.delete(old); put.delete(old); }
       break;
     }
   }

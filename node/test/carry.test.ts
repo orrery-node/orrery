@@ -121,13 +121,44 @@ describe('the talks of two devices together', () => {
     for (const came of [[one(5, [T1, T2]), one(1, [T1])], [one(1, [T1]), one(5, [T1, T2])]]) { const new_ = browser(3); await new_.take(came); assert.deepEqual(await new_.said(), [[T1.a, T2.a]]); }
     const old = browser(4);
     await old.keep(one(1, [T1]), one(2, [T1, T2]), one(3, [T3]));
-    assert.deepEqual([await old.take([one(9, [T1, T2, T3])]), await old.said()], [{ put: 1, known: 0, off: false }, [[T1.a, T2.a, T3.a], [T3.a]]]);
+    assert.deepEqual([await old.take([one(9, [T1, T2, T3])]), await old.said()], [{ put: 1, known: 0, off: false }, [[T1.a, T2.a, T3.a], [T3.a], [T1.a]]], 'it goes on in the one that went furthest, and nothing is taken out');
   });
 
   it('keep the one that has the paper or the signature, when the other has the same words without', async () => {
     const bare = one(1, [T1, T2]), signed = one(2, [{ ...T1, file: { name: 'lease.pdf', text: 'The tenant pays.' } }]), phone = browser(2);
     await phone.keep(signed);
     assert.deepEqual([await phone.take([bare]), phone.kept.size], [{ put: 1, known: 0, off: false }, 2]);
+  });
+
+  it('have one about a paper as it went on, when a later question named somebody the paper does not', async () => {
+    const mark = (name: string, as: string) => ({ kind: 'name', as, show: name, words: [name] }), paper = (...hidden: unknown[]) => ({ name: 'lease.pdf', text: 'The rent is due on the first.', hidden });
+    const first = [{ ...T1, file: paper(mark('Ruth Alder', 'Person A')) }] as unknown as Turn[], later = [{ ...T1, file: paper(mark('Ruth Alder', 'Person A'), mark('Ben Croft', 'Person B')) }, T2] as unknown as Turn[];
+    assert.ok(talkOf(words(...later))!.turns[0]!.file?.hidden?.length === 2, 'the paper keeps both names');
+    for (const names of ['the same', 'another'] as const) {
+      const laptop = browser(1), phone = browser(2), was = one(1, first);
+      await phone.keep(was);
+      await laptop.keep(one(2, later, names === 'the same' ? was.id : newId()));
+      assert.deepEqual(await over(laptop, phone), { put: 1, known: 0, off: false });
+      assert.deepEqual(await phone.said(), [[T1.a, T2.a]], names);
+      assert.deepEqual(await over(phone, laptop), { put: 0, known: 1, off: false });
+    }
+    // Another paper by the same name, or a name kept back here that is not kept back there, is another talk.
+    const laptop = browser(1), phone = browser(2);
+    await phone.keep(one(1, first));
+    await laptop.keep(one(2, [{ ...T1, file: paper(mark('Ben Croft', 'Person A')) }, T2] as unknown as Turn[]));
+    assert.deepEqual(await over(laptop, phone), { put: 1, known: 0, off: false });
+    assert.equal((await phone.all()).length, 2);
+  });
+
+  it('take nothing out: of two copies here the one that went furthest goes on, and the other stays for the tab it may be open in', async () => {
+    const laptop = browser(1), phone = browser(2), older = one(1, [T1]), further = one(2, [T1, T2]);
+    await laptop.keep(older, further);
+    await phone.keep(one(3, [T1, T2, T3]));
+    const head = laptop.kept.get(older.id)!.head;
+    assert.deepEqual(await over(phone, laptop), { put: 1, known: 0, off: false });
+    assert.deepEqual((await laptop.all()).map((t) => [t.id, t.n]), [[further.id, 3], [older.id, 1]]);
+    assert.ok(same(laptop.kept.get(older.id)!.head, head));
+    assert.deepEqual(await over(laptop, phone), { put: 0, known: 2, off: false }, 'and the older one makes no copy of itself over there');
   });
 
   it('have both when it went on differently on each, and no more than both', async () => {
@@ -201,6 +232,15 @@ describe('the page', () => {
   });
   it('has all it needs before the link is used up', () => {
     assert.match(ask, /await Promise\.all\(\[import\('@\/lib\/moved'\), import\('@\/lib\/carry'\)/);
+  });
+  it('gives the focus to what stands in the panel\u2019s place, and takes it from nobody who is writing', () => {
+    assert.match(page, /had\.current && \(!document\.activeElement \|\| document\.activeElement === document\.body\)\) \(said\.current \?\? document\.querySelector<HTMLElement>\('\.talks h3, #try-prompt, #try-more'\)\)\?\.focus/);
+  });
+  it('has a way out for somebody whose passkey is gone, with what came still waiting', () => {
+    assert.match(page, /talks\.stuck && <div className="notes__do"><Stop first="Remove the ones that are here, and stop"/);
+  });
+  it('leaves the question field empty once its question was answered, and as it is when it was not', () => {
+    assert.match(src('components/TryBox.tsx'), /if \(run\?\.paid && askedOf\(run\.before\[0\]\?\.q \?\? run\.q\)\.q === own\.trim\(\)\) setOwn\(''\);/);
   });
   it('says what is true of it', () => {
     assert.match(page, /They are in this browser alone until you take them to another device yourself/);
