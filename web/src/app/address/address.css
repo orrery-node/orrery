@@ -380,6 +380,11 @@
   gap: 8px;
   margin-top: 20px;
 }
+.newl__apps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
 .newl__sign .pill {
   border: 0;
   cursor: pointer;

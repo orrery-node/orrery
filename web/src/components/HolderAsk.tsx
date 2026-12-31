@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { takePasses, type Kept, type Open } from '@/lib/holderpass';
 import { canSign, connectWallet, discoverWallets, signMessage, type StandardWallet } from '@/lib/walletpay';
+import OpenInWallet from './OpenInWallet';
 
 const share = (bp: number) => `${bp / 100}%`;
 
@@ -72,7 +73,7 @@ export default function HolderAsk({ pass, hold }: { pass: Kept | null; hold: (k:
             </button>
           ))}
         </div>
-      ) : looked && <p className="hask__none">No Solana wallet found in this browser. On a phone, open this page inside your wallet&rsquo;s own browser.</p>}
+      ) : looked && <OpenInWallet to="/try" say="hask__none" go="hask__go" otherwise={<>No Solana wallet found in this browser. On a phone, open this page inside your wallet&rsquo;s own browser.</>} />}
       {said && <p className="hask__said" role="alert">{said}</p>}
       <details>
         <summary>Why a pass doesn&rsquo;t say which holder is asking</summary>

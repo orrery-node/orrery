@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { buy, canBuy, dropKey, keepKey, KEPT, keptKeys, listOf, markOf, newKey, NotPaid, signOnly, type Kept, type OnSale, type Step } from '@/lib/keybuy';
 import { keepSigned, listOfKey } from '@/lib/allowance';
 import { connectWallet, discoverWallets, type StandardWallet } from '@/lib/walletpay';
+import OpenInWallet from './OpenInWallet';
 
 const SAYS: Record<Step, string> = { making: 'Making your key\u2026', signing: 'Your wallet is asking\u2026', paying: 'Paying on Solana\u2026', checking: 'Checking what came back\u2026' };
 const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
@@ -158,7 +159,11 @@ export default function KeyShop({ onHave }: { onHave?: () => void }) {
                   </button>
                 ))}
               </div>
-            ) : looked && <p className="keys__none">No Solana wallet found in this browser. On a phone, open this page inside your wallet&rsquo;s own browser.</p>}
+            ) : looked && (
+              <OpenInWallet to="/key" say="keys__none" go="keys__go" otherwise={<>No Solana wallet found in this browser. On a phone, open this page inside your wallet&rsquo;s own browser.</>}>
+                {onHave ? 'Buy the key there, copy it, and paste it here.' : 'The key is then in the wallet\u2019s browser. Copy it from there to use it anywhere else.'}
+              </OpenInWallet>
+            )}
             {trouble}
             <p className="keys__fine">One transfer of USDC on Solana, and nothing to sign up for. The network fee, about 0.000005 SOL, comes from your wallet if it has some SOL and from ours if it doesn&rsquo;t. This site pays for a limited number of answers a day. When they are gone, a key waits for the next day and loses nothing.</p>
             {sale && <p className="keys__fine">Every key bought here is signed with <code>{markOf(sale)}</code>. It is the same for everybody. If you and somebody else see two different ones, this site is telling buyers apart.</p>}

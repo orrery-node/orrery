@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { connectWallet, discoverWallets, signAndSend, type StandardWallet } from '@/lib/walletpay';
 import type { Change, Price } from '@/lib/relist';
+import OpenInWallet from './OpenInWallet';
 
 type Waiting = { hash: string; wallet: string; rows: Change[]; same: number };
 type Stage = 'waiting' | 'signed' | 'live';
@@ -119,7 +120,7 @@ export default function NewList({ node }: { node: string }) {
                 {busy?.name === x.name ? busy.says : `Sign with ${x.name}`}
               </button>
             ))}
-            {!wallets.length && looked && <p className="newl__none">Is it yours? Open this page in the browser of your wallet app, or in one with the wallet installed.</p>}
+            {!wallets.length && looked && <OpenInWallet say="newl__none" go="newl__apps" otherwise="Is it yours? Open this page in the browser of your wallet app, or in one with the wallet installed." />}
           </div>
         )}
         {error && <p className="newl__err" role="alert">{error}</p>}

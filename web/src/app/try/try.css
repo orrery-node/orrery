@@ -276,6 +276,9 @@
   flex-wrap: wrap;
   gap: 8px;
 }
+.hask__none + .hask__go {
+  margin-top: 14px;
+}
 .hask .hask__said {
   margin-top: 12px;
   color: var(--fg);
