@@ -4,7 +4,7 @@ import { Mark } from '@/components/Mark';
 import Elsewhere from '@/components/Elsewhere';
 import KeyShop from '@/components/KeyShop';
 import { NAME } from '@/brand';
-import { LONGEST } from '@/lib/free';
+import { LONGEST } from '@/lib/passon';
 import '../docs/docs.css';
 import '../try/try.css';
 import '../scam/scam.css';
