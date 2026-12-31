@@ -40,6 +40,12 @@ export type RegEntry = {
   manifest: { name: string; region?: string; models?: { id: string }[] } | null;
   problem?: string | null;
   unansweredAt?: number;
+  /** What it says about the model server behind it, and since when that one does not answer. */
+  upstream?: 'up' | 'down';
+  downAt?: number;
+  /** When it was last asked whether it is there, and whether that is done twice a minute (lib/seen). */
+  askedAt?: number;
+  often?: boolean;
   /** When its address was last asked who it is. */
   checkedAt?: number;
   account: { registeredAt: bigint; settled: bigint; active: boolean; lastSettledAt?: bigint; endpoint?: string; nodeKey?: { toBytes(): Uint8Array } };
@@ -101,6 +107,9 @@ export type GenesisRow = {
   team: boolean;
   /** When it was last asked, and whether its operator closed its listing. */
   checkedAt?: number;
+  often?: boolean;
+  /** Since when it does not answer, where that is known. */
+  offSince?: number;
   closed?: boolean;
 };
 
@@ -127,7 +136,9 @@ export function genesisRows(entries: readonly RegEntry[], demoPaid: Map<string, 
     live: up(e),
     newcomer: isNewcomer(e.account.registeredAt, nowMs),
     team: team.includes(e.address),
-    ...(e.checkedAt ? { checkedAt: e.checkedAt } : {}),
+    ...(e.askedAt || e.checkedAt ? { checkedAt: Math.max(e.askedAt ?? 0, e.checkedAt ?? 0) } : {}),
+    ...(e.often ? { often: true } : {}),
+    ...(e.unansweredAt ? { offSince: e.unansweredAt } : {}),
     ...(e.account.active ? {} : { closed: true }),
   }));
 }

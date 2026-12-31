@@ -52,6 +52,8 @@ export type ProviderEntry = {
   lan?: { url: string; listed: string } | null;
   /** What the node's /health last said about its model server; unset until checked or for nodes that do not say. */
   upstream?: 'up' | 'down';
+  /** Since when it says that the model server does not answer. */
+  downAt?: number;
   /** How long the node's /health took to answer, and when, at the last check that got an answer. */
   healthMs?: number;
   /** The models that cannot use tools there, as its /health says, or as it said when it turned such a request away. */
@@ -62,6 +64,8 @@ export type ProviderEntry = {
    * not said, and is asked one at a time. */
   room?: number;
   healthAt?: number;
+  /** When this router last asked for its /health, answered or not. */
+  askedAt?: number;
   /** The enclaves behind this node whose models it sells and cannot read, each a seller of its own (behind.ts). */
   behind?: ProviderEntry[];
   /** On such a seller: whose enclave it is, and the release its image was built at. */
@@ -169,6 +173,22 @@ export function rpcLeftOutLine(n: number): string {
 /** How often a router asks one node which other nodes it names (/orrery/known), and how many nodes it asks per refresh. */
 export const KNOWN_EVERY_MS = 10 * 60_000;
 export const KNOWN_READS = 32;
+
+/** How often a router that reads the list from Solana seldom asks the nodes that were off whether they are back. */
+export const LOOK_AGAIN_SECS = 120;
+
+/** What an address says when it answers for a node that is not there: the page of whatever stands in front of it, or the
+ * node it is reached through saying that it has gone. */
+async function notItself(r: Response): Promise<string> {
+  let why: unknown;
+  try {
+    why = ((await r.json()) as { error?: { message?: unknown } } | null)?.error?.message;
+  } catch {
+    why = null;
+  }
+  const said = typeof why === 'string' ? why.replace(/[\u0000-\u001f\u007f-\u009f\s]+/g, ' ').trim().slice(0, 120) : '';
+  return `not answering: its address says ${r.status}${said ? ` (${said})` : ''}`;
+}
 
 /** How long a node's address on this router's own network is passed over after it stopped answering there. */
 export const LAN_DOWN_MS = 5 * 60_000;
@@ -352,54 +372,7 @@ export class Registry {
         } catch {
           return;
         }
-        // A node on this router's own network is reached there: the same node (the manifest it serves there must still
-        // match the hash on chain, and its wire key the node key's signature), only nearer.
-        const listed = p.endpoint;
-        const near = p.active ? this.lanUrl(address, p.nodeKey) : null;
-        if (near) {
-          addLanNode(near);
-          p = { ...p, endpoint: near };
-        }
-        const prev = this.entries.get(address);
-        const same = prev && prev.account.manifestHash.equals(p.manifestHash) && prev.account.endpoint === p.endpoint && prev.manifest && Date.now() - prev.checkedAt < 10 * 60_000;
-        const entry: ProviderEntry = same ? { ...prev!, account: p } : { address, account: p, manifest: null, problem: null, checkedAt: Date.now(), tee: null };
-        // A rebuilt entry keeps what this router last saw of the node's health while it is still at the same address: the
-        // next health check is up to half a minute away, and a node known to be down must stay skipped until then.
-        if (!same && prev && prev.account.endpoint === p.endpoint) {
-          entry.upstream = prev.upstream;
-          entry.healthMs = prev.healthMs;
-          if (prev.noTools) entry.noTools = prev.noTools;
-          if (prev.room) entry.room = prev.room;
-          entry.healthAt = prev.healthAt;
-          entry.unansweredAt = prev.unansweredAt;
-        }
-        if (!same && p.active) {
-          try {
-            const r = await fetchNode(`${p.endpoint.replace(/\/$/, '')}/v1/manifest`, { timeoutMs: 4_000 });
-            const bytes = Buffer.from(await r.arrayBuffer());
-            if (!manifestHash(bytes).equals(p.manifestHash)) throw new Error('manifest does not match the hash on chain');
-            const m = checkManifest(JSON.parse(bytes.toString('utf8')));
-            if (m.authority !== p.authority.toBase58()) throw new Error('manifest names another wallet');
-            entry.manifest = holdersFirstView(m);
-            entry.listedManifest = holdersFirstNow(m) || m.holderHours || modelsFirstPending(m) ? m : undefined;
-          } catch (err) {
-            entry.problem = (err as Error).message;
-          }
-        }
-        entry.lan = near ? { url: near, listed } : null;
-        entry.tee = await this.checkTee(entry);
-        entry.teeAt = Date.now();
-        entry.behind = await this.checkBehind(entry);
-        this.keepOnRecord(address, p.nodeKey.toBase58());
-        // A node that showed a signed wire key before and has none now is asked again on every refresh, not only when
-        // its listing changes: until then nothing goes to it in the clear.
-        if (p.active && (!same || (!entry.wire && this.pins.has(p.nodeKey.toBase58())))) {
-          const w = await this.wireKey(p, entry.manifest?.inside === true);
-          entry.wire = w?.key ?? null;
-          entry.wireMlkem = w?.mlkem ?? null;
-          entry.wireInside = !!w?.inside;
-        }
-        this.entries.set(address, entry);
+        this.entries.set(address, await this.read(address, p));
       }),
     );
     for (const k of [...this.entries.keys()]) if (!seen.has(k)) this.entries.delete(k);
@@ -407,6 +380,76 @@ export class Registry {
     if (this.lanBeacons) setLanNodes([...this.entries.values()].flatMap((e) => (e.lan ? [e.lan.url] : [])));
     this.lanUnsigned = unsigned;
     this.refreshedAt = Date.now();
+  }
+
+  /** Asks the nodes that did not answer when the list was last read once more, with what Solana said of them then, so one
+   * that is back is used again without waiting for the next reading. It reads nothing from Solana. The ones that are back
+   * come back by address. */
+  async lookAgain(): Promise<string[]> {
+    const off = [...this.entries.values()].filter((e) => e.account.active && (e.problem || !e.manifest));
+    const back = await Promise.all(off.map(async (was) => {
+      const now = await this.read(was.address, was.lan ? { ...was.account, endpoint: was.lan.listed } : was.account);
+      // The list may have been read again meanwhile, and what it says is newer.
+      if (this.entries.get(was.address) !== was) return null;
+      this.entries.set(was.address, now);
+      return now.manifest && !now.problem ? was.address : null;
+    }));
+    return back.filter((a): a is string => !!a);
+  }
+
+  /** One node, from its account: its price list held to the hash there, its keys and its enclave. */
+  private async read(address: string, p: ProviderAccount): Promise<ProviderEntry> {
+    // A node on this router's own network is reached there: the same node (the manifest it serves there must still
+    // match the hash on chain, and its wire key the node key's signature), only nearer.
+    const listed = p.endpoint;
+    const near = p.active ? this.lanUrl(address, p.nodeKey) : null;
+    if (near) {
+      addLanNode(near);
+      p = { ...p, endpoint: near };
+    }
+    const prev = this.entries.get(address);
+    const same = prev && prev.account.manifestHash.equals(p.manifestHash) && prev.account.endpoint === p.endpoint && prev.manifest && Date.now() - prev.checkedAt < 10 * 60_000;
+    const entry: ProviderEntry = same ? { ...prev!, account: p } : { address, account: p, manifest: null, problem: null, checkedAt: Date.now(), tee: null };
+    // A rebuilt entry keeps what this router last saw of the node's health while it is still at the same address: the
+    // next health check is up to half a minute away, and a node known to be down must stay skipped until then.
+    if (!same && prev && prev.account.endpoint === p.endpoint) {
+      entry.upstream = prev.upstream;
+      entry.downAt = prev.downAt;
+      entry.askedAt = prev.askedAt;
+      entry.healthMs = prev.healthMs;
+      if (prev.noTools) entry.noTools = prev.noTools;
+      if (prev.room) entry.room = prev.room;
+      entry.healthAt = prev.healthAt;
+      entry.unansweredAt = prev.unansweredAt;
+    }
+    if (!same && p.active) {
+      try {
+        const r = await fetchNode(`${p.endpoint.replace(/\/$/, '')}/v1/manifest`, { timeoutMs: 4_000 });
+        if (!r.ok) throw new Error(await notItself(r));
+        const bytes = Buffer.from(await r.arrayBuffer());
+        if (!manifestHash(bytes).equals(p.manifestHash)) throw new Error('manifest does not match the hash on chain');
+        const m = checkManifest(JSON.parse(bytes.toString('utf8')));
+        if (m.authority !== p.authority.toBase58()) throw new Error('manifest names another wallet');
+        entry.manifest = holdersFirstView(m);
+        entry.listedManifest = holdersFirstNow(m) || m.holderHours || modelsFirstPending(m) ? m : undefined;
+      } catch (err) {
+        entry.problem = (err as Error).message;
+      }
+    }
+    entry.lan = near ? { url: near, listed } : null;
+    entry.tee = await this.checkTee(entry);
+    entry.teeAt = Date.now();
+    entry.behind = await this.checkBehind(entry);
+    this.keepOnRecord(address, p.nodeKey.toBase58());
+    // A node that showed a signed wire key before and has none now is asked again on every refresh, not only when
+    // its listing changes: until then nothing goes to it in the clear.
+    if (p.active && (!same || (!entry.wire && this.pins.has(p.nodeKey.toBase58())))) {
+      const w = await this.wireKey(p, entry.manifest?.inside === true);
+      entry.wire = w?.key ?? null;
+      entry.wireMlkem = w?.mlkem ?? null;
+      entry.wireInside = !!w?.inside;
+    }
+    return entry;
   }
 
   /** Every listing on chain. Many RPCs refuse getProgramAccounts (it reads the whole program); when this one does and
@@ -725,6 +768,7 @@ export class Registry {
         this.watch.set(e.address, rec);
         rec.checks += 1;
         const h = (await fetchNode(`${e.account.endpoint.replace(/\/$/, '')}/health`, { timeoutMs: this.healthWaitMs }).then((r) => (r.ok ? r.json() : (drop(r), null))).catch(() => null)) as { upstream?: string; enclave?: string; slots?: unknown; holderSlots?: unknown; atOnce?: unknown; noTools?: unknown } | null;
+        e.askedAt = Date.now();
         if (!h) {
           e.unansweredAt ??= Date.now();
           if (e.lan && !this.lanDownFor(e.address)) {
@@ -738,6 +782,8 @@ export class Registry {
         e.healthMs = Date.now() - t0;
         e.healthAt = Date.now();
         if (h.upstream === 'up' || h.upstream === 'down') e.upstream = h.upstream;
+        if (h.upstream === 'down') e.downAt ??= Date.now();
+        else e.downAt = undefined;
         if (h.enclave === 'up' || h.enclave === 'down') e.enclaveUp = h.enclave;
         e.holderSlots = keptSlots(h);
         e.room = roomSaid(h);

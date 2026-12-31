@@ -6,7 +6,7 @@ import { mkdirSync } from 'node:fs';
 import { Connection, Keypair, PublicKey, Transaction, sendAndConfirmTransaction } from '@solana/web3.js';
 import { firstAsk, whatItSaw, type Asked, type Said } from './firstask';
 import { inGenesisWeek, POOL_OPEN, TEAM_NODES } from './genesis-rows';
-import { cappedHeaders, newcomerHeaders, HEARD_FOR_MS, newcomersToAsk, OWN_OUT, PRESS_OUT, ROUND_MS, someoneNew } from './newcomers';
+import { cappedHeaders, forgetGone, newcomerHeaders, HEARD_FOR_MS, newcomersToAsk, OWN_OUT, PRESS_OUT, ROUND_MS, someoneNew } from './newcomers';
 import { RATE, wavOf } from './hear';
 import { holders } from './holderpool';
 import { NotNow, type Look } from './notnow';
@@ -328,8 +328,9 @@ async function start(): Promise<Demo | null> {
   setInterval(() => void running.sweeper?.(), DEMO_SWEEP_MS).unref();
   // A payout that did not go through is tried again with the next round; while none is due this reads nothing.
   setInterval(() => void greet(d, met).then(payday), ROUND_MS).unref();
-  // A node the hourly reading has just found is asked within the minute. This looks only at what is already in memory.
-  setInterval(() => { if (someoneNew(due(d), met)) void greet(d, met); }, 60_000).unref();
+  // A node the hourly reading has just found, or one that is back, is asked within the minute. This looks only at what is
+  // already in memory.
+  setInterval(() => { forgetGone(met, d.registry.usable()); if (someoneNew(due(d), met)) void greet(d, met); }, 60_000).unref();
   // A model left out because its server turned the site's question away is asked again when its time has come.
   setInterval(() => d.notNow.look(d.registry.usable()), 60_000).unref();
   return d;

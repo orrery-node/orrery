@@ -16,7 +16,7 @@ export const LOOK_AGAIN_MS = 10 * 60_000;
 export const LEFT_AT_MOST_MS = 60 * 60_000;
 
 /** A model that is left out for every question, and the first of the site's own that was turned away. */
-export type Away = { model: string; since: number };
+export type Away = { model: string; since: number; /** The node said so itself (lib/seen). */ down?: true };
 
 type State = { off: boolean; wait: number; next: number; since?: number };
 type Shown = { address: string; manifest: { models: readonly { id: string }[] } | null };

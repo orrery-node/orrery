@@ -1,5 +1,5 @@
 // GET /api/node/<listing>: whether the network reaches a node, for an uptime monitor or a script. 200 while it is on, 503
-// while it is off or its model server turns every question away (lib/standing). It answers from the list the site checks once an hour.
+// while it is off or its model server gives no answers (lib/standing). It answers from what the site's own router saw last.
 import { genesis } from '@/lib/genesis';
 import { monitorAnswer, standing } from '@/lib/standing';
 import { validAddress } from '@/lib/wallet';

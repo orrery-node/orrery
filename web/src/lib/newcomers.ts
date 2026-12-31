@@ -125,6 +125,13 @@ export function someoneNew(due: readonly { address: string }[], met: ReadonlySet
   return due.some((n) => !met.has(n.address));
 }
 
+/** Forgets that a node was asked once it is gone, so one that comes back is asked within the minute and not at the next
+ * round. `here`: the nodes the router can use. */
+export function forgetGone(met: Set<string>, here: readonly Node[]): void {
+  const there = new Set(here.filter(up).map((e) => e.address));
+  for (const a of met) if (!there.has(a)) met.delete(a);
+}
+
 /** What one press on /try may cost ($0.005), and the size it is worked out from: the site's facts, the question, a
  * node's own instructions to its model, and the 1,000 tokens the answer may take. A model that thinks first spends some
  * of those on it: at 400, one answer in eight was cut off, and now and then one that was all thinking said nothing. */

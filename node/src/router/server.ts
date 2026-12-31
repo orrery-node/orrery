@@ -56,7 +56,7 @@ import { apiKeyOf, TaskBook, taskFromKey } from './tasks.ts';
 import { privateJobsLine, privateJobsSealedLine, privateOnlySpendLine, noPrivateJobsLine, privateSinceLine } from '../spend.ts';
 import { AgentBook, agentBlocked, agentFromKey, agentQuoteLine, strictestWeights } from './agents.ts';
 import { privateFitAt, privateModelRows, privateOnlyModelRows, asksKeepPlace, holderOnlyModelRows, holderPriceNews, holderPriceQuoteLine, holderQuoteLine, holderSlotsQuoteLine, ROUTES, applyAlias, burning, openTo, parseCeiling, parseModel, rank, Stats, stripWeights, underCeiling, weightsFit, weightsQuoteLine, weightsRefusal, stripRoot, rootFits, rootRefusal, privateRootRefusal, rootQuoteLine, type Alias, type Candidate, type Ceiling, type Route, type WeightsAsk, nearFirst, stripNear, nearQuoteLine, holderModelRows, weightsModelRows, type WeightsFitAt, rootModelRows, type RootFitAt, holderOnlyQuoteLine, holderOnlyRefusal, keptForHoldersRefusal, earliestAt, nodeOpensToAllAt, opensToAllAt, lanOnlyRefusal, LAN_ONLY_NOT_LISTENING, stripHolder, stripLan, lanQuoteLine, lanModelRows, lanOnlyGone, lanJustListening, operatorFirst, tiedAtTop, TIEBREAK_ROUTES } from './policy.ts';
-import { modelOpenedLine, openedLine, Registry, rpcLeftOutLine, type ProviderEntry } from './registry.ts';
+import { LOOK_AGAIN_SECS, modelOpenedLine, openedLine, Registry, rpcLeftOutLine, type ProviderEntry } from './registry.ts';
 import { consolePage } from './console.ts';
 import { AnthropicStream, anthropicError, toMessage, toOpenAI, type Chunk } from './anthropic.ts';
 import { ResponsesStream, responsesToChat } from './responses.ts';
@@ -577,6 +577,7 @@ export class Router {
   /** What a node last said it sees of this router, asked through the proxy. Null with no proxy, or before asking. */
   private farSide: { node: string; address: string; also: string[]; givenAway: string | null; line: string; checkedAt: number } | null = null;
   private burnTimer: NodeJS.Timeout | null = null;
+  private lookTimer: NodeJS.Timeout | null = null;
   private inflight = new Map<string, bigint>();
   /** Vouchers on their way to nodes: each is handed over right after its answer, without holding the answer up. */
   private handing = new Set<Promise<unknown>>();
@@ -934,6 +935,12 @@ export class Router {
     void this.o.registry.checkBurnsFromConfig().catch(() => undefined);
     this.burnTimer = setInterval(() => void this.o.registry.checkBurnsFromConfig().catch(() => undefined), 5 * 60_000);
     this.healthTimer = setInterval(() => void this.o.registry.checkHealth().catch(() => undefined), (this.o.healthSecs ?? 30) * 1000);
+    // A reading of the list asks every node who it is. Where that is seldom, the ones that were off are asked in between.
+    if ((this.o.refreshSecs ?? DEFAULT_REFRESH_SECS) > LOOK_AGAIN_SECS) {
+      this.lookTimer = setInterval(() => void this.o.registry.lookAgain().then((back) => {
+        for (const a of back) this.log(`${this.o.registry.entries.get(a)?.manifest?.name ?? a.slice(0, 6)} answers again`);
+      }, () => undefined), LOOK_AGAIN_SECS * 1000);
+    }
     this.server = createServer((req, res) => void this.handle(req, res));
     await listenOn(this.server, this.o.port, this.o.host ?? '127.0.0.1', 'router');
     if (this.o.relayPort !== undefined) await this.startRelay(this.o.relayPort, this.o.relayHost);
@@ -1418,6 +1425,7 @@ export class Router {
     if (this.timer) clearInterval(this.timer);
     if (this.forgetTimer) clearInterval(this.forgetTimer);
     if (this.healthTimer) clearInterval(this.healthTimer);
+    if (this.lookTimer) clearInterval(this.lookTimer);
     if (this.lanTimer) clearTimeout(this.lanTimer);
     this.stopLanAnnounce();
     this.lan?.close();

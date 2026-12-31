@@ -3,7 +3,7 @@ import { createServer, type IncomingHttpHeaders } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { addressIn, AGAIN_MS, firstAsk, MISSED_MS, NOT_AN_ADDRESS, REREAD_MS, REREADS_A_DAY, whatItSaw, type Asked, type Listing, type World } from '../../web/src/lib/firstask.ts';
-import { newcomersToAsk, OWN_OUT, someoneNew } from '../../web/src/lib/newcomers.ts';
+import { forgetGone, newcomersToAsk, OWN_OUT, someoneNew } from '../../web/src/lib/newcomers.ts';
 import { busySaid, nodeFullSaid } from '../src/router/server.ts';
 
 // A node that has just been listed is asked its first question when its operator presses for it on /run, instead of
@@ -287,7 +287,10 @@ describe('the demo\u2019s own question', () => {
     assert.equal(someoneNew(due([]), new Set([key('A')])), true);
     assert.equal(someoneNew(due([]), new Set([key('A'), key('B')])), false);
     assert.equal(someoneNew(due([{ provider: key('A'), at: now }, { provider: key('B'), at: now }]), new Set()), false);
-    assert.match(src('lib/demo.ts'), /if \(someoneNew\(due\(d\), met\)\) void greet\(d, met\); \}, 60_000\)/);
+    const met = new Set([key('A'), key('B'), key('C')]), here = (k: string, more = {}) => ({ address: key(k), account: { registeredAt: 1n }, ...more });
+    forgetGone(met, [here('A'), here('B', { unansweredAt: now })]);
+    assert.deepEqual([...met], [key('A')], 'one that is gone, or does not answer, is asked again once it is back');
+    assert.match(src('lib/demo.ts'), /forgetGone\(met, d\.registry\.usable\(\)\); if \(someoneNew\(due\(d\), met\)\) void greet\(d, met\); \}, 60_000\)/);
   });
 });
 

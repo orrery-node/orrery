@@ -9,9 +9,12 @@ export type Standing = {
   state: 'on' | 'off' | 'closed';
   /** When it was last asked, in ms; null when nobody has asked yet. */
   checkedAt: number | null;
+  /** It is asked twice a minute, and since when it does not answer. */
+  often?: true;
+  offSince?: number;
   /** It is on, and the model server behind it turns questions away: with which of its models, whether that is all of them,
    * and since when. */
-  turned?: { models: string[]; all: boolean; since: number };
+  turned?: { models: string[]; all: boolean; since: number; /** The node said itself that it is not there. */ down?: true };
   /** The Genesis pool: in or not, what is left to do, and what one share is as things stand. Null for the team's nodes and
    * outside the week. */
   pool: { in: boolean; text: string; each: number | null; until: number } | null;
@@ -27,7 +30,9 @@ export function standing(rows: readonly GenesisRow[], address: string, tokens: n
     name: r.name,
     state,
     checkedAt: r.checkedAt ?? null,
-    ...(gone.length ? { turned: { models: gone.map((a) => a.model), all: r.models.every((m) => gone.some((a) => a.model === m)), since: Math.min(...gone.map((a) => a.since)) } } : {}),
+    ...(r.often ? { often: true as const } : {}),
+    ...(state === 'off' && r.offSince ? { offSince: r.offSince } : {}),
+    ...(gone.length ? { turned: { models: gone.map((a) => a.model), all: r.models.every((m) => gone.some((a) => a.model === m)), since: Math.min(...gone.map((a) => a.since)), ...(gone.every((a) => a.down) ? { down: true as const } : {}) } } : {}),
     pool: p && { in: p.in, text: p.text, each, until: GENESIS_WEEK.to },
   };
 }

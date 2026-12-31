@@ -65,8 +65,8 @@ export default function NetworkBoard({ rows, landed, at }: { rows: BoardRow[]; l
   ].sort((x, y) => y.at - x.at).slice(0, SHOWN), [answers, landed, rows]);
 
   const top = Math.max(1, ...rows.map((r) => Number(r.paidUnits)));
-  const up = rows.filter((r) => r.live).length;
-  const quick = rows.filter((r) => r.live && r.firstWordMs !== null).sort((a, b) => a.firstWordMs! - b.firstWordMs!)[0];
+  const up = rows.filter((r) => r.live && !r.mute).length;
+  const quick = rows.filter((r) => r.live && !r.mute && r.firstWordMs !== null).sort((a, b) => a.firstWordMs! - b.firstWordMs!)[0];
 
   return (
     <section className="nt" aria-label="Every node on the network">
@@ -126,12 +126,12 @@ export default function NetworkBoard({ rows, landed, at }: { rows: BoardRow[]; l
                         <td>
                           <button className="nt__node" aria-expanded={isOpen} onClick={(e) => { e.stopPropagation(); toggle(); }}>
                             <span className="nt__name">
-                              <i className={r.live ? 'nt__up-dot is-live' : 'nt__up-dot'} aria-hidden="true" />
+                              <i className={r.live && !r.mute ? 'nt__up-dot is-live' : 'nt__up-dot'} aria-hidden="true" />
                               {r.name}
                               {r.enclave && <span className="nt__tag">enclave</span>}
                               {r.team ? <span className="nt__tag">team</span> : r.newcomer && r.live ? <span className="nt__tag">first week</span> : null}
                             </span>
-                            <span className="nt__meta">{r.live ? r.way ?? `listed ${day(r.listedAt)}` : 'off right now'}</span>
+                            <span className="nt__meta">{!r.live ? 'off right now' : r.mute ? 'its model is not answering right now' : r.way ?? `listed ${day(r.listedAt)}`}</span>
                           </button>
                         </td>
                         <td className="nt__hide-s nt__serves">

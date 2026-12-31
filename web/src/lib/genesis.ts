@@ -7,6 +7,7 @@ import { doors } from './doors';
 import { genesisRows, lending, paidByDemo, POOL_WALLET, waysIn, type GenesisRow, type RegEntry } from './genesis-rows';
 import { poolKept, type Pool } from './pool';
 import { providers } from './providers';
+import { asSeen, notAnswering } from './seen';
 
 export { GENESIS_SHARED, GENESIS_WEEK, nextShare, OPERATOR_CAP, place, POOL_BPS, POOL_OPEN, POOL_WALLET, poolNow, weekStage } from './genesis-rows';
 export type { GenesisRow } from './genesis-rows';
@@ -25,8 +26,8 @@ export async function genesis(nowMs = Date.now()): Promise<Genesis> {
   const demoPaid = d ? paidByDemo(d.channels.list()) : null;
   try {
     const registry = await providers<{ entries: Map<string, RegEntry> }>(url);
-    const entries = [...registry.entries.values()], open = (await within(doors(entries, nowMs).catch(() => null), 1500)) ?? new Map();
-    const away = new Map(entries.map((e) => [e.address, d ? d.notNow.away(e.address) : []] as const).filter(([, a]) => a.length));
+    const entries = asSeen([...registry.entries.values()], d?.registry.entries), open = (await within(doors(entries, nowMs).catch(() => null), 1500)) ?? new Map();
+    const away = new Map(entries.map((e) => [e.address, notAnswering(e, d ? d.notNow.away(e.address) : [])] as const).filter(([, a]) => a.length));
     return { checked: true, at, rows: genesisRows(entries, demoPaid, nowMs), demoRead: !!demoPaid, pool, ways: waysIn(entries, open), lending: lending(open), away, free: placesNow(d && d.listings, entries.length), keys: new Map(entries.flatMap((e) => (e.account.nodeKey ? [[e.address, Buffer.from(e.account.nodeKey.toBytes()).toString('hex')] as const] : []))) };
   } catch {
     return { checked: false, at, rows: [], demoRead: !!demoPaid, pool, ways: new Map(), lending: null, away: new Map(), free: d ? d.listings.left() : null, keys: new Map() };

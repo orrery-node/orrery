@@ -95,12 +95,14 @@ function Now({ s, address }: { s: Standing; address: string }) {
     <section className="addr__now" aria-label="Right now">
       <div className="addr__state">
         <h2><i className={s.state === 'on' && !turned?.all ? 'is-on' : undefined} aria-hidden="true" />{turned?.all ? 'On, and its model is not answering' : s.state === 'on' ? 'On the network' : s.state === 'off' ? 'Off right now' : 'Taken off the network'}</h2>
-        {s.state === 'on' && !turned?.all && <p>It answered the last check{at}. Every node is checked once an hour.</p>}
-        {turned && (turned.all
+        {s.state === 'on' && !turned?.all && <p>It answered the last check{at}. Every node is checked {s.often ? 'twice a minute' : 'once an hour'}.</p>}
+        {turned && (turned.down
+          ? <p>The node is there, and since {since} it says that the model server behind it does not answer. So this site sends nobody to it until it does, and looks twice a minute.</p>
+          : turned.all
           ? <p>The node takes a question, and since {since} the model server behind it has turned every one away. So this site sends nobody to it, and asks again by itself, an hour apart at most, until it answers one.</p>
           : <p>Its model server has turned questions with {turned.models.join(', ')} away since {since}. Until it answers one, this site offers only its other models.</p>)}
         {turned && <p className="addr__small">Is it yours? Ask the model server something on the computer it runs on. One that is still loading its model, has run out of memory or has gone to sleep looks like this from here.</p>}
-        {s.state === 'off' && <p>It did not answer the last check{at}. Is it yours? Type this on the computer it runs on, and the same node comes back:</p>}
+        {s.state === 'off' && <p>It did not answer the last check{at}{s.offSince ? `, nor any since ${when(s.offSince / 1000)}` : ''}. Is it yours? Type this on the computer it runs on, and the same node comes back:</p>}
         {s.state === 'closed' && <p>Its operator closed the listing, so no router asks it. This line on the same computer brings it back:</p>}
         {s.state !== 'on' && (
           <div className="addr__cmd">
