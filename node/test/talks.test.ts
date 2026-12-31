@@ -311,7 +311,7 @@ describe('the page that keeps them', () => {
   it('has the key only while the list is open', () => {
     assert.match(page, /unlocked\.current\.key\.fill\(0\)/);
     assert.match(page, /else setList\(null\);\n  \}, \[none\]\);/, 'a question locks it again');
-    assert.match(page, /if \(going\.current \|\| now\.current !== lock\) key\.fill\(0\);/);
+    assert.match(page, /if \(going\.current \|\| now\.current !== lock \|\| closed\.current !== since\) key\.fill\(0\);/);
   });
   it('has a way out for whoever lost the passkey, and takes two presses for what can\u2019t be taken back', () => {
     assert.match(page, /talks\.stuck && <div className="notes__do"><Stop first="Remove them and stop"/);

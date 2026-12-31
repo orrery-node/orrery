@@ -209,7 +209,7 @@ export default function TryBox({ mail = false, contract = false, statement = fal
           </div>
         </div>
       )}
-      <Came talks={talks} />
+      <Came talks={talks} beside={!!run} />
       {run && came && panel}
       {!run && (
         <>
@@ -252,7 +252,7 @@ export default function TryBox({ mail = false, contract = false, statement = fal
           <Stays talks={talks} at="before" whole={isAll(file)} />
           <Along fit={near} out={turned} more={notes.length - near.length} onTurn={(t) => setTurned((x) => (x.includes(t) ? x.filter((y) => y !== t) : [...x, t]))} onOpen={() => setWriting(true)} />
           {panel}
-          {talks.list ? <Talks talks={talks} onGone={gone} onClose={() => { talks.close(); requestAnimationFrame(() => mine.current?.focus()); }} /> : <Shut talks={talks} onGone={gone} />}
+          {talks.list ? <Talks talks={talks} onGone={gone} onClose={() => { talks.close(); requestAnimationFrame(() => mine.current?.focus()); }} /> : !talks.came && <Shut talks={talks} onGone={gone} />}
           <div className="ask__foot">
             <p>
               {off

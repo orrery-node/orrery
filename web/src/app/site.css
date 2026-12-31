@@ -811,7 +811,8 @@ p.along {
   line-height: 20px;
   color: var(--fg-3);
 }
-.notes h3:focus {
+.notes h3:focus,
+.notes p:focus {
   outline: none;
 }
 .notes li > span {
@@ -847,7 +848,8 @@ p.along {
   line-height: 20px;
   color: var(--fg-3);
 }
-.notes + article {
+.notes + article,
+.notes + ul {
   margin-top: 24px;
 }
 .notes__do {

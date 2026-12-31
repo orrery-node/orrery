@@ -3,7 +3,7 @@
 import { listed, lockTalk, wordsIn, type Head } from './locked.ts';
 import { SIZES } from './moved.ts';
 import { isTalk, talkOf, type Talk } from './talk.ts';
-import { newId, type Bytes, type Lock, type Place } from './talkplace.ts';
+import { newId, same, type Bytes, type Lock, type Place } from './talkplace.ts';
 
 export type Carried = Head & { id: string; text: string };
 const HEAD = 'Orrery talks 1', ID = /^[0-9a-f]{24}$/;
@@ -20,14 +20,16 @@ export async function pack(talks: readonly Carried[], room = ROOM): Promise<{ te
   for (const { id, at, q, n, file, text } of [...talks].sort((a, b) => b.at - a.at)) {
     const one = JSON.stringify({ id, at, q, n, ...(file ? { file } : {}), text }), bytes = utf8.encode(one);
     if (long + bytes.length > MOST) continue;
-    // Together they are never larger than one by one.
     const size = await pressed(bytes);
     if (used + size > room) continue;
     used += size;
     long += bytes.length;
     some.push(one);
   }
-  return { text: `${HEAD}\n[${some.join(',\n')}]`, n: some.length };
+  const whole = () => `${HEAD}\n[${some.join(',\n')}]`;
+  // Together they are hardly ever larger than one by one.
+  while (some.length > 1 && (await pressed(utf8.encode(whole()))) > room) some.pop();
+  return { text: whole(), n: some.length };
 }
 
 const talkIn = (text: string): Talk | null => { try { return isTalk(text) ? talkOf(text) : null; } catch { return null; } };
@@ -42,37 +44,49 @@ export function carriedIn(text: string): Carried[] | null {
       ? [{ id: t.id, at: t.at!, q: t.q, n: t.n!, ...(typeof t.file === 'string' ? { file: t.file } : {}), text: t.text }] : []));
 }
 
-/** Whether everything in one talk is in the other one, which may have gone on from there. */
-const within = (a: Talk, b: Talk): boolean => a.turns.length <= b.turns.length && a.turns.every((t, i) => t.q === b.turns[i]!.q && t.a === b.turns[i]!.a) && a.also.every((x) => b.also.some((y) => y.text === x.text));
+const alike = (a: unknown, b: unknown): boolean => !a || JSON.stringify(a) === JSON.stringify(b);
+/** Whether everything in one talk is in the other one, which may have gone on from there: every question and answer, the paper it
+ * was about and the signatures. */
+const within = (a: Talk, b: Talk): boolean => a.turns.length <= b.turns.length && a.also.every((x) => b.also.some((y) => y.text === x.text && alike(x.signed, y.signed)))
+  && a.turns.every((t, i) => { const u = b.turns[i]!; return t.q === u.q && t.a === u.a && alike(t.file, u.file) && alike(t.signed, u.signed); });
 
-/** Puts them with the ones that are here. A talk both have stays once, as the one that went on. Where it went on differently on
- * each of them, both are kept. `key` is null where nothing was kept before. */
-export async function putTogether(came: readonly Carried[], { lock, key, place, may }: { lock: Lock; key: Uint8Array | null; place: Place; may: () => boolean }): Promise<{ put: number; known: number }> {
-  const boxes = new Map((await place.all()).map((b) => [b.id, b])), mine = key ? (await listed(key, [...boxes.values()])).talks : [];
-  let put = 0, known = 0;
+/** Puts them with the ones that are here. A talk that is in another one, on either side, comes to that one, whatever the two are
+ * called. Where it went on differently on each of them, both are kept. `off`: keeping them was turned off in the meantime. */
+export async function putTogether(came: readonly Carried[], { lock, key, place, may }: { lock: Lock; key: Uint8Array; place: Place; may: () => boolean }): Promise<{ put: number; known: number; off: boolean }> {
+  const boxes = new Map((await place.all()).map((b) => [b.id, b])), mine = new Map((await listed(key, [...boxes.values()])).talks.map((t) => [t.id, t])), read = new Map<string, Talk | null>(), put = new Set<string>();
+  const wordsOf = async (id: string): Promise<Talk | null> => {
+    if (!read.has(id)) read.set(id, talkIn(await wordsIn(key, boxes.get(id)!).catch(() => '')));
+    return read.get(id)!;
+  };
+  let known = 0;
   for (const { text, id: from, ...head } of came) {
-    // The same answer is the last one in both, whatever the talk is called here.
-    if (mine.some((m) => m.at === head.at && m.n === head.n)) { known++; continue; }
-    const there = boxes.get(from), is = talkIn(text);
-    let id = from, seen: Bytes | null = null;
-    if (there) {
-      const was = key && talkIn(await wordsIn(key, there).catch(() => ''));
-      if (was && is && within(is, was) && !(within(was, is) && head.at > mine.find((m) => m.id === from)!.at)) { known++; continue; }
-      if (was && is && within(was, is)) seen = there.head; else id = newId();
+    const is = talkIn(text);
+    if (!is) continue;
+    const in_: string[] = [];
+    let here = false;
+    for (const m of [...mine.values()].filter((x) => x.q === head.q)) {
+      const was = await wordsOf(m.id);
+      if (!was) continue;
+      if (within(is, was)) { here = true; break; }
+      if (within(was, is)) in_.push(m.id);
     }
+    if (here) { known++; continue; }
+    let id = in_.includes(from) ? from : in_[0] ?? (boxes.has(from) ? newId() : from), seen: Bytes | null = in_.length ? boxes.get(id)!.head : null;
     for (;;) {
       const box = await lockTalk(lock, id, head, text);
       if (!box) break;
       const did = await place.put(box, seen, may);
-      if (did === 'no') return { put, known };
-      // Another tab did something with it a moment ago.
-      if (did === 'other') { id = newId(); seen = null; continue; }
-      if (did === 'gone') { known++; break; }
+      if (did === 'no') return { put: put.size, known, off: true };
+      // Another tab went on with it a moment ago, or took it out: what is there stays as it is, and this one goes beside it.
+      if (did !== 'put') { id = newId(); seen = null; continue; }
       boxes.set(id, box);
-      mine.push({ id, ...head });
-      put++;
+      mine.set(id, { id, ...head });
+      read.set(id, is);
+      put.add(id);
+      // What it went on from is in it now.
+      for (const old of in_) if (old !== id && same(boxes.get(old)?.head, (await place.all()).find((b) => b.id === old)?.head)) { await place.drop(old); mine.delete(old); boxes.delete(old); put.delete(old); }
       break;
     }
   }
-  return { put, known };
+  return { put: put.size, known, off: false };
 }

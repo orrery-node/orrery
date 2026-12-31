@@ -61,7 +61,7 @@ describe('all the talks on their way', () => {
     await laptop.keep(one(1, [T1]));
     const { text } = await pack(await laptop.all());
     for (const secret of [laptop.key, laptop.lock.pub, laptop.lock.cred]) for (const as of ['hex', 'base64'] as const) assert.ok(!text.includes(Buffer.from(secret).toString(as)));
-    assert.deepEqual(await phone.take(carriedIn(text)!), { put: 1, known: 0 });
+    assert.deepEqual(await phone.take(carriedIn(text)!), { put: 1, known: 0, off: false });
     assert.deepEqual([(await listed(phone.key, [...phone.kept.values()])).talks.length, (await listed(laptop.key, [...phone.kept.values()])).shut], [1, 1]);
     assert.equal(laptop.kept.size, 1, 'and stay where they were');
   });
@@ -95,9 +95,9 @@ describe('the talks of two devices together', () => {
     const laptop = browser(1), phone = browser(2);
     await laptop.keep(one(1, [T1]), one(2, [T2]));
     await phone.keep(one(3, [T3]));
-    assert.deepEqual(await over(laptop, phone), { put: 2, known: 0 });
-    assert.deepEqual(await over(phone, laptop), { put: 1, known: 2 });
-    for (let i = 0; i < 2; i++) { assert.deepEqual(await over(laptop, phone), { put: 0, known: 3 }); assert.deepEqual(await over(phone, laptop), { put: 0, known: 3 }); }
+    assert.deepEqual(await over(laptop, phone), { put: 2, known: 0, off: false });
+    assert.deepEqual(await over(phone, laptop), { put: 1, known: 2, off: false });
+    for (let i = 0; i < 2; i++) { assert.deepEqual(await over(laptop, phone), { put: 0, known: 3, off: false }); assert.deepEqual(await over(phone, laptop), { put: 0, known: 3, off: false }); }
     assert.deepEqual([await laptop.said(), await phone.said()], Array.from({ length: 2 }, () => [[T3.a], [T2.a], [T1.a]]));
   });
 
@@ -105,9 +105,29 @@ describe('the talks of two devices together', () => {
     const laptop = browser(1), phone = browser(2), id = newId();
     await laptop.keep(one(1, [T1], id));
     await phone.keep(one(5, [T1, T2], id));
-    assert.deepEqual(await over(laptop, phone), { put: 0, known: 1 }, 'the shorter one comes to nothing');
-    assert.deepEqual(await over(phone, laptop), { put: 1, known: 0 });
+    assert.deepEqual(await over(laptop, phone), { put: 0, known: 1, off: false }, 'the shorter one comes to nothing');
+    assert.deepEqual(await over(phone, laptop), { put: 1, known: 0, off: false });
     assert.deepEqual([await laptop.said(), await phone.said(), laptop.kept.size], [[[T1.a, T2.a]], [[T1.a, T2.a]], 1]);
+  });
+
+  it('have one that was taken over by itself and went on there under another name', async () => {
+    const laptop = browser(1), phone = browser(2);
+    await laptop.keep(one(1, [T1]));
+    await phone.keep(one(5, [T1, T2]));
+    assert.deepEqual(await over(laptop, phone), { put: 0, known: 1, off: false });
+    assert.deepEqual(await over(phone, laptop), { put: 1, known: 0, off: false });
+    assert.deepEqual([await laptop.said(), await phone.said()], [[[T1.a, T2.a]], [[T1.a, T2.a]]]);
+    // Two of them in one go, in either order, and one that is in two of the ones that are here.
+    for (const came of [[one(5, [T1, T2]), one(1, [T1])], [one(1, [T1]), one(5, [T1, T2])]]) { const new_ = browser(3); await new_.take(came); assert.deepEqual(await new_.said(), [[T1.a, T2.a]]); }
+    const old = browser(4);
+    await old.keep(one(1, [T1]), one(2, [T1, T2]), one(3, [T3]));
+    assert.deepEqual([await old.take([one(9, [T1, T2, T3])]), await old.said()], [{ put: 1, known: 0, off: false }, [[T1.a, T2.a, T3.a], [T3.a]]]);
+  });
+
+  it('keep the one that has the paper or the signature, when the other has the same words without', async () => {
+    const bare = one(1, [T1, T2]), signed = one(2, [{ ...T1, file: { name: 'lease.pdf', text: 'The tenant pays.' } }]), phone = browser(2);
+    await phone.keep(signed);
+    assert.deepEqual([await phone.take([bare]), phone.kept.size], [{ put: 1, known: 0, off: false }, 2]);
   });
 
   it('have both when it went on differently on each, and no more than both', async () => {
@@ -116,13 +136,19 @@ describe('the talks of two devices together', () => {
     await phone.keep(one(6, [T1, T4], id));
     for (let i = 0; i < 3; i++) { await over(laptop, phone); await over(phone, laptop); }
     assert.deepEqual([await laptop.said(), await phone.said()], [both, both]);
+    // And when each goes on from there, the two are still two.
+    const [first] = (await phone.all()).filter((t) => t.text.includes(T4.a));
+    await phone.keep(one(8, [T1, T4, T3], first!.id));
+    for (let i = 0; i < 2; i++) { await over(phone, laptop); await over(laptop, phone); }
+    const now = [[T1.a, T4.a, T3.a], [T1.a, T2.a]];
+    assert.deepEqual([await laptop.said(), await phone.said()], [now, now]);
   });
 
   it('lose nothing that is here to a box that doesn\u2019t open, or to another tab', async () => {
     const phone = browser(2), id = newId(), other = browser(3);
     await other.keep(one(1, [T1], id));
     phone.kept.set(id, other.kept.get(id)!);
-    assert.deepEqual(await phone.take([one(2, [T1, T2], id)]), { put: 1, known: 0 });
+    assert.deepEqual(await phone.take([one(2, [T1, T2], id)]), { put: 1, known: 0, off: false });
     assert.equal(phone.kept.size, 2, 'what nobody can read is not written over');
     // Another tab goes on with the same talk while this one is at it.
     const tab = browser(4);
@@ -137,7 +163,7 @@ describe('the talks of two devices together', () => {
   it('stop where keeping them was turned off in the meantime', async () => {
     const phone = browser(2);
     let n = 0;
-    assert.deepEqual(await phone.take([one(1, [T1]), one(2, [T2]), one(3, [T3])], () => ++n < 2), { put: 1, known: 0 });
+    assert.deepEqual(await phone.take([one(1, [T1]), one(2, [T2]), one(3, [T3])], () => ++n < 2), { put: 1, known: 0, off: true });
     assert.equal(phone.kept.size, 1);
   });
 });
@@ -156,8 +182,22 @@ describe('the page', () => {
   it('puts nothing away before somebody has said yes with a passkey', () => {
     assert.match(page, /const receive = [^\n]*setCame\(/);
     assert.equal(page.match(/putIn\(/g)?.length, 2, 'after a passkey was made, and after one was used');
-    assert.match(page, /if \(!opens\(key, lock\)\) throw new Error\(pass\.NOT_IT\);\s+if \(more\) await putIn\(more, lock, key\);/);
-    assert.match(page, /Only if you made that link yourself\. If somebody else sent it to you, the words in them are theirs\./);
+    assert.match(page, /if \(!opens\(key, lock\)\) throw new Error\(pass\.NOT_IT\);\s+if \(more\) await putIn\(more, lock, key\)\.catch/);
+    assert.match(page, /const takeIn = \(\) => void \(lock \? show\(came\) : start\(came\)\);/);
+    assert.match(page, /start: \(\) => start\(\), show: \(\) => show\(\),/, 'the button under an answer is about that answer, and takes nothing else in');
+    assert.match(page, /Do it only if you made that link yourself\. If somebody else sent it to you, the words in them are theirs\./);
+  });
+  it('keeps what a second link brings while the first is put in, and all of it when keeping them is turned off', () => {
+    assert.match(page, /if \(did\.off\) return;[^]{0,120}setCame\(\(c\) => \{ const rest = c\?\.filter\(\(t\) => !some\.includes\(t\)\)/);
+  });
+  it('opens no list somebody has closed in the meantime, and leaves no key behind', () => {
+    assert.match(page, /if \(going\.current \|\| now\.current !== lock \|\| closed\.current !== since\) key\.fill\(0\);/);
+    assert.match(page, /const close = \(\) => \{ closed\.current\+\+;/);
+    assert.match(page, /closed\.current\+\+; unlocked\.current\?\.key\.fill\(0\); \};/);
+  });
+  it('can be searched while more of them come in', () => {
+    assert.match(page, /\}, \[looking, list\.talks\]\);/);
+    assert.match(page, /const r = words\.get\(named\(t\)\), why = r \? match\(r, look\) : null;/);
   });
   it('has all it needs before the link is used up', () => {
     assert.match(ask, /await Promise\.all\(\[import\('@\/lib\/moved'\), import\('@\/lib\/carry'\)/);
