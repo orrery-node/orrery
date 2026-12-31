@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { Keypair, VersionedTransaction } from '@solana/web3.js';
 import { Prepaid } from '../src/desk/prepaid.ts';
 import { signerOf } from '../src/keys.ts';
+import type { DeskEvent } from '../src/desk/carry.ts';
 import * as seal from '../src/seal.ts';
 import { Charge, toHeader } from '../src/x402.ts';
 
@@ -39,7 +40,7 @@ export async function appSite(says: (asked: Asked) => string[] | null = () => ['
       const words = says(q), line = (v: unknown) => `${JSON.stringify(v)}\n`, box = (v: unknown) => line({ t: 'box', d: seal.encrypt(o.key, seal.padFrame(JSON.stringify(v))).toString('base64') });
       if (!words) { desk.back(body.pass); return new Response(line({ t: 'error', error: 'No computer answered in time. Try again in a minute.' })); }
       desk.answered(body.pass);
-      return new Response(words.map((w) => box({ choices: [{ delta: { content: w }, finish_reason: null }] })).join('') + box({ choices: [{ delta: {}, finish_reason: 'stop' }] }) + line({ t: 'paid', model: q.model, cost: '0.0002' }));
+      return new Response(line({ t: 'reading' }) + line({ t: 'node', name: node.name, address, outside: false, ms: 40 }) + words.map((w) => box({ choices: [{ delta: { content: w }, finish_reason: null }] })).join('') + box({ choices: [{ delta: {}, finish_reason: 'stop' }] }) + line({ t: 'paid', model: q.model, provider: { address, name: node.name }, outside: false, inputTokens: 9, outputTokens: 5, cost: '0.0002', ttftMs: 40, totalMs: 1_200 } satisfies DeskEvent));
     },
     keys: async () => json(200, await desk.state()),
     async sell(body: string, payment: string | null): Promise<Response> {

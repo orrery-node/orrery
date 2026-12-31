@@ -102,7 +102,7 @@ export default function KeyShop({ onHave }: { onHave?: () => void }) {
         <section className="keys__box" aria-label="Your key">
           <h2>Your key, {left < mine.answers ? <>{count(left)} of {count(mine.answers)} answers left</> : <>good for {count(mine.answers)} answers</>}</h2>
           <Line text={mine.line} label="your key" />
-          {left < mine.answers && <p>The others went to apps you gave them to from this browser.</p>}
+          {left < mine.answers && <p>The others were used on this site or went to apps you gave them to, from this browser.</p>}
           <p>Keep it like a password. This site can&rsquo;t show it to you again, because it never had it.{mine.transaction && <> <a href={`https://solscan.io/tx/${mine.transaction}`} rel="noopener noreferrer" target="_blank">The payment</a> is on Solana.</>}</p>
           <div className="keys__go">
             <a className="pill" href={file} download="orrery-key.txt">Save as a file</a>
@@ -110,6 +110,8 @@ export default function KeyShop({ onHave }: { onHave?: () => void }) {
           </div>
         </section>
         <section className="keys__use" aria-label="How to use it">
+          <h3>Right here, in this browser</h3>
+          <p>Ask on <a href="/try">the question page</a>. When your free questions are over, the next one goes on your key by itself.</p>
           <h3>An address on your computer for every AI tool you have</h3>
           <Line text={`npx -y orrery-node router --key ${mine.line}`} label="the command for your tools" />
           <h3>One question in a terminal</h3>

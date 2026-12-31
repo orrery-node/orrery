@@ -1,0 +1,60 @@
+// A key on this site's own question pages. The free questions go first. When the site turns one away because they are used
+// up, the very same box goes once more with a number of the key that is kept in this browser (lib/keybuy), and the site hands
+// it to the desk that sold the key. Nothing is sealed again, and the site can't open it this time either.
+//   A number is off the key when its answer has come, and stays on it when none did.
+import { keyAtHand, listOfKey, spendOne, type AtHand } from './allowance.ts';
+import type { SentPass } from './holderday.ts';
+
+type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+type Fetch = (url: string, init: { method: string; headers: Record<string, string>; body: string }) => Promise<Response>;
+
+/** The larger of the two boxes a question comes in, in characters (LONG_BYTES in lib/sealbox, which the page loads only to seal). */
+export const LARGEST_BOX = 21_884;
+/** Numbers that turn out to be used are passed over, so many for one question: a terminal with the same key uses them too. */
+export const PASSED_OVER = 20;
+export const MOSTLY_USED = `${PASSED_OVER} answers of your key in a row were used somewhere else already. Ask again to try others.`;
+
+export class KeyBook {
+  private at: { line: string; pass: SentPass } | null = null;
+  /** Without a store there is no key: a box on another website uses nobody's. */
+  constructor(private store: Store | null, private chance: () => number = Math.random) {}
+
+  held(): AtHand | null {
+    return this.store ? keyAtHand(this.store) : null;
+  }
+  /** Whether the question that is out went with a number of a key. */
+  get using(): boolean {
+    return this.at !== null;
+  }
+  /** Its answer has come. What is left of that key. */
+  answered(): AtHand | null {
+    const at = this.at;
+    this.at = null;
+    if (!at) return null;
+    spendOne(this.store, at.line, at.pass);
+    return { line: at.line, left: listOfKey(this.store, at.line)?.length ?? 0, total: Number(at.line.split('-')[1]) };
+  }
+  /** `get` asks the way everybody does. `plain` is the way there with nothing put beside the question. */
+  through(get: Fetch, plain: Fetch = get): Fetch {
+    return async (url, init) => {
+      this.at = null;
+      const free = await get(url, init);
+      if (free.status !== 429 || !this.held()) return free;
+      const body = JSON.parse(init.body) as Record<string, unknown>;
+      // A photo and a recording are more than one answer of a key pays for, and the box says by its length what it is.
+      if (((body.sealed as { box?: string } | undefined)?.box?.length ?? Infinity) > LARGEST_BOX) return free;
+      for (let i = 0; i < PASSED_OVER; i++) {
+        const key = this.held();
+        if (!key) return free;
+        const list = listOfKey(this.store, key.line)!, pass = list[Math.floor(this.chance() * list.length)]!;
+        const r = await plain(url, { ...init, body: JSON.stringify({ ...body, pass: { i: pass.i, o: pass.o, paid: true } }) });
+        if (r.status !== 409) {
+          this.at = { line: key.line, pass };
+          return r;
+        }
+        spendOne(this.store, key.line, pass);
+      }
+      return Response.json({ error: MOSTLY_USED }, { status: 409 });
+    };
+  }
+}

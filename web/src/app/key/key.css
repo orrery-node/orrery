@@ -40,7 +40,8 @@
   flex-direction: column;
   gap: 20px;
 }
-.keyp .keys h2 {
+.keyp .keys h2,
+.keys--in h2 {
   margin: 0;
   font-size: 20px;
   line-height: 28px;
@@ -205,6 +206,14 @@
 .keys__use h3:not(:first-child) {
   margin-top: 16px;
 }
+/* The shop inside another page: the window an app opened, and the question box. */
+.keys.keys--in {
+  grid-template-columns: minmax(0, 1fr);
+  margin-top: 0;
+}
+.keys--in .keys__box {
+  padding: 16px;
+}
 @media (max-width: 860px) {
   .keys {
     grid-template-columns: minmax(0, 1fr);
@@ -212,4 +221,80 @@
   .keyn__all {
     grid-template-columns: repeat(5, minmax(0, 1fr));
   }
+}
+
+/* The key beside a question: what is left of it, or where to get one when the free questions are over */
+.kask {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 16px;
+  margin-top: 24px;
+  padding-top: 24px;
+  border-top: 1px solid var(--line);
+  font-size: 15px;
+  line-height: 24px;
+  color: var(--fg-2);
+}
+.kask p {
+  margin: 0;
+  max-width: 62ch;
+}
+.kask > p b {
+  font-weight: 500;
+  color: var(--green);
+}
+.kask a {
+  color: var(--fg);
+  text-decoration: underline;
+  text-decoration-color: var(--line-2);
+  text-underline-offset: 4px;
+}
+.kask--open {
+  flex-direction: column;
+  align-items: stretch;
+}
+.kask h3 {
+  margin: 0 0 -8px;
+  font-size: 17px;
+  line-height: 24px;
+  font-weight: 500;
+  color: var(--fg);
+}
+.kask__go {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.kask__paste {
+  display: grid;
+  gap: 8px;
+  max-width: 560px;
+}
+.kask__paste label {
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--fg-3);
+}
+.kask__paste div {
+  display: flex;
+  gap: 8px;
+}
+.kask__paste input {
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+  background: var(--well);
+  color: var(--fg);
+  font: 16px/1 var(--mono);
+}
+.kask__paste input:focus-visible {
+  outline: 2px solid var(--violet);
+  outline-offset: 2px;
+}
+.kask .kask__said {
+  color: #ffbd7a;
 }

@@ -12,6 +12,7 @@ import { inSeconds } from '@/lib/newcomers';
 import Also from './Also';
 import { AddBill, AddContract, AddFile, AddMail, AddResults, AddStatement, FileName } from './Attach';
 import HolderAsk from './HolderAsk';
+import KeyAsk from './KeyAsk';
 import KeptBack, { WhatItRead } from './KeptBack';
 import LookedUp from './LookedUp';
 import ReadOn from './ReadOn';
@@ -45,7 +46,7 @@ export default function TryBox({ mail = false, contract = false, statement = fal
   const [own, setOwn] = useState('');
   const [model, setModel] = useState<string | null>(first);
   const [more, setMore] = useState(''), [all, setAll] = useState(false);
-  const { run, busy, error, missed, status, elapsed, file, over, addFile, addFiles, bring, back, linked, notLinked, addMonths, turnAround, addWords, addTalks, addPasted, removeFile, keepBack, paste: pasteLong, ask: send, follow, other, alone, handOver, clear, pass, hold } = useAsk(start, first);
+  const { run, busy, error, missed, status, elapsed, file, over, addFile, addFiles, bring, back, linked, notLinked, addMonths, turnAround, addWords, addTalks, addPasted, removeFile, keepBack, paste: pasteLong, ask: send, follow, other, alone, handOver, clear, pass, hold, key, dry, goOnWithKey, lookKey } = useAsk(start, first);
   const box = useRef<HTMLDivElement>(null), now = useRef<HTMLDivElement>(null), go = useRef<HTMLButtonElement>(null), pen = useRef<HTMLButtonElement>(null);
 
   // Every talk stays in this browser, locked, for whoever set a passkey up for that.
@@ -196,6 +197,9 @@ export default function TryBox({ mail = false, contract = false, statement = fal
   /** The box is out, and the node goes through all of it before its first word. */
   const reading = !!run?.reading && !run.node;
 
+  // The key in this browser goes on where the free questions stop, and a follow-up that waited is no longer in its field.
+  const keyAsk = <KeyAsk mine={key} waits={dry} from={status?.keys?.[0] ?? null} busy={busy} onHave={lookKey} onAsk={() => void goOnWithKey().then((ok) => { if (ok) setMore(''); })} />;
+
   const panel = writing && (noted || came) && (
     <Notes notes={notes} came={came} kept={kept} onKeep={keep} onClose={() => { setWriting(false); requestAnimationFrame(() => pen.current?.focus()); }} onCame={(take) => { if (take) keep((n) => joined(n, came!).all); setCame(null); }} />
   );
@@ -276,6 +280,7 @@ export default function TryBox({ mail = false, contract = false, statement = fal
             {noted && !writing && <button ref={pen} type="button" className="ask__open" onClick={() => setWriting(true)}>{notes.length ? `Your ${notes.length === 1 ? 'note' : `${notes.length} notes`}` : 'What it should know about you'}</button>}
             <Link href="/app" className="onphone">Keep it on your phone</Link>
           </div>
+          {!dry && keyAsk}
           <HolderAsk pass={pass} hold={hold} />
         </>
       )}
@@ -337,7 +342,7 @@ export default function TryBox({ mail = false, contract = false, statement = fal
               <p>
                 <Link href={`/address/${run.paid.provider.address}`}>{run.paid.provider.name}</Link>
                 {run.paid.outside ? ', a computer we don\u2019t run, ' : ', a node we run, '}
-                keeps all of it. The program took $0. Your browser sealed the question to it, so this site never saw what you asked{isAll(run.file) ? ' or your talks' : run.file ? ' or the file' : ''}, and that computer can&apos;t see who did.{run.both && ' There are two locks on the question, X25519 and ML-KEM-768, so a copy somebody keeps today stays shut even if one is broken later.'} A follow-up goes to it alone.
+                keeps all of it. The program took $0. Your browser sealed the question to it, so this site never saw what you asked{isAll(run.file) ? ' or your talks' : run.file ? ' or the file' : ''}, and that computer can&apos;t see who did.{run.both && ' There are two locks on the question, X25519 and ML-KEM-768, so a copy somebody keeps today stays shut even if one is broken later.'} A follow-up goes to it alone.{run.key && <> This answer came off your key, {run.key.left.toLocaleString('en-US')} of {run.key.total.toLocaleString('en-US')} left.</>}
                 {run.paid.channel && (
                   <> The money is locked for it on Solana in <a className="num" href={`https://solscan.io/account/${run.paid.channel.address}`} target="_blank" rel="noopener noreferrer">{short(run.paid.channel.address)}</a>, ${run.paid.channel.signed} signed to it so far.</>
                 )}
@@ -361,6 +366,7 @@ export default function TryBox({ mail = false, contract = false, statement = fal
           {error} {missed && <button type="button" className="ask__retry" disabled={busy} onClick={() => { setModel(null); void send(onceMore(missed.q, notes, turned), null); }}>{missed.model ? 'Ask any other model' : 'Ask again'}</button>} {alone && <button type="button" className="ask__retry" disabled={busy} onClick={() => { setMore(''); void handOver().then((ok) => { if (ok) setAway(false); }); }}>Let another computer read the talk and go on</button>} {run && <button type="button" className="ask__retry" onClick={again}>Start over</button>}
         </p>
       )}
+      {dry && keyAsk}
     </div>
   );
 }

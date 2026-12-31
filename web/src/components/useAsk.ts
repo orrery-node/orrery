@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Alone, askSealed, Said, type Lines, type Past } from '@/lib/asksealed';
 import { PassBook, type Kept } from '@/lib/holderpass';
+import { LISTS, type AtHand } from '@/lib/allowance';
+import { KeyBook } from '@/lib/keyask';
 import { attachWords, isAll, PASTE_CHARS, PASTED, type Attached } from '@/lib/attach';
 import type { Carried } from '@/lib/carry';
 import type { Page } from '@/lib/itself';
@@ -19,8 +21,10 @@ import { showPhoto } from './showPhoto';
 type Node = { name: string; address: string; outside: boolean };
 /** What a computer said to a question that another one was asked after it. */
 export type Answer = { text: string; paid: Paid; signed?: Signature | null };
-export type Run = { before: Past['turns']; also: Answer[]; q: string; file: Attached | null; asking: Node | null; reading: boolean; /** Sealed to both of its keys. */ both: boolean; node: (Node & { sealed: Sealing; ms: number }) | null; text: string; paid: Paid | null; /** Where this site says more, when the question was about it. */ pages?: Page[]; /** The day it is from, when it came out of a file. */ opened?: string; /** Which opening of a talk on this page it was. */ nth?: number; /** The locked box it came out of, in this browser. */ kept?: { id: string; head: Uint8Array<ArrayBuffer> }; /** Not from a file, but by a link from another device. */ came?: true; /** By the computer that answered. */ signed?: Signature | null; /** What the signatures in an opened file came to: the other computers' first, then each answer's. */ vouched?: Vouch[] };
-export type Status = { online: boolean; /** The computer that would write down a recording now. */ hears?: Listener; providers?: number; spentToday?: string; cap?: string; newModels?: string[]; /** How long each model usually takes to begin, in milliseconds. */ waits?: Record<string, number>; next?: { name: string; address: string; model: string } | null };
+/** What a question was asked with, to ask it once more. */
+type Asking = [q: string, model: string | null, from: Run | null, again: Run | null, over: boolean];
+export type Run = { /** It was paid for with a key: what is left of that one. */ key?: AtHand | null; before: Past['turns']; also: Answer[]; q: string; file: Attached | null; asking: Node | null; reading: boolean; /** Sealed to both of its keys. */ both: boolean; node: (Node & { sealed: Sealing; ms: number }) | null; text: string; paid: Paid | null; /** Where this site says more, when the question was about it. */ pages?: Page[]; /** The day it is from, when it came out of a file. */ opened?: string; /** Which opening of a talk on this page it was. */ nth?: number; /** The locked box it came out of, in this browser. */ kept?: { id: string; head: Uint8Array<ArrayBuffer> }; /** Not from a file, but by a link from another device. */ came?: true; /** By the computer that answered. */ signed?: Signature | null; /** What the signatures in an opened file came to: the other computers' first, then each answer's. */ vouched?: Vouch[] };
+export type Status = { online: boolean; /** The computer that would write down a recording now. */ hears?: Listener; providers?: number; spentToday?: string; cap?: string; /** What a key costs here, when some are for sale. */ keys?: { answers: number; usd: string }[]; newModels?: string[]; /** How long each model usually takes to begin, in milliseconds. */ waits?: Record<string, number>; next?: { name: string; address: string; model: string } | null };
 
 /** An answer that came some other way than through useAsk, as a run that a follow-up can go on from. */
 export const runOf = (q: string, { text, paid }: Answer, both = false): Run => ({ before: [], also: [], q, file: null, asking: null, reading: false, both, node: { ...paid.provider, outside: paid.outside, sealed: paid.sealed, ms: paid.ttftMs ?? 0 }, text, paid });
@@ -55,6 +59,12 @@ export function useAsk(start: /** An answer that is there already, to go on from
   useEffect(() => { taken.current = !!run || busy || !!file || opening; }, [run, busy, file, opening]);
   const [pass, setPass] = useState<Kept | null>(null);
   const book = useRef<PassBook | null>(null);
+  /** What is left of the key in this browser, which is used when the free questions are over. */
+  const [key, setKey] = useState<AtHand | null>(null);
+  const keys = useRef<KeyBook | null>(null);
+  /** A question the site turned away because the free ones are over, with no key here to go on with. */
+  const [dry, setDry] = useState<Asking | null>(null);
+  const lookKey = () => setKey(keys.current?.held() ?? null);
   const look = () => fetch(about ? `/api/try?about=${encodeURIComponent(about)}` : '/api/try').then((r) => r.json()).then(setStatus);
 
   useEffect(() => {
@@ -64,6 +74,12 @@ export function useAsk(start: /** An answer that is there already, to go on from
     try { if (!onPage) store = window.localStorage; } catch { /* a browser that stores nothing */ }
     book.current = new PassBook(store);
     setPass(book.current.held());
+    keys.current = new KeyBook(store);
+    lookKey();
+    // Bought, used or put away in another tab.
+    const other = (e: StorageEvent) => { if (e.key === LISTS || e.key === null) lookKey(); };
+    window.addEventListener('storage', other);
+    return () => window.removeEventListener('storage', other);
   }, []);
 
   useEffect(() => {
@@ -234,6 +250,10 @@ export function useAsk(start: /** An answer that is there already, to go on from
   /** The same question, sealed anew to a computer that has not answered it. What the others said stays on the page. */
   const other = () => (run?.paid && !run.before.length ? send(run.q, null, null, run) : Promise.resolve(false));
 
+  /** The question that was turned away, now that there is a key to go on with. */
+  const goOnWithKey = () => (dry ? send(...dry) : Promise.resolve(false));
+  const plain = (url: string, init: { method: string; headers: Record<string, string>; body: string }) => fetch(url, onPage ? { ...init, headers: { ...init.headers, [BOX_HEADER]: '1' } } : init);
+
   /** Whether it was answered. A follow-up that was not leaves the conversation as it stood, and so does a second asking. */
   async function send(q: string, model: string | null, from: Run | null, again: Run | null = null, over = false): Promise<boolean> {
     if (!q.trim() || busy) return false;
@@ -244,6 +264,7 @@ export function useAsk(start: /** An answer that is there already, to go on from
     setError(null);
     setMissed(null);
     setAlone(null);
+    setDry(null);
     t0.current = Date.now();
     setElapsed(0);
     let settled = false;
@@ -255,7 +276,9 @@ export function useAsk(start: /** An answer that is there already, to go on from
       else if (past) past.turns = past.turns.map((t) => (t.file && t.file === about ? { ...t, file: now } : t));
       setRun({ before: past?.turns ?? [], also, q: q.trim(), file: along, asking: null, reading: false, both: false, node: null, text: '', paid: null, vouched: from?.vouched });
       await askSealed(q.trim(), model, (e) => {
-        if (e.t === 'paid') { settled = true; book.current?.answered(); }
+        let off: AtHand | null = null;
+        // One question uses one of the two: a holder's pass that was no good today is not spent on what a key paid for.
+        if (e.t === 'paid') { settled = true; if (keys.current?.using) off = keys.current.answered(); else book.current?.answered(); }
         if (!here()) return;
         if (e.t === 'about') setRun((x) => x && { ...x, pages: e.pages });
         else if (e.t === 'asking') setRun((x) => x && { ...x, asking: { name: e.name, address: e.address, outside: e.outside }, reading: false, both: false, node: null, text: '', signed: null });
@@ -264,10 +287,10 @@ export function useAsk(start: /** An answer that is there already, to go on from
         else if (e.t === 'node') setRun((x) => x && { ...x, node: { name: e.name, address: e.address, outside: e.outside, sealed: e.sealed, ms: e.ms }, text: '' });
         else if (e.t === 'text') setRun((x) => x && { ...x, text: x.text + e.d });
         else if (e.t === 'paid') {
-          setRun((x) => x && { ...x, paid: e });
-          setStatus((s) => (s ? { ...s, spentToday: e.spentToday } : s));
+          setRun((x) => x && { ...x, paid: e, key: off });
+          if (!off) setStatus((s) => (s ? { ...s, spentToday: e.spentToday } : s));
         }
-      }, book.current!.through((url, init) => fetch(url, onPage ? { ...init, headers: { ...init.headers, [BOX_HEADER]: '1' } } : init)), past, along, not, await lines?.());
+      }, keys.current!.through(book.current!.through(plain), plain), past, along, not, await lines?.());
       if (!here()) return true;
       if (!settled) throw new Error('The answer broke off. Ask again.');
       setFile(null);
@@ -277,11 +300,13 @@ export function useAsk(start: /** An answer that is there already, to go on from
       setError(e instanceof TypeError ? 'The request did not reach the site. Try again in a moment.' : (e as Error).message);
       setRun((x) => from ?? again ?? (x?.text ? x : null));
       if (from && (over || e instanceof Alone)) setAlone(q.trim());
+      if (e instanceof Said && e.status === 429 && !onPage && !keys.current?.using) setDry([q, model, from, again, over]);
       // What the site said no to, it says no to again: five questions in ten minutes, say.
       if (!from && !again && !(e instanceof Said && e.status < 500)) setMissed({ q: q.trim(), model });
       return false;
     } finally {
       setPass(book.current?.held() ?? null);
+      lookKey();
       if (here()) setBusy(false);
     }
   }
@@ -291,6 +316,7 @@ export function useAsk(start: /** An answer that is there already, to go on from
     setError(null);
     setMissed(null);
     setAlone(null);
+    setDry(null);
     look().catch(() => undefined);
   };
 
@@ -300,5 +326,5 @@ export function useAsk(start: /** An answer that is there already, to go on from
     setPass(book.current?.held() ?? null);
   };
 
-  return { run, busy: busy || opening, error, missed, status, elapsed, file, over, addFile, addFiles, bring, back, linked, notLinked: () => setLinked(null), addMonths, turnAround, addWords, addTalks, addPasted, removeFile: () => setFile(null), keepBack, paste, ask, follow, other, alone, handOver, clear, pass, hold };
+  return { run, busy: busy || opening, error, missed, status, elapsed, file, over, addFile, addFiles, bring, back, linked, notLinked: () => setLinked(null), addMonths, turnAround, addWords, addTalks, addPasted, removeFile: () => setFile(null), keepBack, paste, ask, follow, other, alone, handOver, clear, pass, hold, key, dry: !!dry, goOnWithKey, lookKey };
 }
