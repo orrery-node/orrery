@@ -4,10 +4,13 @@ import { Mark } from '@/components/Mark';
 import Elsewhere from '@/components/Elsewhere';
 import KeyShop from '@/components/KeyShop';
 import { NAME } from '@/brand';
+import { LONGEST } from '@/lib/free';
 import '../docs/docs.css';
 import '../try/try.css';
 import '../scam/scam.css';
 import './key.css';
+
+const IN = `${LONGEST.question / 1_024} KB`, OUT = `${LONGEST.answer.toLocaleString('en-US')} tokens`;
 
 export const metadata: Metadata = {
   title: `A private AI key the seller never sees — ${NAME}`,
@@ -42,6 +45,28 @@ export default function Key() {
         <p className="d-lead">Pay once for a number of private answers. The key is made in this browser and works like any other: in a terminal, in the AI tools you have, on a server. This site can tell that an answer was paid for, and not with which key.</p>
 
         <KeyShop />
+
+        <section className="scam__looks" aria-label="What one answer is">
+          <h2><span className="lead">What one answer is.</span> All of it, before you pay.</h2>
+          <dl>
+            <div>
+              <dt>Any model of the network</dt>
+              <dd>GLM-5.4, Kimi K3.1 Pro, MiniMax M4, DeepSeek and <Link href="/models">the rest of them</Link>. An answer counts one, whichever model gives it.</dd>
+            </div>
+            <div>
+              <dt>{IN} in, {OUT} out</dt>
+              <dd>A question can be around 2,500 words, with the talk so far and any file counted in. An answer can be around 700, and what the model thinks first takes up part of that.</dd>
+            </div>
+            <div>
+              <dt>Wherever an AI&apos;s address can be typed in</dt>
+              <dd>A terminal, your own program with the OpenAI SDK, a chat app that lets you choose where it asks. A coding agent sends whole projects with every step, and those don&apos;t fit in {IN}.</dd>
+            </div>
+            <div>
+              <dt>No date on it</dt>
+              <dd>Use one today and the next one in summer. A key is good for as long as this site answers.</dd>
+            </div>
+          </dl>
+        </section>
 
         <section className="scam__looks" aria-label="How it works">
           <h2><span className="lead">Signed without being read.</span> The way it stays yours.</h2>

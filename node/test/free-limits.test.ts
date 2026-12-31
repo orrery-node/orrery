@@ -71,6 +71,11 @@ describe('a program that asks too soon', () => {
 describe('the limits in numbers', () => {
   it('are the ones the route keeps to', () => {
     const l = limitsAt(NOON, 12_345n);
+    // What the page that sells keys says of one answer, in words: around 2,500 in and 700 out.
+    const key = readFileSync(new URL('../../web/src/app/key/page.tsx', import.meta.url), 'utf8');
+    assert.match(key, /<dt>\{IN\} in, \{OUT\} out<\/dt>/);
+    assert.deepEqual([l.questionBytes, l.answerTokens], [16_384, 1_000]);
+    assert.match(key, /around 2,500 words[^<]*around 700,/);
     assert.deepEqual(l, {
       questions: 5, minutes: 10, per: 'address', questionBytes: 16_384, answerTokens: 1_000,
       programs: { cap: '0.300000', spentToday: '0.012345' }, dayStartsAgain: '2026-12-28T00:00:00.000Z', says: 'https://orrerynode.com/docs#free',
