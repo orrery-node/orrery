@@ -16,11 +16,13 @@ const MEMO = new PublicKey('MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr');
 /** Checks a wallet adds to what it signs, to protect the person signing: the transfer is undone when it would do something
  * else than the wallet showed. How many there are, and whether they stand before the transfer or after it, is up to the wallet. */
 const LIGHTHOUSE = new PublicKey('L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95');
+/** Which of that program's instructions only look: all but the first two, which write to an account of its own. */
+const LOOKS = (data: Uint8Array) => data.length > 0 && data[0] >= 2 && data[0] <= 17;
 export const USDC_DECIMALS = 6;
 /** What a payment may use of the network, and the most the desk pays on top of the fee for its two signatures. */
 const MOST_COMPUTE = 400_000n, MOST_PRIORITY = 10_000n;
 /** The same for a payment of a dollar or more: a wallet that raises the price of what it signs is still taken. */
-const DOLLAR = 1_000_000n, MOST_PRIORITY_DOLLAR = 100_000n;
+const DOLLAR = 1_000_000n, MOST_PRIORITY_DOLLAR = 100_000n, MOST_FEE = 10_000n + MOST_PRIORITY_DOLLAR;
 /** What the standard's own client asks for. A transfer and a memo take about half of it. */
 const COMPUTE = 20_000;
 /** A transaction on Solana is at most this long, and in base64 it is a third longer. */
@@ -158,10 +160,24 @@ export type Payment = {
   units: bigint;
   /** The payer's own signature: the same payment always has the same one. */
   mark: string;
+  /** A check of the payer's wallet names this desk's own key. */
+  named: boolean;
 };
 
+/** What the parts of a payment are, for the log of whoever runs the desk: each program, the first byte of what it is told, and
+ * whether the desk's key is in it. It names no wallet. */
+export function partsOf(header: string): string {
+  try {
+    const raw = (fromHeader(header) as { payload?: { transaction?: string } }).payload!.transaction!, m = VersionedTransaction.deserialize(Buffer.from(raw, 'base64')).message, known = new Map([[COMPUTE_BUDGET, 'compute'], [TOKEN_PROGRAM, 'token'], [MEMO, 'memo'], [LIGHTHOUSE, 'check']].map(([k, n]) => [(k as PublicKey).toBase58(), n as string]));
+    return m.compiledInstructions.slice(0, 40).map((ix) => { const id = m.staticAccountKeys[ix.programIdIndex]?.toBase58() ?? '?'; return `${known.get(id) ?? id}${id === MEMO.toBase58() ? '' : ` ${ix.data[0] ?? 'empty'}`}${ix.accountKeyIndexes.includes(0) ? ' with this desk in it' : ''}`; }).join(', ');
+  } catch {
+    return 'it can\u2019t be read';
+  }
+}
+
 /** The one payment in a request, or in words what is wrong with it. Nothing is signed before all of this holds: the desk
- * signs only for the network fee, so its key may stand in no instruction, and the one transfer has to be the one it asked for. */
+ * signs only for the network fee, so its key may stand in no instruction but one that only looks, as a wallet's checks do, and
+ * the one transfer has to be the one it asked for. */
 export function readPayment(header: string | null, want: { amount: bigint; mint: PublicKey; seller: PublicKey; network: string; costs?: string }): Payment | string {
   const p = fromHeader(header) as { x402Version?: unknown; accepted?: Partial<Terms>; payload?: { transaction?: unknown } } | null, raw = p?.payload?.transaction;
   if (p?.x402Version !== 2 || typeof raw !== 'string' || !/^[A-Za-z0-9+/]+=*$/.test(raw)) return 'that is not a payment of x402 version 2';
@@ -175,7 +191,10 @@ export function readPayment(header: string | null, want: { amount: bigint; mint:
   if (m.header.numRequiredSignatures !== 2 || !keys[0].equals(want.seller) || keys[1].equals(want.seller)) return 'the payment has to be signed by the payer and, for the network fee, by this desk, and by nobody else';
   const payer = keys[1], ixs = m.compiledInstructions;
   if (tx.signatures.length !== 2 || !ed25519Verify(payer.toBytes(), m.serialize(), tx.signatures[1])) return 'the payer has not signed it';
-  if (ixs.some((ix) => ix.programIdIndex === 0 || ix.accountKeyIndexes.includes(0) || ix.accountKeyIndexes.some((i) => i >= keys.length))) return 'this desk pays the network fee and nothing else, so its key may stand in no part of the payment';
+  const checks = (ix: (typeof ixs)[number]) => keys[ix.programIdIndex].equals(LIGHTHOUSE), named = ixs.some((ix) => ix.accountKeyIndexes.includes(0));
+  if (ixs.some((ix) => ix.programIdIndex >= keys.length || ix.accountKeyIndexes.some((i) => i >= keys.length))) return 'the payment names accounts that are not in it';
+  if (ixs.some((ix) => checks(ix) && !LOOKS(ix.data))) return 'a wallet\'s checks may be in the payment, and nothing else of that program';
+  if (ixs.some((ix) => ix.programIdIndex === 0 || (ix.accountKeyIndexes.includes(0) && !checks(ix)))) return 'this desk pays the network fee and nothing else, so its key may stand in no part of the payment';
   // By what each part is for and not by where it stands: a wallet puts its own checks among them.
   const of = (program: PublicKey) => ixs.filter((ix) => keys[ix.programIdIndex].equals(program)), strange = ixs.find((ix) => ![COMPUTE_BUDGET, TOKEN_PROGRAM, MEMO, LIGHTHOUSE].some((k) => keys[ix.programIdIndex].equals(k)));
   if (strange) return `the payment has a part for ${keys[strange.programIdIndex].toBase58()}, and only a transfer, a memo and a wallet's own checks may be in it`;
@@ -192,10 +211,10 @@ export function readPayment(header: string | null, want: { amount: bigint; mint:
   if (!at[3].equals(payer)) return 'the transfer is not signed by the payer';
   const units = d.readBigUInt64LE(1);
   if (units < want.amount) return `the transfer is of $${usdOf(units)}, less than ${want.costs ?? 'an answer costs'}`;
-  return { tx, payer, units, mark: bs58.encode(tx.signatures[1]) };
+  return { tx, payer, units, mark: bs58.encode(tx.signatures[1]), named };
 }
 
-type Chain = Pick<Connection, 'getLatestBlockhash' | 'getGenesisHash' | 'simulateTransaction' | 'sendRawTransaction' | 'getSignatureStatuses' | 'isBlockhashValid'>;
+type Chain = Pick<Connection, 'getLatestBlockhash' | 'getGenesisHash' | 'getMultipleAccountsInfo' | 'simulateTransaction' | 'sendRawTransaction' | 'getSignatureStatuses' | 'isBlockhashValid'>;
 /** `unknown`: the transfer was sent and Solana could not be asked about it, so whoever paid may well have paid. */
 export type Settled = { signature: string } | { why: string } | { unknown: string };
 /** The desk pays the fee of each transfer, 0.00001 SOL, and cannot. */
@@ -256,11 +275,26 @@ export class Charge {
   /** Nothing was charged: the same payment may be sent with the next try. */
   free(p: Payment): void { this.used.delete(p.mark); }
 
+  /** The desk's own wallet and the account its USDC is in. */
+  private accounts(): PublicKey[] {
+    return [this.o.wallet.publicKey, pda.ata(this.o.wallet.publicKey, this.o.mint, TOKEN_PROGRAM)];
+  }
+
   /** Why the payment would not go through right now, or null. Asked before any node works for it. */
   async trouble(p: Payment): Promise<string | null> {
-    const said = await this.o.conn.simulateTransaction(p.tx, { sigVerify: false, commitment: 'confirmed' }).catch(() => null);
+    // On Solana whoever signs for the fee signs for every part that names them. So when one does, Solana is asked what the desk
+    // has before and what it would have after, and the desk signs only when nothing but the fee is gone.
+    const own = this.accounts(), before = p.named ? await this.o.conn.getMultipleAccountsInfo(own, 'confirmed').catch(() => null) : null;
+    const said = p.named && !before ? null : await this.o.conn.simulateTransaction(p.tx, { sigVerify: false, commitment: 'confirmed', ...(p.named ? { accounts: { encoding: 'base64' as const, addresses: own.map((k) => k.toBase58()) } } : {}) }).catch(() => null);
     if (!said) return 'Solana could not be asked whether the payment would go through';
-    if (!said.value.err) return null;
+    if (!said.value.err) {
+      if (!before) return null;
+      const [wallet, purse] = said.value.accounts ?? [], usdc = (d: Uint8Array | undefined) => (d && d.length >= 72 ? Buffer.from(d).readBigUInt64LE(64) : 0n);
+      const kept = !!wallet && !!purse && BigInt(wallet.lamports) + MOST_FEE >= BigInt(before[0]?.lamports ?? 0) && usdc(Buffer.from(purse.data[0], 'base64')) >= usdc(before[1]?.data) + p.units;
+      if (kept) return null;
+      this.o.log?.('a payment was not signed: this desk would not have had all of it, or would have lost more than the network fee');
+      return 'this desk would pay more than the network fee for it';
+    }
     const err = JSON.stringify(said.value.err), logs = (said.value.logs ?? []).join('\n');
     // Said of the transaction as a whole and not of a part of it, these are about the wallet that pays the fee.
     if (said.value.err === 'AccountNotFound' || said.value.err === 'InsufficientFundsForFee') return NO_SOL;

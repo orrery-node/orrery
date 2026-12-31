@@ -15,11 +15,14 @@ import { buy, canBuy, dropKey, keepKey, keptKeys, listOf, markOf, newKey, NotPai
 
 const MINT = Keypair.generate().publicKey, NET = 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp', SELLER = Keypair.generate(), HOST = 'desk.example.com', SITE = deskAt(HOST);
 
+/** An account on Solana with this much USDC in it. */
+const purse = (units: bigint) => { const b = Buffer.alloc(165); b.writeBigUInt64LE(units, 64); return b; };
 /** The desk behind the site, on a stand-in for Solana, reached the way the page and a terminal reach it. */
 async function shop(amount = 20_000n, chain: Record<string, unknown> = {}, log: (line: string) => void = () => undefined) {
   const sent: VersionedTransaction[] = [], heard: string[] = [], conn = {
     getLatestBlockhash: async () => ({ blockhash: Keypair.generate().publicKey.toBase58(), lastValidBlockHeight: 9 }),
-    simulateTransaction: async () => ({ value: { err: null, logs: [] } }),
+    getMultipleAccountsInfo: async () => [{ lamports: 1_000_000 }, { data: purse(0n) }],
+    simulateTransaction: async (_: unknown, c: { accounts?: unknown }) => ({ value: { err: null, logs: [], accounts: c.accounts ? [{ lamports: 990_000 }, { data: [purse(5_000_000n).toString('base64'), 'base64'] }] : null } }),
     sendRawTransaction: async (raw: Uint8Array) => { sent.push(VersionedTransaction.deserialize(raw)); return 'x'; },
     getSignatureStatuses: async () => ({ value: [{ confirmationStatus: 'confirmed' }] }),
     isBlockhashValid: async () => ({ value: true }), ...chain,
@@ -38,11 +41,12 @@ async function shop(amount = 20_000n, chain: Record<string, unknown> = {}, log: 
 }
 /** A wallet in a browser: it signs, and gives the transaction back. */
 const walletOf = (k: Keypair) => ({ address: k.publicKey.toBase58(), asked: 0, async sign(tx: Uint8Array) { this.asked += 1; const t = VersionedTransaction.deserialize(tx); t.sign([k]); return t.serialize(); } });
-/** One that puts checks of its own into what it signs, some before the transfer and some after it, as wallets do. */
-const guarding = (k: Keypair, before: number, after: number, program = 'L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95') => ({ address: k.publicKey.toBase58(), async sign(tx: Uint8Array) {
+/** One that puts checks of its own into what it signs, some before the transfer and some after it, as wallets do. Some
+ * wallets look at whoever pays the network fee too. */
+const guarding = (k: Keypair, before: number, after: number, looksAt: PublicKey = k.publicKey, program = 'L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95') => ({ address: k.publicKey.toBase58(), async sign(tx: Uint8Array) {
   const m = TransactionMessage.decompile(VersionedTransaction.deserialize(tx).message), mine = pda.ata(k.publicKey, MINT, TOKEN_PROGRAM);
-  const checks = (n: number, from: number) => Array.from({ length: n }, (_, i) => new TransactionInstruction({ programId: new PublicKey(program), keys: [{ pubkey: i % 2 ? k.publicKey : mine, isSigner: false, isWritable: false }], data: Buffer.from([from + i, 0, 4, 1]) }));
-  const t = new VersionedTransaction(new TransactionMessage({ payerKey: m.payerKey, recentBlockhash: m.recentBlockhash, instructions: [...checks(before, 1), ...m.instructions, ...checks(after, 9)] }).compileToV0Message());
+  const checks = (n: number, from: number) => Array.from({ length: n }, (_, i) => new TransactionInstruction({ programId: new PublicKey(program), keys: [{ pubkey: i % 2 ? looksAt : mine, isSigner: false, isWritable: false }], data: Buffer.from([from + i, 0, 4, 1]) }));
+  const t = new VersionedTransaction(new TransactionMessage({ payerKey: m.payerKey, recentBlockhash: m.recentBlockhash, instructions: [...checks(before, 2), ...m.instructions, ...checks(after, 9)] }).compileToV0Message());
   t.sign([k]);
   return t.serialize();
 } });
@@ -86,6 +90,14 @@ describe('a key bought in the browser', () => {
     }
   });
 
+  it('is sold to a wallet whose checks look at the desk\u2019s own wallet too, as long as the desk keeps what it has', async () => {
+    const s = await shop(), got = await buy(newKey(HOST, 50), s.sale, s.page, guarding(Keypair.generate(), 2, 4, SELLER.publicKey), undefined, MINT.toBase58());
+    assert.deepEqual([got.usd, got.passes.length, s.sent.length], ['1.00', 50, 1]);
+    const robbed = await shop(20_000n, { simulateTransaction: async () => ({ value: { err: null, logs: [], accounts: [{ lamports: 0 }, { data: [purse(1_000_000n).toString('base64'), 'base64'] }] } }) });
+    await assert.rejects(buy(newKey(HOST, 50), robbed.sale, robbed.page, guarding(Keypair.generate(), 0, 2, SELLER.publicKey), undefined, MINT.toBase58()), (e: Error) => e instanceof NotPaid && /more than the network fee for it\. Nothing was charged\.$/.test(e.message));
+    assert.equal(robbed.sent.length, 0);
+  });
+
   it('leaves the wallet room for them', async () => {
     const s = await shop(), me = Keypair.generate(), r = await s.page('', { headers: {}, body: JSON.stringify({ answers: 50, list: (await listOf(newKey(HOST, 50))).map((b) => Buffer.from(b.element).toString('base64')) }) });
     const tx = VersionedTransaction.deserialize(transferFor(termsIn(r.headers.get('payment-required'), '1.00', MINT.toBase58()), me.publicKey.toBase58())), limit = Buffer.from(tx.message.compiledInstructions[0].data);
@@ -94,10 +106,10 @@ describe('a key bought in the browser', () => {
 
   it('is put away when the payment was turned away or failed, with the reason and that nothing was charged', async () => {
     const lines: string[] = [], turned = await shop(20_000n, {}, (l) => void lines.push(l)), stranger = Keypair.generate(), other = Keypair.generate().publicKey.toBase58();
-    await assert.rejects(buy(newKey(HOST, 50), turned.sale, turned.page, guarding(stranger, 0, 1, other), undefined, MINT.toBase58()), (e: Error) => e instanceof NotPaid && e.message.includes(`a part for ${other}`) && e.message.endsWith('Nothing was charged.'));
+    await assert.rejects(buy(newKey(HOST, 50), turned.sale, turned.page, guarding(stranger, 0, 1, stranger.publicKey, other), undefined, MINT.toBase58()), (e: Error) => e instanceof NotPaid && e.message.includes(`a part for ${other}`) && e.message.endsWith('Nothing was charged.'));
     assert.equal(turned.sent.length, 0);
     // Whoever runs the desk reads why, and not who.
-    assert.ok(lines.some((l) => l.startsWith('a payment for a key was turned away: ') && l.includes(other)) && !lines.join(' ').includes(stranger.publicKey.toBase58()), lines.join('\n'));
+    assert.ok(lines.some((l) => l.startsWith('a payment for a key was turned away: ') && l.includes(`token 12, memo, ${other} 9`)) && !lines.join(' ').includes(stranger.publicKey.toBase58()), lines.join('\n'));
 
     lines.length = 0;
     const stopped = await shop(20_000n, { simulateTransaction: async () => ({ value: { err: { InstructionError: [3, 'ProgramFailedToComplete'] }, logs: ['Program log: hello', 'Program X failed: exceeded CUs meter'] } }) }, (l) => void lines.push(l));
