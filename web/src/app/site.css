@@ -3480,3 +3480,10 @@ p.along {
   overflow-x: auto;
   white-space: nowrap;
 }
+/* The smallest phones: three marks and a button don't fit next to the name. */
+@media (max-width: 340px) {
+  .nav .elsewhere a:first-child,
+  .d-nav .elsewhere a:first-child {
+    display: none;
+  }
+}
