@@ -1,7 +1,7 @@
 // What /compare says. Every cell about another project was read in that project's own documentation on READ, and carries
 // the page it came from. A cell that no longer matches its page gets read again and dated again, or goes.
 
-export const READ = '25 December 2026';
+export const READ = '31 December 2026';
 
 export type Theirs = { says: string; from: string };
 export type Row = { asks: string; ours: string; theirs: [Theirs, Theirs, Theirs, Theirs] };
@@ -29,7 +29,7 @@ export const ROWS: Row[] = [
   },
   {
     asks: 'How it’s paid',
-    ours: 'USDC per answer, straight from wallet to node',
+    ours: 'USDC per answer, straight from wallet to node. Or 50 answers for $1, with a key',
     theirs: [
       { says: 'A prepaid balance', from: `${VENICE}/guides/integrations/x402-venice-api` },
       { says: 'Per request, by card or USDC', from: `${ANTSEED}/faq/` },
@@ -48,11 +48,21 @@ export const ROWS: Row[] = [
     ],
   },
   {
+    asks: 'What an API key says about you',
+    ours: 'Only that an answer is paid for. Your browser makes the key, and we never see it',
+    theirs: [
+      { says: 'Records may hold wallet and key identifiers', from: `${VENICE}/overview/privacy` },
+      { says: 'No account. A seller sees a peer and a wallet', from: `${ANTSEED}/faq/` },
+      { says: 'A log names the key that made a call', from: `${SURPLUS}/faq` },
+      { says: 'It belongs to an account', from: `${CHUTES}/getting-started/authentication/` },
+    ],
+  },
+  {
     asks: 'Your question, on its way',
     ours: 'Sealed on your device to one node’s key, for everyone',
     theirs: [
       { says: 'Sealed on E2EE models, for paid accounts', from: 'https://venice.ai/privacy' },
-      { says: 'Encrypted, straight to the seller', from: `${ANTSEED}/faq/` },
+      { says: 'Encrypted, straight to the seller', from: `${ANTSEED}/transport/` },
       { says: 'Through Surplus, then to a seller', from: `${SURPLUS}/privacy-policy` },
       { says: 'Sealed on TEE models, by its own client', from: `${CHUTES}/core-concepts/security-architecture/` },
     ],

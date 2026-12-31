@@ -12,7 +12,7 @@ const page = read('web/src/app/compare/page.tsx').replace(/\s+/g, ' '), says = J
 
 describe('/compare puts five projects side by side', () => {
   it('every cell about another project links to a page of that project, and the page says when it was read', () => {
-    assert.equal(ROWS.length, 6);
+    assert.equal(ROWS.length, 7);
     for (const r of ROWS) {
       assert.ok(r.asks && r.ours);
       assert.equal(r.theirs.length, OTHERS.length, r.asks);
@@ -40,6 +40,12 @@ describe('/compare puts five projects side by side', () => {
     assert.ok(RELEASES.some((r) => r.version === ASK_FROM), `${ASK_FROM} is released`);
     assert.match(ASK_LINE, /^npx -y orrery-node ask --paid-by orrerynode\.com "/);
     assert.match(page, /<pre className="num">\{ASK_LINE\}<\/pre>/);
+  });
+
+  it('says of a key what the page that sells it says', () => {
+    const row = ROWS.find((r) => r.asks === 'What an API key says about you')!;
+    assert.match(row.ours, /^Only that an answer is paid for\. Your browser makes the key, and we never see it$/);
+    assert.match(read('web/src/app/key/page.tsx').replace(/\s+/g, ' '), /[Yy]our browser makes/);
   });
 
   it('says where others are ahead, and claims no place in a ranking', () => {
