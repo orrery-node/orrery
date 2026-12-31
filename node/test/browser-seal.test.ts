@@ -16,9 +16,10 @@ import { keepBack } from '../../web/src/lib/findprivate.ts';
 import { ORRERY_FACTS } from '../../web/src/lib/facts.ts';
 import type { LiveEvent } from '../../web/src/lib/live.ts';
 import { shareSealed } from '../../web/src/lib/live.ts';
-import { PHOTO_OUT, PRESS_OUT } from '../../web/src/lib/newcomers.ts';
+import { PHOTO_OUT, PRESS_OUT, SOUND_OUT } from '../../web/src/lib/newcomers.ts';
 import { COPY_OUT, readOff } from '../../web/src/lib/photo.ts';
-import { dueFor, isFile, isPicture, LONGEST, passOn, OURS_CAP_UNITS, readSealed, sealable, SEALED_CAP_UNITS, type Passer, type Tools } from '../../web/src/lib/passon.ts';
+import { dueFor, isFile, isPicture, LONGEST, passOn, OURS_CAP_UNITS, readSealed, sealable, SEALED_CAP_UNITS, whoListens, type Passer, type Tools } from '../../web/src/lib/passon.ts';
+import { requestOf } from '../../web/src/lib/hear.ts';
 import { BOX_CHARS, charsOf, LONG_BYTES, PHOTO_BYTES, QUESTION_BYTES, sealTo, signedByNode } from '../../web/src/lib/sealbox.ts';
 
 // A question typed on the site is sealed in the visitor's browser to the node that answers. The site carries the box,
@@ -30,13 +31,13 @@ const PRICE = { input: 600_000, output: 2_000_000 };
 const servers: Server[] = [];
 after(() => { for (const s of servers) { s.closeAllConnections(); s.close(); } });
 
-type How = 'busy' | 'answers' | 'model refused' | 'in the clear' | 'goes silent' | 'stops early' | 'model down' | 'no room' | 'thinks only' | 'another key' | 'lost the channel' | 'hides its bill' | 'cannot use tools';
+type How = 'busy' | 'answers' | 'model refused' | 'in the clear' | 'goes silent' | 'stops early' | 'model down' | 'no room' | 'thinks only' | 'another key' | 'lost the channel' | 'hides its bill' | 'cannot use tools' | 'wants more behind it';
 type Owes = { requestId: string; model: string; inputTokens: number; outputTokens: number; cost: bigint; owedAfter: bigint };
 
 /** A node on this computer: signed wire key, a running total per channel, sealed frames, a bill. */
-async function standIn(name: string, o: { how?: How; tokensIn?: number; /** Why it says the answer ended. */ finish?: string; tokensOut?: number; charge?: (listed: bigint) => bigint; price?: typeof PRICE; maxOutput?: number; context?: number; readsMs?: number; older?: boolean; words?: string[]; models?: string[] } = {}) {
+async function standIn(name: string, o: { how?: How; /** What it wants behind a question before it starts. */ need?: string; tokensIn?: number; /** Why it says the answer ended. */ finish?: string; tokensOut?: number; charge?: (listed: bigint) => bigint; price?: typeof PRICE; maxOutput?: number; context?: number; readsMs?: number; older?: boolean; words?: string[]; models?: string[] } = {}) {
   const nodeKey = Keypair.generate(), wire = { ...newEnclaveKey(), mlkem: o.older ? undefined : mlkemKey() }, address = Keypair.generate().publicKey.toBase58();
-  const n = { name, address, how: o.how ?? 'answers' as How, owed: 0n, paid: 0n, open: [] as Owes[], asked: [] as Record<string, unknown>[], raw: [] as string[], keysRead: 0, looks: 0, channels: new Set<string>() };
+  const n = { name, address, how: o.how ?? 'answers' as How, need: o.need, owed: 0n, paid: 0n, open: [] as Owes[], asked: [] as Record<string, unknown>[], raw: [] as string[], keysRead: 0, looks: 0, channels: new Set<string>() };
   const price = o.price ?? PRICE;
   const server = createServer(async (req, res) => {
     let body = '';
@@ -57,6 +58,7 @@ async function standIn(name: string, o: { how?: How; tokensIn?: number; /** Why 
     if (req.headers['x-orrery-voucher']) n.paid = BigInt(String(req.headers['x-orrery-voucher']));
     n.open = n.open.filter((u) => u.owedAfter > n.paid);
     if (n.paid < n.owed) return json(402, { error: { code: 'payment_required', message: 'not paid', unpaid: n.open.map((u) => ({ ...u, cost: String(u.cost), owedAfter: String(u.owedAfter) })) } });
+    if (n.how === 'wants more behind it') { if (!n.need) n.how = 'answers'; return json(402, { error: { code: 'channel_exhausted', message: 'not enough deposit left for this request', owed: String(n.owed), ...(n.need ? { need: n.need } : {}) } }); }
     if (n.how === 'cannot use tools') return json(502, { error: { code: 'tools_not_supported', message: 'this model cannot use tools on this node' } });
     if (n.how === 'busy') return json(503, { error: { code: 'busy', message: 'the model server is busy' } });
     if (n.how === 'model refused') return json(502, { error: { code: 'upstream_error', message: 'upstream answered 500' } });
@@ -94,12 +96,12 @@ type StandIn = Awaited<ReturnType<typeof standIn>>;
 /** The site: its router's books, everything it logged, and everything it sent anyone. */
 function site(nodes: StandIn[], team: string[] = [], silentMs = 300, turnedAway?: (address: string, model: string) => void) {
   const map = new Map<string, { channel: string; cumulative: bigint; voucher: string | null; deposit: bigint }>(), logged: string[] = [], sent: string[] = [], told: LiveEvent[] = [];
-  const marks: string[] = [], waits: number[] = [];
+  const marks: string[] = [], waits: number[] = [], needs: bigint[] = [];
   let opened = 0, lane: Promise<unknown> = Promise.resolve();
   const d: Passer = {
     router: { trips: [], inLane: (a, fn) => { const go = () => fn(a), p = lane.then(go, go); lane = p.catch(() => undefined); return p; }, stats: { ok: (a) => void marks.push(`ok ${a}`), fail: (a) => void marks.push(`fail ${a}`) } },
     channels: {
-      ensure: async (a) => { if (!map.has(a)) map.set(a, { channel: `channel${++opened}`, cumulative: 0n, voucher: null, deposit: 200_000n }); return map.get(a)!; },
+      ensure: async (a, need) => { needs.push(need); if (!map.has(a)) map.set(a, { channel: `channel${++opened}`, cumulative: 0n, voucher: null, deposit: 200_000n }); return map.get(a)!; },
       forget: (a) => void map.delete(a),
       settle: (a, r) => { const c = map.get(a)!; c.cumulative += r.cost; c.voucher = String(c.cumulative); return c.voucher; },
       todaySpent: () => [...map.values()].reduce((x, c) => x + c.cumulative, 0n),
@@ -127,7 +129,7 @@ function site(nodes: StandIn[], team: string[] = [], silentMs = 300, turnedAway?
       },
     }));
   };
-  return { d, tools, map, logged, sent, told, seen, marks, waits, outcomes, get };
+  return { d, tools, map, logged, sent, told, seen, marks, waits, needs, outcomes, get };
 }
 const ask = async (s: ReturnType<typeof site>, q = QUESTION, model: string | null = null, past?: Past, file?: Attached, not?: string[]) => {
   const events: LiveEvent[] = [];
@@ -702,7 +704,7 @@ describe('the pages', () => {
     const branch = route.slice(route.indexOf('async function sealed('), route.indexOf('const cooling = '));
     assert.match(branch, /: allow\(ip, cost\);/);
     assert.ok(branch.indexOf('allow(ip, cost)') < branch.indexOf('passOn('));
-    assert.match(branch, /if \(how === 'over'\) past\.set\(ip, Date\.now\(\)\);/);
+    assert.match(branch, /if \(how === 'over'\) past\.set\(held, Date\.now\(\)\);/);
   });
 
   it('share an answer without anything its node could match to the question', () => {
@@ -761,6 +763,45 @@ describe('a photo of a paper', () => {
     const none = await read(site([blind]), picture(400));
     assert.match(none.error, /^No computer that can read a photo is up right now\./);
     assert.equal(blind.asked.length, 0);
+  });
+
+  it('goes past a model that listens, and a recording goes to nothing else', async () => {
+    const eye = await standIn('Porch', { ...SEES, models: ['qwen4-35b-a3b', 'gpt-oss-120b'] }), ear = await standIn('Cellar', { ...SEES, models: ['mimo-v2.6-flash'], words: ['Can he ', 'do that?'] }), ours = await standIn('Seed', { ...SEES, models: ['mimo-v2.6-flash'] });
+    const s = site([eye, ear, ours], [ours.address]), o = { models: [], nowMs: Date.now(), coolingUntil: () => 0, team: [ours.address], bytes: PHOTO_BYTES }, names = async (more: object) => (await sealable(s.d, s.tools, null, { ...o, ...more })).map((n) => n.name);
+    assert.deepEqual([await names({}), await names({ sound: true })], [['Porch'], ['Cellar', 'Seed']], 'other people\u2019s before the team\u2019s');
+    assert.deepEqual(await names({ sound: true, blind: (a: string) => a === ear.address }), ['Seed']);
+    assert.deepEqual([whoListens(s.d, o), whoListens(s.d, { ...o, blind: () => true }), whoListens(site([eye]).d, o)], [{ address: ear.address, model: 'mimo-v2.6-flash', name: 'Cellar', outside: true }, null, null]);
+    const to = (await sealable(s.d, s.tools, null, { ...o, sound: true }))[0]!, box = await sealTo(to, requestOf('mimo-v2.6-flash', 'QUJDQUJD'), PHOTO_BYTES), got: string[] = [];
+    assert.equal(await passOn(s.d, s.tools, readSealed({ to: to.address, model: to.model, epk: box.epk, kem: box.kem, box: box.box })!, (e) => void got.push(e.t), { team: [ours.address] }), 'answered');
+    assert.deepEqual([ear.asked.length, eye.asked.length, ours.asked.length, got.at(-1)], [1, 0, 0, 'paid']);
+    assert.deepEqual(s.waits, [30_000], 'somebody is waiting to read it, so nobody has minutes for it, as for a photo');
+  });
+
+  it('is no reason to turn a recording\u2019s sender away when a node counts it as text, and one that asks for an essay is', async () => {
+    const say = async (o: object) => {
+      const ear = await standIn('Cellar', { ...SEES, models: ['mimo-v2.6-flash'], ...o }), s = site([ear]), got: LiveEvent[] = [];
+      const to = (await sealable(s.d, s.tools, null, { models: [], nowMs: Date.now(), coolingUntil: () => 0, team: [], bytes: PHOTO_BYTES, sound: true }))[0]!, box = await sealTo(to, requestOf('mimo-v2.6-flash', 'QUJDQUJD'), PHOTO_BYTES);
+      return { how: await passOn(s.d, s.tools, readSealed({ to: to.address, model: to.model, epk: box.epk, kem: box.kem, box: box.box })!, (e) => void got.push(e), { team: [] }), got, s, ear };
+    };
+    assert.deepEqual([(await say({ tokensIn: 128_000 })).how, (await say({ tokensOut: SOUND_OUT + 50 })).how, (await say({ tokensOut: SOUND_OUT + 51 })).how], ['long', 'answered', 'over'], 'the first was paid as many, and is counted as many');
+    const no = await say({ how: 'no room' });
+    assert.deepEqual([no.how, no.got.at(-1)], ['refused', { t: 'error', error: 'Cellar did not take the recording.', went: true }]);
+    // Such a node also wants to see more behind it than one answer may cost here. It gets that once, and is paid the same.
+    const more = await say({ how: 'wants more behind it' });
+    assert.deepEqual([more.how, more.s.needs, more.ear.asked.length], ['answered', [SEALED_CAP_UNITS, SEALED_CAP_UNITS * 3n], 1]);
+    // One that says how much gets that, once. One that wants more than three times what an answer may cost gets nothing.
+    const said = await say({ how: 'wants more behind it', need: '12345' }), lots = await say({ how: 'wants more behind it', need: String(SEALED_CAP_UNITS * 3n + 1n) });
+    assert.deepEqual([said.s.needs, said.how, said.ear.asked.length], [[SEALED_CAP_UNITS, 12_345n], 'refused', 0]);
+    assert.deepEqual([lots.s.needs, lots.how], [[SEALED_CAP_UNITS], 'refused']);
+  });
+
+  it('puts nothing more behind a photo or a typed question, which can go to another computer', async () => {
+    for (const bytes of [PHOTO_BYTES, QUESTION_BYTES]) {
+      const n = await standIn('Porch', { ...SEES, models: ['qwen4-35b-a3b', 'gpt-oss-120b'], how: 'wants more behind it' }), s = site([n]), got: LiveEvent[] = [];
+      const to = (await sealable(s.d, s.tools, null, { models: bytes === PHOTO_BYTES ? [] : ['gpt-oss-120b'], nowMs: Date.now(), coolingUntil: () => 0, team: [], bytes }))[0]!, box = await sealTo(to, { model: to.model, messages: [{ role: 'user', content: 'Hello' }], max_tokens: 20 }, bytes);
+      assert.equal(await passOn(s.d, s.tools, readSealed({ to: to.address, model: to.model, epk: box.epk, kem: box.kem, box: box.box })!, (e) => void got.push(e), { team: [] }), 'refused');
+      assert.deepEqual([s.needs.length, n.asked.length], [1, 0], `${bytes}`);
+    }
   });
 
   it('is not sent to a model that would cost more than this site pays for one answer', async () => {

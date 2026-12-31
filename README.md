@@ -537,6 +537,21 @@ Part of every payment can go to $OREY. `orrery desk --charge 0.02 --burn 50` buy
 
 A part can also go to the people who hold a token, in USDC. `orrery desk --charge 0.02 --to-holders 20` sets aside 20% of each payment for the holders of $OREY, or of your own token when the desk runs with `--holders <token>`. They sign nothing and claim nothing. Once a day, at a moment nobody is told beforehand, the desk reads from Solana who holds how much and divides what has come together, from a dollar. A wallet is sent its part once it is worth ten cents, into the USDC account it already has; until then it adds up. Pools and program vaults hold tokens for others, so they take no part, and neither does the desk's own wallet. `--not-to <wallet,…>` leaves out others, like an exchange's or your team's, and the desk's page names them. The desk's page and `GET /api/try` list what was sent, each transfer with its transaction. This needs a Solana RPC that lists the holders of a token, and a folder that stays: `~/.orrery/desk` keeps what each wallet is due.
 
+### In a web app, paid by its users
+
+An app in a browser can have private AI with no API key and no server of its own. Its users bring the answers:
+
+```js
+import { connect } from 'https://orrerynode.com/app.js';
+
+button.onclick = async () => {
+  const ai = await connect({ answers: 20 });
+  const { answer } = await ai.ask('What does this clause mean?');
+};
+```
+
+`connect()` opens a window of orrerynode.com, where the person says how many answers the app may use, from a key they paid for. The app is handed as many signed numbers, each good for one answer, and never sees the key. The question is sealed on the app's page, so neither orrerynode.com nor your server reads it on the way. The OpenAI library takes the same thing: `new OpenAI({ ...ai, dangerouslyAllowBrowser: true })`. orrerynode.com/apps has it at work.
+
 ## How payment works
 
 <p align="center">
@@ -933,7 +948,7 @@ OpenAI Chat Completions (`/v1/chat/completions`, streaming or not), the OpenAI R
 - [ ] Independent audit
 - [ ] The program's upgrade key behind a multisig with a timelock: no single key can change the settlement program, and an upgrade waits in the open on chain before it takes effect
 - [x] A question said out loud on orrerynode.com: the browser writes it down on the device, and the words leave sealed like typed ones
-- [ ] The same from any phone, where the browser can't: a computer of the network writes it down, and the sound leaves sealed
+- [x] The same from a phone whose browser can't: while a computer of the network that listens is up, ours or somebody else's, the page names it, and after your yes that one gets a sealed recording and sends back the words
 - [x] Notes about whoever asks, kept in their browser: the lines that have to do with a question go along inside its seal, and the page shows which. They move to another device the way a talk does
 - [x] A talk on orrerynode.com goes on on another device: the site holds a locked box for up to ten minutes, and the key is in the link, in the part a browser doesn't send
 - [x] The locked history goes the same way, as much of it as fits into 1 MB, and is put together with the one that is there, under that device's own passkey

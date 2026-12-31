@@ -7,7 +7,9 @@ import { ed25519 } from '@noble/curves/ed25519.js';
 import { hkdf } from '@noble/hashes/hkdf.js';
 import { hmac } from '@noble/hashes/hmac.js';
 import { sha256, sha512 } from '@noble/hashes/sha2.js';
+import { dropList } from './allowance.ts';
 import { blind, unblind, type Blinded } from './blindpass.ts';
+import type { SentPass } from './holderday.ts';
 import { base58, fromBase58, SOLANA_MAINNET, type StandardWallet, type WalletAccount } from './walletpay.ts';
 
 export type Pack = { answers: number; usd: string };
@@ -25,6 +27,16 @@ const un = (s: unknown) => { try { return Uint8Array.from(atob(String(s)), (c) =
 
 /** A key for so many answers at one site, made here. */
 export const newKey = (host: string, answers: number, seed: Uint8Array = crypto.getRandomValues(new Uint8Array(32))): NewKey => ({ line: `ork-${answers}-${base58(seed)}-${host}`, answers });
+
+/** The key somebody pasted, when it is one for this site. What is wrong with it is said without repeating it. */
+export function keyIn(text: string, host: string): NewKey {
+  const m = /^ork-(50|250|1000)-([1-9A-HJ-NP-Za-km-z]{32,44})-([a-z0-9.\-:[\]]{1,253})$/i.exec(text.trim());
+  let seed = 0;
+  try { seed = m ? fromBase58(m[2]).length : 0; } catch { /* not one */ }
+  if (!m || seed !== 32) throw new Error('That is not a key. A key is one line that begins with ork-.');
+  if (m[3].toLowerCase() !== host) throw new Error(`That key is for ${m[3].toLowerCase()}, and not for ${host}.`);
+  return { line: `ork-${m[1]}-${m[2]}-${host}`, answers: Number(m[1]) };
+}
 
 /** The list a key stands for, blinded. The page gets a turn after every few, so it stays alive while a long one is made. */
 export async function listOf(k: NewKey): Promise<Blinded[]> {
@@ -88,7 +100,8 @@ export async function signOnly(w: StandardWallet, account: WalletAccount, transa
 export class NotPaid extends Error {}
 export type Step = 'making' | 'signing' | 'paying' | 'checking';
 type Get = (url: string, init: { method: string; headers: Record<string, string>; body: string }) => Promise<Response>;
-export type Bought = { usd: string | null; transaction: string | null };
+/** `passes`: the list of the key, signed, as each travels with a question. */
+export type Bought = { usd: string | null; transaction: string | null; passes: SentPass[] };
 
 /** Has the list of a key signed, and pays for it when it was not paid for yet. What the site signed is checked against the
  * one key it names to everybody, so it cannot have marked this buyer's. */
@@ -110,17 +123,17 @@ export async function buy(k: NewKey, sale: OnSale, get: Get, pay: { address: str
   const j = (await r.json().catch(() => null)) as { error?: unknown; signed?: { elements?: unknown[]; proof?: unknown }[] } | null;
   if (!r.ok) throw new Error(typeof j?.error === 'string' ? j.error.slice(0, 300) : `Something went wrong (${r.status}).`);
   on('checking');
-  const parts = Array.isArray(j?.signed) ? j.signed : [];
+  const parts = Array.isArray(j?.signed) ? j.signed : [], passes: SentPass[] = [];
   if (parts.length !== Math.ceil(k.answers / AT_A_TIME)) throw new Error('The site did not sign the whole key. Ask for it again: it is not paid for twice.');
   for (const [i, p] of parts.entries()) {
-    try { unblind(un(sale.key), mine.slice(i * AT_A_TIME, (i + 1) * AT_A_TIME), { elements: (p.elements ?? []).map(un), proof: un(p.proof) }); } catch { throw new Error('The site signed this key with another one than it names to everybody, so it could tell yours apart. Don\u2019t use it.'); }
+    try { passes.push(...unblind(un(sale.key), mine.slice(i * AT_A_TIME, (i + 1) * AT_A_TIME), { elements: (p.elements ?? []).map(un), proof: un(p.proof) }).map((x) => ({ i: b64(x.input), o: b64(x.output) }))); } catch { throw new Error('The site signed this key with another one than it names to everybody, so it could tell yours apart. Don\u2019t use it.'); }
     await new Promise((go) => setTimeout(go));
   }
   try {
     const paid = JSON.parse(atob(r.headers.get('payment-response') ?? '')) as { transaction?: unknown; amount?: unknown };
-    return { usd: pack.usd, transaction: typeof paid.transaction === 'string' && /^[1-9A-HJ-NP-Za-km-z]{64,88}$/.test(paid.transaction) ? paid.transaction : null };
+    return { usd: pack.usd, transaction: typeof paid.transaction === 'string' && /^[1-9A-HJ-NP-Za-km-z]{64,88}$/.test(paid.transaction) ? paid.transaction : null, passes };
   } catch {
-    return { usd: null, transaction: null };
+    return { usd: null, transaction: null, passes };
   }
 }
 
@@ -146,4 +159,5 @@ export const keepKey = (store: Store | null, k: Kept): void => {
   const all = keptKeys(store);
   write(store, all.some((x) => x.line === k.line) ? all.map((x) => (x.line === k.line ? k : x)) : [...all, k]);
 };
-export const dropKey = (store: Store | null, line: string): void => write(store, keptKeys(store).filter((k) => k.line !== line));
+/** Forgets a key here, and the answers that were signed for it. */
+export const dropKey = (store: Store | null, line: string): void => { write(store, keptKeys(store).filter((k) => k.line !== line)); dropList(store, line); };

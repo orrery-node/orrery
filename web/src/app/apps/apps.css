@@ -1,0 +1,179 @@
+/* /apps — private AI in somebody's app, and the window its users see */
+.apps .tryp__main {
+  max-width: 1160px;
+}
+.apps .tryp__main > section:not(.apps__show),
+.apps .tryp__main > .d-lead,
+.apps .tryp__main > .apps__code {
+  max-width: 760px;
+}
+.apps__code {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 32px;
+  padding: 16px 16px 16px 20px;
+  background: var(--ground-2);
+  border: 1px solid var(--line-2);
+  border-radius: 16px;
+}
+.scam__how .apps__code {
+  margin-top: 0;
+}
+.apps .apps__code pre {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  overflow-x: auto;
+}
+.apps .apps__code pre code {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: 15px/24px var(--mono);
+  color: var(--fg);
+}
+.apps__show {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-rows: auto auto auto;
+  gap: 0 32px;
+  margin-top: 64px;
+}
+.apps__show > div {
+  display: grid;
+  grid-template-rows: subgrid;
+  grid-row: span 3;
+}
+.apps .apps__show h2:not(.appt h2) {
+  margin: 24px 0 0;
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 500;
+}
+.apps__show > div > p {
+  margin: 8px 0 0;
+  font-size: 16px;
+  line-height: 24px;
+  color: var(--fg-2);
+}
+.appt {
+  display: flex;
+  flex-direction: column;
+}
+.apps .allk .alw__title {
+  font-size: 28px;
+  line-height: 36px;
+  letter-spacing: -0.02em;
+}
+.allk,
+.appt {
+  padding: 32px;
+  border-radius: 16px;
+}
+.allk {
+  background: #000;
+  border: 1px solid var(--line-2);
+}
+.appt {
+  background: #f6f5f1;
+  color: #26251f;
+}
+.apps .appt h2 {
+  margin: 0;
+  font-size: 24px;
+  line-height: 32px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  color: #16150f;
+}
+.appt p {
+  margin: 16px 0 0;
+  font-size: 16px;
+  line-height: 24px;
+  color: inherit;
+}
+.appt .appt__from {
+  margin-top: 4px;
+  font-size: 14px;
+  line-height: 20px;
+  color: #66645a;
+}
+.appt__go {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 16px;
+  margin-top: 24px;
+}
+.appt__go button {
+  height: 40px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 10px;
+  background: #1c1b16;
+  color: #fbfaf6;
+  font: 500 15px/1 var(--sans);
+  cursor: pointer;
+}
+.appt__go button:hover:not(:disabled) {
+  background: #000;
+}
+.appt__go button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.appt__go button:focus-visible {
+  outline: 2px solid #4a3fc4;
+  outline-offset: 2px;
+}
+.appt__go span {
+  font-size: 14px;
+  line-height: 20px;
+  color: #66645a;
+}
+.appt .appt__said {
+  padding-top: 16px;
+  border-top: 1px solid #dcdad0;
+}
+.appt .appt__no {
+  color: #8a3b12;
+}
+.apps__codes {
+  display: grid;
+  margin: 24px 0 0;
+}
+.apps__codes div {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  gap: 16px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+.apps__codes dd {
+  margin: 0;
+  color: var(--fg-2);
+}
+@media (max-width: 860px) {
+  .apps__show {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+    gap: 48px;
+    margin-top: 48px;
+  }
+  .apps__show > div {
+    display: block;
+  }
+  .allk,
+  .appt {
+    padding: 24px 20px;
+  }
+  .apps .apps__code pre code {
+    font-size: 13px;
+    line-height: 20px;
+  }
+}

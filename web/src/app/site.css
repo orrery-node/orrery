@@ -577,6 +577,10 @@
   color: #04130c;
   background: var(--green);
 }
+.mic__says {
+  scroll-margin: 96px 0 24px;
+}
+
 .mic__says:has(p) {
   margin-top: 12px;
   font-size: 15px;
@@ -598,6 +602,22 @@
 }
 .ask__more .mic {
   margin-right: 0;
+}
+/* How much of a recording's time is left. */
+.mic__left {
+  display: block;
+  width: 240px;
+  max-width: 100%;
+  height: 2px;
+  margin-top: 10px;
+  background: var(--green);
+  transform-origin: left;
+  animation: mic-left linear forwards;
+}
+@keyframes mic-left {
+  to {
+    transform: scaleX(0);
+  }
 }
 .att {
   display: inline-flex;

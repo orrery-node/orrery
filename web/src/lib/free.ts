@@ -4,7 +4,7 @@ import type { Purse } from './holderday.ts';
 import { DAY_CAP, LONGEST } from './passon.ts';
 
 /** How often one address may ask. */
-export const ASKS = { questions: 5, minutes: 10 } as const;
+export const ASKS = { questions: 5, minutes: 10, /** How many of them may be said out loud, for a computer to write down. That is no question yet and not one of the five. */ said: 10 } as const;
 /** Of what the site pays in a day, the most that goes to questions from programs. An app that many people run could use
  * up the day before noon, and whoever opens the page should still get an answer. */
 export const PROGRAMS_CAP = 300_000n;
@@ -13,6 +13,9 @@ export const BOXES_CAP = 150_000n;
 /** And the most that goes to the largest models, whose answers cost several times those of the others: a few people asking
  * them all morning leave the page as it is for everybody else. */
 export const LARGEST_CAP = 250_000n;
+/** And to writing down what people say, which costs a small part of a cent. What is in a sealed box can't be checked, so
+ * somebody could ask a model that listens for something else. */
+export const SPOKEN_CAP = 100_000n;
 
 const usd = (units: bigint) => `${units / 1_000_000n}.${(units % 1_000_000n).toString().padStart(6, '0')}`;
 /** When a day's dollars start again: the next midnight, UTC. */
@@ -25,7 +28,7 @@ class Share {
   private units = 0n;
   private readonly most: bigint;
   private readonly over: string;
-  private readonly now: () => number;
+  protected readonly now: () => number;
   constructor(most: bigint, over: string, now: () => number) {
     this.most = most;
     this.over = over;
@@ -74,6 +77,27 @@ export class Largest extends Share {
   }
 }
 
+/** As much of it as one address gets, a hundred recordings or so. Nobody can see what is in a box, so nobody gets all of it. */
+export const SPOKEN_EACH = SPOKEN_CAP / 5n;
+/** What has gone to writing down today. */
+export class Spoken extends Share {
+  private readonly each = new Map<string, bigint>();
+  private today = 0;
+  constructor(now: () => number = Date.now) {
+    super(SPOKEN_CAP, 'This site has paid for as much writing down as it does in a day. It starts again at 00:00 UTC. You can still type.', now);
+  }
+  /** What one address has had of it. */
+  of(address: string): bigint {
+    const day = nextDay(this.now());
+    if (day !== this.today) { this.today = day; this.each.clear(); }
+    return this.each.get(address) ?? 0n;
+  }
+  override purse(all: Purse, address = ''): Purse {
+    const p = super.purse(all);
+    return { spent: p.spent, cap: p.cap, get over() { return p.over; }, paid: (cost) => { this.each.set(address, this.of(address) + cost); p.paid(cost); } };
+  }
+}
+
 /** Seconds until an address that has asked at `times` may ask again. */
 export const waitSeconds = (times: readonly number[], nowMs: number): number => Math.max(1, Math.ceil((Math.min(...times, nowMs) + ASKS.minutes * 60_000 - nowMs) / 1000));
 
@@ -89,4 +113,4 @@ export const limitsAt = (nowMs: number, programs: bigint) => ({
   says: 'https://orrerynode.com/docs#free',
 });
 /** What it pays in a day for everybody, and the programs' part of it, for a sentence. */
-export const DAY_USD = `$${(Number(DAY_CAP) / 1e6).toFixed(2)}`, PROGRAMS_USD = `$${(Number(PROGRAMS_CAP) / 1e6).toFixed(2)}`, LARGEST_USD = `$${(Number(LARGEST_CAP) / 1e6).toFixed(2)}`, BOXES_USD = `$${(Number(BOXES_CAP) / 1e6).toFixed(2)}`;
+export const DAY_USD = `$${(Number(DAY_CAP) / 1e6).toFixed(2)}`, PROGRAMS_USD = `$${(Number(PROGRAMS_CAP) / 1e6).toFixed(2)}`, LARGEST_USD = `$${(Number(LARGEST_CAP) / 1e6).toFixed(2)}`, SPOKEN_USD = `$${(Number(SPOKEN_CAP) / 1e6).toFixed(2)}`, BOXES_USD = `$${(Number(BOXES_CAP) / 1e6).toFixed(2)}`;

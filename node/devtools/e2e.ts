@@ -11220,6 +11220,31 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
       check('a key bought on the page: the browser makes it and writes the transfer, the wallet in it signs once and holds no SOL, and the key then answers in a terminal',
         Object.values(kbConds).every(Boolean),
         `not met: ${Object.entries(kbConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ${kbLeft} of 500000 units left${Object.values(kbConds).every(Boolean) ? '' : ` \u00b7 ${JSON.stringify(kbGot)} \u00b7 ${kbAsk.err.replace(/\s+/g, ' ').slice(0, 500)}`}`);
+      // An app on another website is handed three answers of that key (web/src/lib/allowance.ts), and asks with them the way
+      // its page does (web/public/ask.js).
+      type ApPass = { i: string; o: string };
+      type ApLib = { keepSigned(store: object, line: string, all: ApPass[]): boolean; takeFrom(store: object, line: string, n: number): ApPass[]; listOfKey(store: object, line: string): ApPass[] | null };
+      type ApAsk = (q: string, o: object) => Promise<{ answer: string; conversation: object }>;
+      const apLib = kbLib ? await import(`../../web/src/lib/${'allowance'}.ts`).catch(() => null) as ApLib | null : null, apAsk = kbLib ? ((await import(`../../web/public/${'ask'}.js`).catch(() => null)) as { ask: ApAsk } | null)?.ask : undefined;
+      // The terminal above has used one of the fifty, so an app that draws that one is told so and takes the next.
+      const apAll = ((kbGot as { passes?: ApPass[] } | null)?.passes ?? []).filter((p) => !kyHeard.some((h) => h.path === 'POST /api/try' && h.text.includes(p.i))), apShelf = new Map<string, string>(), apStore = { getItem: (k: string) => apShelf.get(k) ?? null, setItem: (k: string, v: string) => void apShelf.set(k, v), removeItem: (k: string) => void apShelf.delete(k) };
+      const apGiven = apLib && kbKey && apAll.length && apLib.keepSigned(apStore, kbKey.line, apAll) ? apLib.takeFrom(apStore, kbKey.line, 3) : [], apFirst = apGiven[0], apFrom = kyHeard.length;
+      const apPass = { next: () => { if (!apGiven[0]) throw new Error('none left'); return { ...apGiven[0], paid: true }; }, spent: () => void apGiven.shift() };
+      const apSay = async (q: string, o: object = {}) => (apAsk ? await apAsk(q, { desk: kySite, pass: apPass, ...o }).catch((e: Error) => ({ answer: '', conversation: undefined, error: e.message })) : { answer: '', conversation: undefined, error: 'not in this version' });
+      const apOne = await apSay('Who keeps the lighthouse?'), apTwo = apOne.conversation ? await apSay('Since when?', { conversation: apOne.conversation }) : apOne, apLeft = apGiven.length;
+      // Whoever has the number that was used can't use it again; the last one still works, and there is no fourth.
+      const apUsed = apFirst ? { ...apFirst, paid: true } : null;
+      if (apFirst) apGiven.unshift(apFirst);
+      const apThree = await apSay('And who before?', { turns: [{ q: 'Who keeps the lighthouse?', a: 'Ana.' }] }), apFour = await apSay('One more?'), apHeard = kyHeard.slice(apFrom).filter((h) => h.path === 'POST /api/try' && h.text.includes('"sealed"'));
+      const apConds = {
+        answered: [apOne, apTwo, apThree].every((x) => x.answer.length > 0) && apLeft === 1,
+        used: apHeard.filter((h) => h.status === 200).length === 3 && apHeard.filter((h) => h.status === 409).length === 1 && apHeard.some((h) => h.status === 409 && !!apUsed && h.text.includes(apUsed.i)),
+        ended: apFour.answer === '' && (apFour as { error?: string }).error === 'none left' && !!kbKey && apLib?.listOfKey(apStore, kbKey.line)?.length === 46,
+        unseen: !!kbKey && !kyHeard.slice(apFrom).some((h) => h.text.includes(kbKey.line.split('-')[2]) || h.text.includes('lighthouse')),
+      };
+      check('an app on another website is handed three answers of a key: it asks a question and a follow-up with them, a number that was used is refused, there is no fourth, and neither the site nor the app ever had the key',
+        Object.values(apConds).every(Boolean),
+        `not met: ${Object.entries(apConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'}${Object.values(apConds).every(Boolean) ? '' : ` \u00b7 ${JSON.stringify([apOne, apTwo, apThree, apFour].map((x) => (x as { error?: string }).error ?? x.answer.slice(0, 40)))} \u00b7 ${apHeard.map((h) => h.status).join(' ')}`}`);
       const kyTwice = await kyAgain(), kyMoney = await x4Has(kyPayer.publicKey), kyPaid = x4Signed() - kyWas;
       // A program with an AI SDK and a wallet of its own, and no router: the SDK is given a fetch that seals and pays.
       type SfFetch = (site: string, o: Record<string, unknown>) => typeof fetch;
@@ -17167,7 +17192,7 @@ const quietSince = Date.now();
   const wdNode = new ProviderNode({
     name: 'Wide Gate', region: 'eu-west', listen: 17398, host: '127.0.0.1', publicUrl: 'http://127.0.0.1:17398', rpcUrl: RPC, settleMint: usdc.toBase58(),
     wallet: join(wdDir, 'wallet.json'), dataDir: wdDir, upstream: { baseUrl: 'http://127.0.0.1:19138/v1' },
-    models: [{ id: 'side-by-side-7b', context: 32_768, maxOutput: 1_024, price: { input: 100_000, output: 400_000 } }, { id: 'qwen4-35b-a3b', context: 262_144, maxOutput: 16_384, price: { input: 50_000, output: 350_000 } }], redeem: { everySecs: 3_600, minUnits: 1 },
+    models: [{ id: 'side-by-side-7b', context: 32_768, maxOutput: 1_024, price: { input: 100_000, output: 400_000 } }, { id: 'qwen4-35b-a3b', context: 262_144, maxOutput: 16_384, price: { input: 50_000, output: 350_000 } }, { id: 'mimo-v2.6-flash', context: 262_144, maxOutput: 16_384, price: { input: 170_000, output: 350_000 } }], redeem: { everySecs: 3_600, minUnits: 1 },
   } as ConstructorParameters<typeof ProviderNode>[0]);
   wdNode.log = (l) => console.log(`    [Wide Gate] ${l}`);
   await fund(wdWallet.publicKey);
@@ -17225,7 +17250,7 @@ const quietSince = Date.now();
   // A photo of a paper on the site: the browser seals it to a node with a model that reads pictures, and what comes back is
   // its words. The site hands over a box, pays the node over its own channel, and has seen neither.
   const phLib = await import(`../../web/src/lib/${'photo'}.ts`).catch(() => null) as { readOff(picture: string, on: (e: { name: string; text: string }) => void, get: (url: string, init: { body: string }) => Promise<Response>): Promise<{ text: string; model: string; saw: string[] }>; COPY_OUT: string } | null;
-  const phSite = await import(`../../web/src/lib/${'passon'}.ts`) as { sealable(d: unknown, t: unknown, m: string | null, o: Record<string, unknown>): Promise<{ name: string; model: string }[]>; readSealed(v: unknown): unknown; passOn(d: unknown, t: unknown, s: unknown, say: (e: unknown) => void, o: Record<string, unknown>): Promise<string> };
+  const phSite = await import(`../../web/src/lib/${'passon'}.ts`) as { sealable(d: unknown, t: unknown, m: string | null, o: Record<string, unknown>): Promise<{ name: string; model: string }[]>; whoListens?(d: unknown, o: Record<string, unknown>): { address: string; name: string; outside: boolean } | null; readSealed(v: unknown): unknown; passOn(d: unknown, t: unknown, s: unknown, say: (e: unknown) => void, o: Record<string, unknown>): Promise<string> };
   const [phSeal, { costOf: phCost }, { fetchNode: phFetch }, phReading] = await Promise.all([import('../src/seal.ts'), import('../src/pricing.ts'), import('../src/proxy.ts'), import('../src/reading.ts')]);
   const phWallet = Keypair.generate(), phHeld: string[] = [], phHow: string[] = [], phOn: string[] = [];
   await fund(phWallet.publicKey, 2);
@@ -17237,11 +17262,11 @@ const quietSince = Date.now();
   const phD = { router: phRouter, channels: phBook, registry: phSeen }, phTools = { sealRequest: (k: Uint8Array, b: Uint8Array, tag: 'wire') => phSeal.sealRequest(Buffer.from(k), Buffer.from(b), tag), padRequest: (b: Uint8Array) => phSeal.padRequest(Buffer.from(b)), costOf: phCost, firstWordMs: phReading.firstWordMs, whileItReads: phReading.whileItReads, fetchNode: phFetch, log: (l: string) => void phHeld.push(l) };
   const phShot = `data:image/jpeg;base64,${Buffer.from('a hospital bill of 28 lines '.repeat(11_000)).toString('base64')}`;
   let phOffered: string[] = [], phError = '';
-  const phRead = phLib && await phLib.readOff(phShot, (e) => void phOn.push(e.text), async (_, init) => {
+  const phGet = async (_: string, init: { body: string }): Promise<Response> => {
     phHeld.push(init.body);
-    const b = JSON.parse(init.body) as { bytes?: number; sealed?: unknown };
+    const b = JSON.parse(init.body) as { to?: string | null; node?: string; bytes?: number; sound?: boolean; sealed?: unknown };
     if ('to' in b) {
-      const named = await phSite.sealable(phD, phTools, null, { team: [], models: [], nowMs: Date.now(), coolingUntil: () => 0, bytes: b.bytes });
+      const named = await phSite.sealable(phD, phTools, b.to ?? null, { team: [], models: [], nowMs: Date.now(), coolingUntil: () => 0, bytes: b.bytes, sound: b.sound === true, ...(b.node ? { only: b.node } : {}) });
       phOffered = named.map((n) => `${n.name} ${n.model}`);
       return Response.json({ nodes: named });
     }
@@ -17251,7 +17276,8 @@ const quietSince = Date.now();
         out.close();
       },
     }));
-  }).catch((e: Error) => { phError = e.message; return null; });
+  };
+  const phRead = phLib && await phLib.readOff(phShot, (e) => void phOn.push(e.text), phGet).catch((e: Error) => { phError = e.message; return null; });
   await sleep(400);
   const phDrawn = (await (await fetch('http://127.0.0.1:19138/pictures')).json().catch(() => [])) as { model: string; url: string; said: string; words: number }[], phTrip = phRouter.trips.at(-1), phLedger = (wdNode as unknown as { ledger: Map<string, { owed: bigint; best: { cumulative: bigint } | null }> }).ledger.get(phBook.list()[0]?.channel ?? '');
   const phConds = {
@@ -17264,6 +17290,26 @@ const quietSince = Date.now();
   check('a photo of a paper on the site: the browser seals it to a node whose model reads pictures, its words come back, the node is paid what it lists, and the site has seen neither the photo nor the words',
     Object.values(phConds).every(Boolean),
     `not met: ${Object.entries(phConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 offered to ${phOffered.join(', ') || 'nobody'} \u00b7 ${phShot.length.toLocaleString('en-US')} characters of picture, ${phDrawn.length} at the model \u00b7 ${phTrip?.inputTokens ?? 0}+${phTrip?.outputTokens ?? 0} tokens for ${phLedger?.owed ?? 0n} units${phError && ` \u00b7 ${phError}`}`);
+
+  // A question said out loud in a browser that can't write it down: the same way, to a model that listens.
+  const hrLib = await import(`../../web/src/lib/${'hear'}.ts`).catch(() => null) as { writeDown(samples: Float32Array, to: unknown, on: (text: string) => void, get: typeof phGet, stop: undefined, had: string[]): Promise<{ text: string; cut: boolean }>; WRITE_DOWN: string; RATE: number } | null;
+  phHeld.length = phHow.length = 0;
+  let hrError = '';
+  const hrBefore = phBook.list()[0]?.cumulative ?? 0n, hrOn: string[] = [], hrHad: string[] = [], hrTo = phSite.whoListens?.(phD, { team: [], nowMs: Date.now(), coolingUntil: () => 0 });
+  const hrGot = hrLib && hrTo && await hrLib.writeDown(Float32Array.from({ length: 24 * hrLib.RATE }, (_, i) => (Math.floor(i / 4_000) % 2 ? Math.sin(i * 0.07) * 0.2 : 0)), hrTo, (text) => void hrOn.push(text), phGet, undefined, hrHad).catch((e: Error) => { hrError = e.message; return null; });
+  await sleep(400);
+  const hrHeard = (await (await fetch('http://127.0.0.1:19138/recordings')).json().catch(() => [])) as { model: string; bytes: number; rate: number; format: string; said: string }[], hrTrip = phRouter.trips.at(-1), hrChannel = phBook.list()[0], hrLedger = (wdNode as unknown as { ledger: Map<string, { owed: bigint; best: { cumulative: bigint } | null }> }).ledger.get(hrChannel?.channel ?? '');
+  const hrConds = {
+    offered: phOffered.join() === 'Wide Gate mimo-v2.6-flash',
+    heard: hrHeard.length === 1 && hrHeard[0]!.model === 'mimo-v2.6-flash' && hrHeard[0]!.bytes === 44 + 24 * 16_000 && hrHeard[0]!.rate === 16_000 && hrHeard[0]!.format === 'wav' && hrHeard[0]!.said === hrLib?.WRITE_DOWN,
+    back: !!hrGot && hrGot.text.startsWith('Requests travel from your computer') && !hrGot.cut && hrHad.join() === 'Wide Gate' && hrTo?.name === 'Wide Gate' && hrTo.outside && hrOn.at(-1) === hrGot.text && phHow.join() === 'answered',
+    // By its own tokens, a few hundred, and not by the half a million letters it came as.
+    paid: !!hrTrip && hrTrip.inputTokens > 240 && hrTrip.inputTokens < 400 && !!hrChannel && hrChannel.cumulative - hrBefore === phCost({ input: 170_000n, output: 350_000n } as never, hrTrip.inputTokens, hrTrip.outputTokens) && hrLedger?.best?.cumulative === hrLedger?.owed && hrLedger?.owed === hrChannel.cumulative,
+    unseen: phHeld.length > 3 && !/UklGR|input_audio|stenographer|Requests travel/.test(phHeld.join('\n')),
+  };
+  check('a question said out loud on the site: the browser seals the recording to a node whose model listens, the words come back, the node is paid for what it heard, and the site has neither the voice nor the words',
+    Object.values(hrConds).every(Boolean),
+    `not met: ${Object.entries(hrConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 offered to ${phOffered.join(', ') || 'nobody'} \u00b7 ${hrHeard[0]?.bytes.toLocaleString('en-US') ?? 0} bytes of sound at the model \u00b7 ${hrTrip?.inputTokens ?? 0}+${hrTrip?.outputTokens ?? 0} tokens${hrError && ` \u00b7 ${hrError}`}`);
   await phRouter.close();
   await wdNode.close();
   wdUp.kill();
