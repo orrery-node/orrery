@@ -12,6 +12,7 @@ import { createHash, createHmac, hkdfSync, randomBytes } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
 import bs58 from 'bs58';
 import type { Get } from '../ask.ts';
+import { GIFT, giftIn, linkOf } from '../giftlink.ts';
 import { writePrivate } from '../keys.ts';
 import { privateAddress } from '../address.ts';
 import { chargedIn, PAYMENT_HEADER, PRICE_HEADER, RECEIPT_HEADER, type Charged, type OnePayment } from '../x402.ts';
@@ -25,18 +26,25 @@ export const AT_A_TIME = 50;
 const ENOUGH = 20;
 const ORDER = 2n ** 252n + 27742317777372353535851937790883648493n;
 
-export type PaidKey = { answers: number; seed: Buffer; host: string };
+/** `gift`: some answers of somebody's key instead of a whole one, as they came in a link. Nothing makes them again. */
+export type PaidKey = { answers: number; seed: Buffer; host: string; gift?: SentPass[] };
 /** A numbered part of the list as it travels, in base64. */
 export type SentSigned = { elements: string[]; proof: string };
 /** What a site says about its keys. `key`: what it signs with, the same for everybody. */
 export type KeysSaid = { key: string; charge: string; packs: { answers: number; usd: string }[] };
 
-export const keyLine = (k: PaidKey): string => `ork-${k.answers}-${bs58.encode(k.seed)}-${k.host}`;
+const paidWith = (p: { i: string; o: string }): SentPass => ({ i: p.i, o: p.o, paid: true });
+const webAt = (host: string): string => `${privateAddress(`http://${host}`) ? 'http' : 'https'}://${host}`;
+export const giftOf = (passes: SentPass[], host: string): PaidKey => ({ answers: passes.length, seed: createHash('sha256').update(passes.map((p) => p.i).join(' ')).digest(), host, gift: passes });
+export const keyLine = (k: PaidKey): string => (k.gift ? linkOf(k.gift, webAt(k.host)) : `ork-${k.answers}-${bs58.encode(k.seed)}-${k.host}`);
 export const newKey = (host: string, answers: number): PaidKey => ({ answers, seed: randomBytes(32), host });
 /** The key somebody typed or keeps in ORRERY_KEY. What is wrong with it is said without repeating it. */
 export function keyFrom(typed: string | undefined, from = '--key'): PaidKey {
+  const link = /^https?:\/\/([a-z0-9.\-:[\]]{1,253})\/gift(#gift=.*)$/i.exec(typed?.trim() ?? ''), given = link && giftIn(link[2]);
+  if (link && !given) throw new Error(`${from}: a piece of this gift is missing. Copy the whole link: everything after ${GIFT} is part of it`);
+  if (given) return giftOf(given.map(paidWith), link![1].toLowerCase());
   const m = /^ork-(\d{1,4})-([1-9A-HJ-NP-Za-km-z]{32,44})-([a-z0-9.\-:[\]]{1,253})$/i.exec(typed?.trim() ?? ''), seed = m ? Buffer.from(bs58.decode(m[2])) : null;
-  if (!m || seed?.length !== 32 || !PACKS.includes(Number(m[1]))) throw new Error(`${from} takes a key that was paid for in advance, one line that begins with ork-. orrery key buy 50 --at <site> --pay <keypair.json> makes one`);
+  if (!m || seed?.length !== 32 || !PACKS.includes(Number(m[1]))) throw new Error(`${from} takes a key that was paid for in advance, one line that begins with ork-, or the link of a gift. orrery key buy 50 --at <site> --pay <keypair.json> makes one`);
   return { answers: Number(m[1]), seed, host: m[3].toLowerCase() };
 }
 /** Where the site of a key is. One on this computer or in this house has no certificate, so it is asked without https. */
@@ -146,6 +154,8 @@ export class KeyBook {
 
   constructor(private readonly key: PaidKey, private readonly site: URL, private readonly get: Get, private readonly shelf: KeyShelf) {}
 
+  /** Whether these are answers somebody gave away, and not a key of one's own. */
+  get gift(): boolean { return this.key.gift !== undefined; }
   /** How many answers are left, as far as this computer knows. Null before it has the list. */
   left(): number | null { return this.shelf.get(this.key)?.passes?.length ?? null; }
 
@@ -182,10 +192,25 @@ export class KeyBook {
     this.shelf.keep(this.key, { line: k.line, at: k.at, passes, ...(step ? { step, behind } : {}) });
   }
 
+  /** So many answers for somebody else, off this key and written down as gone before anybody sees them. They come from the
+   * end of what is known to be good, which another computer with the same key gets to last. */
+  give(n: number): SentPass[] {
+    const k = this.shelf.get(this.key), all = k?.passes ?? [], good = all.slice(0, all.length - (k?.step ? (k.behind ?? 0) : 0)).filter((p) => !this.out.has(p.i));
+    if (good.length < n) throw new Error(`this key has ${good.length} answer${good.length === 1 ? '' : 's'} left to give, and ${n} were asked for`);
+    const given = good.slice(-n), off = new Set(given.map((p) => p.i));
+    if (!this.shelf.keep(this.key, { ...k!, passes: all.filter((p) => !off.has(p.i)) })) throw new Error('the file with your keys cannot be written, so nothing was taken off this key');
+    return given;
+  }
+
   /** Gets the list signed once more when this computer does not have it. Says so when nothing is left. */
   async renew(): Promise<void> {
-    const left = this.shelf.get(this.key)?.passes;
+    const left = this.shelf.get(this.key)?.passes, gift = this.key.gift;
+    if (gift && !left) {
+      this.shelf.keep(this.key, { line: keyLine(this.key), at: new Date().toISOString(), passes: gift });
+      return;
+    }
     if (left?.length && this.wrong < ENOUGH) throw new Error('the answers left on this key are all being asked for right now. Try again in a moment');
+    if (left && gift) throw new Error(`the ${this.key.answers} answers of this gift are used, here or by somebody else with the same link`);
     if (left) throw new Error(`the ${this.key.answers.toLocaleString('en-US')} answers of this key are used. orrery key buy <50, 250 or 1000> --at ${this.key.host} --pay <keypair.json> makes a new one`);
     await (this.asking ??= (async () => {
       const said = await keysAt(this.site, this.get);

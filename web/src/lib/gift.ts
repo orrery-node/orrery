@@ -1,30 +1,12 @@
-// Answers of a key, given to somebody as a link. The numbers that pay for them (lib/keybuy) come off the key's list and go
-// into the link after the #, which a browser doesn't send, so this site neither keeps a gift nor sees one made or opened.
-// Whoever opens the link has the numbers, and each is good for one answer. The key stays where it is.
+// Answers of a key, given to somebody as a link (lib/giftlink). The numbers that pay for them (lib/keybuy) come off the key's
+// list in this browser, and a browser that opens the link keeps them. This site holds no gift and isn't sent one.
 //   The site can't tell from a number which key it came from, so it can't tell who gave it either.
 import { sha256 } from '@noble/hashes/sha2.js';
 import { keepSigned, listOfKey, takeFrom } from './allowance.ts';
+import { linkOf } from './giftlink.ts';
 import type { SentPass } from './holderday.ts';
 
 type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
-export const GIFT = '#gift=';
-/** How many answers a link can carry. The longest of them still fits into one message of a chat app that stops at 2,000 characters. */
-export const GIFTS = [5, 10, 15] as const;
-/** A number and its signature, 32 bytes and 64, are 128 characters of a link and leave nothing over. */
-const CHARS = 128, IN = /^#gift=((?:[A-Za-z0-9_-]{128}){1,15})$/;
-
-const bytes = (b64: string): string => atob(b64), url = (s: string): string => btoa(s).replace(/\+/g, '-').replace(/\//g, '_');
-export const linkOf = (passes: readonly SentPass[], site: string): string => `${site}/gift${GIFT}${passes.map((p) => url(bytes(p.i) + bytes(p.o))).join('')}`;
-/** The numbers in a link's end, or null when it was cut short on the way or is something else. */
-export function giftIn(hash: string): SentPass[] | null {
-  const all = IN.exec(hash)?.[1], out: SentPass[] = [];
-  if (!all) return null;
-  for (let at = 0; at < all.length; at += CHARS) {
-    const b = atob(all.slice(at, at + CHARS).replace(/-/g, '+').replace(/_/g, '/'));
-    out.push({ i: btoa(b.slice(0, 32)), o: btoa(b.slice(32)) });
-  }
-  return new Set(out.map((p) => p.i)).size === out.length ? out : null;
-}
 /** What a gift is called in the browser that has it, next to the keys. The same link has the same name every time. */
 export const nameOfGift = (passes: readonly SentPass[]): string => `gift-${passes.length}-${Array.from(sha256(new TextEncoder().encode(passes.map((p) => p.i).join(' '))).slice(0, 8), (x) => x.toString(16).padStart(2, '0')).join('')}`;
 export const isGift = (line: string): boolean => line.startsWith('gift-');

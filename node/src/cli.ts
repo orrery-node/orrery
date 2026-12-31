@@ -96,7 +96,8 @@ import { traveled, traveledLine, weightsSpend, weightsSpendLine, privateJobsLine
 import { DESK_ANSWER_TOKENS, DESK_PORT, PER_PAYER, PER_VISITOR, originFrom, serveDesk, slipIn, startDesk } from './desk/desk.ts';
 import { Purse } from './x402.ts';
 import { holdingAt } from './desk/holding.ts';
-import { KeyBook, KeyShelf, markOf, keyFrom, keyLine, keysAt, newKey, PACKS, signedFor, siteOf, type PaidKey } from './desk/key.ts';
+import { giftOf, KeyBook, KeyShelf, markOf, keyFrom, keyLine, keysAt, newKey, PACKS, signedFor, siteOf, type PaidKey } from './desk/key.ts';
+import { GIFTS } from './giftlink.ts';
 import { inviteFor, inviteFrom, keepInvite, keptInvite, membersFrom } from './desk/invites.ts';
 import { billLines, billsIn, checkBill, nodeOf, parseBillFile, readBill as readBillOf, totalOf, type BillFile, type BillLine } from './bill.ts';
 import { paymentInsideStartLine, readsInside } from './router/payment-ask.ts';
@@ -254,6 +255,7 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
   ${CLI} key buy <50, 250 or 1000> --at <site> --pay <keypair.json>   answers paid for in advance, as a key: one line to use like an API key, from a site that sells them. The key is made here and the site never sees it. It can tell that an answer was paid for, and not with which key
       then --key <key>, or ORRERY_KEY with --paid-by, for ${CLI} ask, router and mcp. --key alone takes the one kept on this computer
       --most <usd>   buys one that costs more than $0.05 an answer
+  ${CLI} key give <5, 10 or 15>   takes that many answers off your key (--key <key> for one that is not kept here) and prints a link with them. Whoever has it asks with no account and no wallet: in a browser, or with --key '<the link>'
   ${CLI} key                      the keys kept on this computer, and how many answers each has left
   ${CLI} router                   uses that wallet; then point any OpenAI-compatible tool at http://127.0.0.1:${ROUTER_PORT}/v1
       --paid-by <site>: no wallet at all. That site carries each request, sealed on this computer to the node that answers, and pays for it. --model <id> sends every request to one model, --invite <code> is what its owner gave you, --holder <keypair.json> shows a site what you hold of its token, --key <key> (or ORRERY_KEY) uses answers paid for in advance, and --pay <keypair.json> --per-day <usd, default 1> pays a site that charges
@@ -434,17 +436,43 @@ function bookTo(site: URL): KeyBook | null {
 }
 const answersOf = (n: number) => `${n.toLocaleString('en-US')} answer${n === 1 ? '' : 's'}`;
 
+/** `orrery key give`: some answers of a key as a link, for somebody who has none. */
+async function giveAway(): Promise<void> {
+  const n = Number(argv[2]), json = has('json');
+  if (!GIFTS.some((g) => g === n)) throw new Error(`a gift has 5, 10 or 15 answers: ${CLI} key give 5`);
+  if (!has('key')) argv.push('--key');
+  const key = keyTyped()!;
+  if (key.gift) throw new Error('this is a gift already: send its link on');
+  const book = new KeyBook(key, deskAt(siteOf(key)), fetchPeer, keysHere());
+  if (book.left() === null) await book.renew();
+  const link = keyLine(giftOf(book.give(n), key.host)), left = book.left()!, web = key.host === 'orrerynode.com';
+  if (json) return console.log(JSON.stringify({ link, answers: n, at: key.host, left }));
+  process.stderr.write(`${answersOf(n)} for somebody else. ${left.toLocaleString('en-US')} stay on your key.\n\n`);
+  console.log(link);
+  process.stderr.write(`
+Copy it before you close this window: this computer does not have these answers any more.
+Whoever opens it asks in private, with no account and no wallet${web ? '. In a terminal' : ', in a terminal'}:
+
+  ${CLI} ask --key '<the link>' "What is a payment channel?"
+
+Each answer works once, for whoever has the link and asks first. It says nothing about your key.
+`);
+}
+
 /** `orrery key`: the ones kept here. `orrery key buy`: a new one. */
 async function keys() {
   const shelf = keysHere(), json = has('json'), sub = argv[1];
+  if (sub === 'give') return giveAway();
   if (sub !== 'buy') {
-    if (sub && !sub.startsWith('--')) throw new Error(`${CLI} key lists the keys kept on this computer, and ${CLI} key buy <50, 250 or 1000> --at <site> --pay <keypair.json> buys one`);
+    if (sub && !sub.startsWith('--')) throw new Error(`${CLI} key lists the keys kept on this computer, ${CLI} key buy <50, 250 or 1000> --at <site> --pay <keypair.json> buys one, and ${CLI} key give <5, 10 or 15> puts some of its answers into a link`);
     const all = keptKeys(shelf);
     if (json) return console.log(JSON.stringify(all.map((k) => ({ at: k.key.host, answers: k.key.answers, left: k.passes?.length ?? null, bought: k.at, key: k.line })), null, 2));
     if (!all.length) return console.log(`no keys on this computer. ${CLI} key buy 50 --at <site> --pay <keypair.json> buys 50 answers`);
-    return console.log(all.map((k) => `${k.key.host}  ${k.passes ? `${k.passes.length.toLocaleString('en-US')} of ${answersOf(k.key.answers)} left` : 'not paid for yet, or its payment is on its way'}  since ${k.at.slice(0, 10)}\n  ${k.line}`).join('\n'));
+    return console.log(all.map((k) => `${k.key.host}  ${k.passes ? `${k.passes.length.toLocaleString('en-US')} of ${answersOf(k.key.answers)} left` : 'not paid for yet, or its payment is on its way'}  since ${k.at.slice(0, 10)}\n  ${k.key.gift ? 'a gift' : k.line}`).join('\n'));
   }
-  const again = has('key') ? keyFrom(flag('key')) : null, answers = again?.answers ?? Number(argv[2]?.replace(/,/g, ''));
+  const again = has('key') ? keyFrom(flag('key')) : null;
+  if (again?.gift) throw new Error(`a gift was paid for by whoever gave it. ${CLI} ask --key '<the link>' "<your question>" uses it`);
+  const answers = again?.answers ?? Number(argv[2]?.replace(/,/g, ''));
   if (!PACKS.includes(answers)) throw new Error(`a key has 50, 250 or 1,000 answers: ${CLI} key buy 50 --at <site> --pay <keypair.json>`);
   if (!again && !has('at')) throw new Error(`name the site that sells it: ${CLI} key buy ${answers} --at <site> --pay <keypair.json>`);
   const site = deskAt(again ? siteOf(again) : flag('at')), said = await keysAt(site, fetchPeer);
@@ -545,7 +573,7 @@ async function routerPaidBy() {
   });
   const at = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   console.log(`your AI tools can use ${at}/v1 now\n`);
-  if (book) say('pays', `your key, with ${answersOf(book.left() ?? 0)} left. ${site.host} can tell that an answer was paid for, and not with which key`);
+  if (book) say('pays', `${book.gift ? 'what you were given' : 'your key'}, with ${answersOf(book.left() ?? 0)} left. ${site.host} can tell that an answer was paid for, and not with which key`);
   else if (holding) say('pays', `${site.host}, for ${holding.held.passes.length} more questions today. Each goes with a pass that says a holder is asking, and not which one`);
   else if (price && purse) say('pays', `your wallet ${purse.address}: $${price} an answer to ${site.host}, up to $${flag('per-day', '1')} a day. No account, no SOL needed`);
   else say('pays', `${site.host}${by.invited ? ', with your invite' : ''}. No wallet and no account here`);
@@ -2092,7 +2120,7 @@ async function askNetwork() {
     put('\n');
     if (!json) process.stderr.write('\n');
     if (r.charged) said('paid', `$${r.charged.usd} from your wallet to ${site!.host}, which carried a box it could not open. ${r.node.name} does not learn who paid`);
-    else if (paidKey) said('paid', `one answer of your key, ${(paidKey.left() ?? 0).toLocaleString('en-US')} left. ${site!.host} carried a box it could not open and does not know which key it was`);
+    else if (paidKey) said('paid', `one answer of ${paidKey.gift ? 'what you were given' : 'your key'}, ${(paidKey.left() ?? 0).toLocaleString('en-US')} left. ${site!.host} carried a box it could not open and does not know which key it was`);
     else said('paid', r.cost ? `$${r.cost} by ${site!.host}. It carried a box it could not open` : `by ${site!.host}, with its next answer`);
     if (r.charged) said('on Solana', r.charged.transaction);
     if (r.unsure) said('note', `${site!.host} could not find out whether your payment is on Solana yet. Your wallet shows it when it is`);
