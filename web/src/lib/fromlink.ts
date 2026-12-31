@@ -8,6 +8,12 @@ type Page = {
   addEventListener(t: 'hashchange', f: () => void): void;
   removeEventListener(t: 'hashchange', f: () => void): void;
 };
+/** The secret in a link of this site that somebody pastes, and nothing in anything else. */
+export function linkIn(pasted: string, host: string): string | null {
+  const link = /^https?:\/\/([^\s/?#]+)\/[a-z]*(#go=[A-Za-z0-9_-]{22})$/.exec(pasted.trim());
+  return link && link[1] === host ? secretIn(link[2]!) : null;
+}
+
 /** Hands on the secret in the address, once, when somebody is looking: a browser that gets the page ready behind another one
  * would use the link up. The address loses it first. Null for a link that was cut short. Returns what stops it. */
 export function fromLink(on: (secret: string | null) => void, page: Page = window as unknown as Page): () => void {

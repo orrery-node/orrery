@@ -936,6 +936,7 @@ OpenAI Chat Completions (`/v1/chat/completions`, streaming or not), the OpenAI R
 - [ ] The same from any phone, where the browser can't: a computer of the network writes it down, and the sound leaves sealed
 - [x] Notes about whoever asks, kept in their browser: the lines that have to do with a question go along inside its seal, and the page shows which. They move to another device the way a talk does
 - [x] A talk on orrerynode.com goes on on another device: the site holds a locked box for up to ten minutes, and the key is in the link, in the part a browser doesn't send
+- [x] The locked history goes the same way, as much of it as fits into 1 MB, and is put together with the one that is there, under that device's own passkey
 - [x] The same notes for the terminal and the AI tools you work with, in one file on your own disk: a question takes along the lines that have to do with it, and an agent is told how many went and not which
 - [x] Private AI on any website in one line of HTML: the website can't read what is asked in the box, and orrerynode.com can't either
 - [ ] Private AI inside other people's apps with one line of code, paid by each user's own wallet or key
