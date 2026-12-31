@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import { appendFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { writePrivate } from '../keys.ts';
-import { NO_SOL, usdOf, type Bought, type Charge, type Payment } from '../x402.ts';
+import { NO_SOL, partsOf, usdOf, type Bought, type Charge, type Payment } from '../x402.ts';
 import { AT_A_TIME, PACKS, type KeysSaid } from './key.ts';
 import { dayKey, good, sign, type Key, type Pass, type SentPass } from './pass.js';
 
@@ -88,7 +88,7 @@ export class Prepaid {
     if (!header) return unpaid(`${answers.toLocaleString('en-US')} answers cost $${usdOf(units)} in USDC on Solana, paid with x402.`);
     const payment = this.o.charge.take(header, units);
     if (typeof payment === 'string') {
-      this.o.log(`a payment for a key was turned away: ${payment}`);
+      this.o.log(`a payment for a key was turned away: ${payment} (${partsOf(header)})`);
       return unpaid(`${big(payment)}. Nothing was charged.`);
     }
     let done: Sold;

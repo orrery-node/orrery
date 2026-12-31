@@ -4,7 +4,7 @@ import { Keypair, PublicKey, SystemProgram, TransactionInstruction, TransactionM
 import bs58 from 'bs58';
 import { pda, TOKEN_PROGRAM } from '../src/chain/program.ts';
 import { transferChecked } from '../src/chain/token.ts';
-import { Charge, chargedIn, fromHeader, NO_SOL, paymentOf, Purse, readPayment, signPayment, termsIn, toHeader, type PriceTag, type Terms, usdOf } from '../src/x402.ts';
+import { Charge, chargedIn, fromHeader, NO_SOL, partsOf, paymentOf, Purse, readPayment, signPayment, termsIn, toHeader, type PriceTag, type Terms, usdOf } from '../src/x402.ts';
 
 // One payment for one answer. The desk puts its own signature under what a stranger wrote, so most of this is what a
 // stranger may write.
@@ -55,7 +55,7 @@ describe('one payment for one answer, with x402 on Solana', () => {
   });
 
   it('is taken in the older form of a transaction, with a wallet\u2019s own checks after it, and with more than the price', () => {
-    for (const h of [written(usual(), { legacy: true }), written([...usual(), only(LIGHTHOUSE, Buffer.from([1])), only(LIGHTHOUSE, Buffer.from([2]))]), written([limit(20_000), price(1n), move({ units: 10_001n }), memo()]), written([limit(20_000), price(1n), move()])]) {
+    for (const h of [written(usual(), { legacy: true }), written([...usual(), only(LIGHTHOUSE, Buffer.from([2])), only(LIGHTHOUSE, Buffer.from([17]))]), written([limit(20_000), price(1n), move({ units: 10_001n }), memo()]), written([limit(20_000), price(1n), move()])]) {
       const p = readPayment(h, WANT);
       assert.ok(typeof p !== 'string', p as string);
     }
@@ -63,15 +63,36 @@ describe('one payment for one answer, with x402 on Solana', () => {
 
   it('is taken with as many checks of a wallet\u2019s own as it adds, before the transfer and after it', () => {
     const check = (n: number) => only(LIGHTHOUSE, Buffer.from([n]), [{ pubkey: ata(PAYER.publicKey), isSigner: false, isWritable: false }, { pubkey: PAYER.publicKey, isSigner: true, isWritable: false }]);
-    for (const ixs of [[...usual(), ...[1, 2, 3, 4, 5, 6].map(check)], [check(1), check(2), ...usual(), check(3), check(4)], [limit(100_000), price(1n), check(1), check(2), move(), check(3), memo()], [memo(), move(), check(1), price(1n), limit(20_000)]]) {
+    for (const ixs of [[...usual(), ...[2, 3, 4, 5, 6, 7].map(check)], [check(2), check(3), ...usual(), check(4), check(5)], [limit(100_000), price(1n), check(9), check(10), move(), check(17), memo()], [memo(), move(), check(2), price(1n), limit(20_000)]]) {
       const p = readPayment(written(ixs), WANT);
       assert.ok(typeof p !== 'string', p as string);
-      assert.equal(p.units, 10_000n);
+      assert.deepEqual([p.units, p.named], [10_000n, false]);
     }
     // The checks are a wallet's own program and no other, and the transfer is still looked at when it stands somewhere else.
-    no(written([check(1), limit(20_000), price(1n), only(OTHER.publicKey, Buffer.from([1])), move()]), /only a transfer, a memo and a wallet's own checks/);
-    no(written([check(1), check(2), limit(20_000), price(1n), move({ to: ata(OTHER.publicKey) })]), /to somebody else/);
-    no(written([check(1), limit(20_000), price(1n), check(2), move({ units: 1n })]), /less than an answer costs/);
+    no(written([check(2), limit(20_000), price(1n), only(OTHER.publicKey, Buffer.from([2])), move()]), /only a transfer, a memo and a wallet's own checks/);
+    no(written([check(2), check(3), limit(20_000), price(1n), move({ to: ata(OTHER.publicKey) })]), /to somebody else/);
+    no(written([check(2), limit(20_000), price(1n), check(3), move({ units: 1n })]), /less than an answer costs/);
+  });
+
+  it('is taken when a wallet\u2019s checks look at the desk too, and only when all they can do is look', () => {
+    const s = SELLER.publicKey, at = (data: number[], isSigner = false, isWritable = false) => only(LIGHTHOUSE, Buffer.from(data), [{ pubkey: s, isSigner, isWritable }, { pubkey: ata(s), isSigner: false, isWritable: false }]);
+    for (let n = 2; n <= 17; n++) {
+      const p = readPayment(written([at([n, 0, 4]), ...usual(), at([n, 1])]), WANT);
+      assert.ok(typeof p !== 'string', p as string);
+      assert.equal(p.named, true);
+    }
+    // The first two write to an account that whoever pays for it signs for, and what comes after the last nobody knows.
+    for (const data of [[], [0], [1], [18], [255]]) {
+      no(written([...usual(), at(data)]), /checks may be in the payment, and nothing else of that program/);
+      no(written([...usual(), only(LIGHTHOUSE, Buffer.from(data))]), /checks may be in the payment, and nothing else of that program/);
+    }
+  });
+
+  it('is told part by part to whoever runs the desk, with no wallet in it', () => {
+    const h = written([limit(20_000), price(1n), only(LIGHTHOUSE, Buffer.from([5]), [{ pubkey: SELLER.publicKey, isSigner: false, isWritable: false }]), move(), only(LIGHTHOUSE, Buffer.from([])), only(OTHER.publicKey, Buffer.from([7])), memo()]), said = partsOf(h);
+    assert.equal(said, `compute 2, compute 3, check 5 with this desk in it, token 12, check empty, ${OTHER.publicKey.toBase58()} 7, memo`);
+    for (const k of [PAYER.publicKey, SELLER.publicKey, ata(PAYER.publicKey), ata(SELLER.publicKey)]) assert.ok(!said.includes(k.toBase58()));
+    for (const odd of ['', '!!', toHeader({}), toHeader({ payload: { transaction: 'AAAA' } })]) assert.equal(partsOf(odd), 'it can\u2019t be read');
   });
 
   it('cannot make the desk sign for anything but the network fee', () => {
@@ -80,7 +101,8 @@ describe('one payment for one answer, with x402 on Solana', () => {
     no(written([out, limit(20_000), price(1n), move()]), /network fee and nothing else/);
     no(written([limit(20_000), price(1n), move({ from: ata(s), owner: s, to: ata(PAYER.publicKey) })]), /network fee and nothing else|signed by the payer and/);
     no(written([limit(20_000), price(1n), move(), only(MEMO, Buffer.from('x'), [{ pubkey: s, isSigner: true, isWritable: false }])]), /network fee and nothing else/);
-    no(written([limit(20_000), price(1n), move(), only(LIGHTHOUSE, Buffer.from([1]), [{ pubkey: s, isSigner: false, isWritable: true }])]), /network fee and nothing else/);
+    no(written([limit(20_000), price(1n), move(), only(LIGHTHOUSE, Buffer.from([0]), [{ pubkey: s, isSigner: true, isWritable: true }])]), /checks may be in the payment, and nothing else of that program/);
+    no(written([limit(20_000), price(1n), move(), only(OTHER.publicKey, Buffer.from([2]), [{ pubkey: s, isSigner: false, isWritable: false }])]), /network fee and nothing else/);
     no(written([limit(20_000), price(1n), move(), transferChecked({ from: ata(s), mint: MINT, to: ata(PAYER.publicKey), owner: PAYER.publicKey, units: 5n, decimals: 6 })]), /one transfer in the payment, and no more/);
   });
 
@@ -289,6 +311,33 @@ describe('what a desk does with a payment', () => {
     assert.match((await said({ err: 'SomethingElse' }))!, /would not go through/);
     assert.match((await said({ down: true }))!, /could not be asked/);
     for (const err of ['InsufficientFundsForFee', 'AccountNotFound']) assert.equal(await said({ err }), NO_SOL, 'that is the desk\u2019s own wallet, and not the payer\u2019s');
+  });
+
+  it('signs for a payment that names it only when nothing but the network fee would leave it', async () => {
+    const own = [SELLER.publicKey, ata(SELLER.publicKey)].map((k) => k.toBase58()), purse = (n: bigint) => { const b = Buffer.alloc(165); b.writeBigUInt64LE(n, 64); return b; }, asked: unknown[] = [];
+    const header = () => written([...usual(), only(LIGHTHOUSE, Buffer.from([5]), [{ pubkey: SELLER.publicKey, isSigner: false, isWritable: false }])]);
+    type After = { lamports?: number; usdc?: bigint; none?: boolean; err?: unknown; blind?: boolean };
+    const said = async (o: After, h = header(), lines: string[] = []) => {
+      asked.length = 0;
+      const conn = {
+        getMultipleAccountsInfo: async (keys: PublicKey[]) => { asked.push(keys.map((k) => k.toBase58())); if (o.blind) throw new Error('down'); return [{ lamports: 1_000_000 }, { lamports: 2_039_280, data: purse(7_000_000n) }]; },
+        simulateTransaction: async (_: unknown, c: { accounts?: { encoding: string; addresses: string[] } }) => { asked.push(c.accounts ?? null); return { value: { err: o.err ?? null, logs: [], ...(o.none ? {} : { accounts: [{ lamports: o.lamports ?? 990_000 }, { lamports: 2_039_280, data: [purse(o.usdc ?? 7_010_000n).toString('base64'), 'base64'] }] }) } }; },
+      };
+      const at = new Charge({ conn: conn as never, wallet: SELLER, mint: MINT, amount: 10_000n, network: NET, everyMs: 1, log: (l: string) => void lines.push(l) }), p = at.take(h);
+      assert.ok(typeof p !== 'string', p as string);
+      return at.trouble(p);
+    };
+    assert.equal(await said({}), null);
+    assert.deepEqual(asked, [own, { encoding: 'base64', addresses: own }]);
+    assert.equal(await said({ lamports: 1_000_000 - 110_000 }), null, 'the most a payment may cost the desk');
+    const lines: string[] = [];
+    for (const o of [{ lamports: 1_000_000 - 110_001 }, { usdc: 7_009_999n }, { usdc: 0n }, { none: true }]) assert.match((await said(o, header(), lines))!, /would pay more than the network fee/);
+    assert.equal(lines.length, 4);
+    assert.match((await said({ blind: true }))!, /could not be asked/, 'it does not sign without having looked');
+    assert.match((await said({ err: 'BlockhashNotFound' }))!, /too old/);
+    // One that does not name it cannot take anything from it, and is asked about the way it always was.
+    assert.equal(await said({ none: true }, good()), null);
+    assert.deepEqual(asked, [null]);
   });
 
   it('signs and sends it, again until Solana has it, and says which transfer it was', async () => {
