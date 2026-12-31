@@ -394,7 +394,7 @@ export async function GET(req: Request) {
  * was paid for. It never uses one of the visitor's five, nor anything this site pays for. */
 async function fromAnApp(req: Request): Promise<Response> {
   const words = await readUpTo(req, MOST_BODY), body = (words === null ? null : parsed(words)) as { to?: unknown; bytes?: unknown; node?: unknown; not?: unknown; sealed?: unknown; pass?: unknown; more?: unknown } | null;
-  if (body && 'to' in body) return sealTargets(typeof body.to === 'string' ? body.to : null, typeof body.node === 'string' ? body.node : null, typeof body.bytes === 'number' ? body.bytes : 0, body.not, false);
+  if (body && 'to' in body) return sealTargets(typeof body.to === 'string' ? body.to : null, typeof body.node === 'string' ? body.node : null, typeof body.bytes === 'number' ? body.bytes : 0, body.not, false, false);
   if (!body || !('sealed' in body) || !inAdvance(body.pass)) return notFromThere();
   const visitor = visitorOf(req.headers);
   if (used.over(visitor)) return later('Too many used answers from this address. Try again in an hour.', 3_600);
