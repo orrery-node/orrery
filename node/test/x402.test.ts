@@ -326,7 +326,13 @@ describe('what a desk does with a payment', () => {
     assert.match((await said({ err: { InstructionError: [2, 'InvalidAccountData'] } }))!, /holds no USDC/);
     assert.match((await said({ err: 'SomethingElse' }))!, /would not go through/);
     assert.match((await said({ down: true }))!, /could not be asked/);
-    for (const err of ['InsufficientFundsForFee', 'AccountNotFound']) assert.equal(await said({ err }), NO_SOL, 'that is the desk\u2019s own wallet, and not the payer\u2019s');
+    for (const err of ['InsufficientFundsForFee', 'AccountNotFound', 'InvalidAccountForFee']) assert.equal(await said({ err }), NO_SOL, 'that is the desk\u2019s own wallet, and not the payer\u2019s');
+    // Who pays the fee alone hears of the own wallet, and the desk puts no signature on what is sent.
+    const own = await charge(chain({ err: 'InvalidAccountForFee' })), theirs = own.take(written(usual(), { fee: PAYER.publicKey })); assert.ok(typeof theirs !== 'string');
+    assert.equal(await own.trouble(theirs), 'that wallet has no SOL for the network fee');
+    const c = chain({}), sells = await charge(c), paid = sells.take(written(usual(), { fee: PAYER.publicKey })); assert.ok(typeof paid !== 'string');
+    assert.equal(await sells.trouble(paid), null);
+    assert.deepEqual([await sells.settle(paid), paid.tx.signatures.length], [{ signature: paid.mark }, 1]);
   });
 
   it('looks what a wallet holds before its owner is asked to sign, and who can pay the network fee', async () => {

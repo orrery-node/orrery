@@ -318,7 +318,7 @@ export class Charge {
     }
     const err = JSON.stringify(said.value.err), logs = (said.value.logs ?? []).join('\n');
     // Said of the transaction as a whole and not of a part of it, these are about the wallet that pays the fee.
-    if (said.value.err === 'AccountNotFound' || said.value.err === 'InsufficientFundsForFee') return p.alone ? 'that wallet has no SOL for the network fee' : NO_SOL;
+    if (['AccountNotFound', 'InsufficientFundsForFee', 'InvalidAccountForFee'].includes(said.value.err as string)) return p.alone ? 'that wallet has no SOL for the network fee' : NO_SOL;
     if (/BlockhashNotFound/.test(err)) return 'the payment is too old. Ask again';
     if (/insufficient funds/i.test(logs)) return 'that wallet does not hold enough USDC';
     if (/AccountNotFound|InvalidAccountData|could not find account/i.test(err + logs)) return 'that wallet holds no USDC';
