@@ -16,6 +16,7 @@ export type Asked = { model: string; max_tokens: number; stream: boolean; messag
 export async function appSite(says: (asked: Asked) => string[] | null = () => ['A payment ', 'channel.'], mint = Keypair.generate().publicKey) {
   const conn = {
     getLatestBlockhash: async () => ({ blockhash: Keypair.generate().publicKey.toBase58(), lastValidBlockHeight: 9 }),
+    getMultipleAccountsInfo: async () => { const b = Buffer.alloc(165); b.writeBigUInt64LE(50_000_000n, 64); return [null, { data: b }]; },
     simulateTransaction: async () => ({ value: { err: null, logs: [] } }),
     sendRawTransaction: async () => 'x',
     getSignatureStatuses: async () => ({ value: [{ confirmationStatus: 'confirmed' }] }),

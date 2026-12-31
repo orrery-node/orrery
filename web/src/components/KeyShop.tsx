@@ -156,7 +156,7 @@ export default function KeyShop({ onHave }: { onHave?: () => void }) {
                 ))}
               </div>
             ) : looked && <p className="keys__none">No Solana wallet found in this browser. On a phone, open this page inside your wallet&rsquo;s own browser.</p>}
-            <p className="keys__fine">One transfer of USDC on Solana. Your wallet needs no SOL, and there is nothing to sign up for. This site pays for a limited number of answers a day. When they are gone, a key waits for the next day and loses nothing.</p>
+            <p className="keys__fine">One transfer of USDC on Solana, and nothing to sign up for. The network fee, about 0.000005 SOL, comes from your wallet if it has some SOL and from ours if it doesn&rsquo;t. This site pays for a limited number of answers a day. When they are gone, a key waits for the next day and loses nothing.</p>
             {sale && <p className="keys__fine">Every key bought here is signed with <code>{markOf(sale)}</code>. It is the same for everybody. If you and somebody else see two different ones, this site is telling buyers apart.</p>}
           </>
         )}

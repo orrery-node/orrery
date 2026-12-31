@@ -15,7 +15,7 @@ import { dayKey, good, sign, type Key, type Pass, type SentPass } from './pass.j
 type Sale = { day: string; answers: number; tx: string; units: string };
 type Book = { sold: Record<string, Sale>; pending: Record<string, Sale & { at: number }> };
 export type Sold = { status: number; body: Record<string, unknown>; price?: Bought; payment?: Payment; tx?: string };
-type Till = Pick<Charge, 'amount' | 'seller' | 'take' | 'free' | 'trouble' | 'settle' | 'fate'>;
+type Till = Pick<Charge, 'amount' | 'seller' | 'able' | 'take' | 'free' | 'trouble' | 'settle' | 'fate'>;
 
 const b64 = (b: Uint8Array) => Buffer.from(b).toString('base64');
 const un = (s: unknown, bytes: number): Uint8Array | null => {
@@ -26,6 +26,9 @@ const un = (s: unknown, bytes: number): Uint8Array | null => {
 const orOf = (all: string[]) => (all.length > 1 ? `${all.slice(0, -1).join(', ')} or ${all.at(-1)}` : all[0]);
 const big = (s: string) => s[0].toUpperCase() + s.slice(1);
 const no = (status: number, error: string): Sold => ({ status, body: { error } });
+
+/** What is in a wallet, in whole cents and never more than there is. */
+const cents = (units: bigint) => `${units / 1_000_000n}.${String((units % 1_000_000n) / 10_000n).padStart(2, '0')}`;
 
 export class Prepaid {
   /** One key for as long as the desk has its wallet, the same for everybody who buys. */
@@ -60,7 +63,7 @@ export class Prepaid {
   }
 
   /** What a request for a key gets: its price, or its list signed. */
-  async sell(body: { answers?: unknown; list?: unknown }, header: string | null): Promise<Sold> {
+  async sell(body: { answers?: unknown; list?: unknown; /** The wallet that would pay, when the buyer says which. */ from?: unknown }, header: string | null): Promise<Sold> {
     const answers = this.packs.find((p) => p.answers === body.answers)?.answers, list = Array.isArray(body.list) && body.list.length === answers ? body.list.map((e) => un(e, 32)) : [];
     if (!answers) return no(400, `A key here has ${orOf(this.packs.map((p) => p.answers.toLocaleString('en-US')))} answers.`);
     if (!list.length || list.some((e) => !e)) return no(400, 'That is not the list of a key.');
@@ -68,12 +71,12 @@ export class Prepaid {
     // The same list twice at once is one sale.
     const before = this.working.get(id);
     if (before) return before;
-    const mine = this.sale(id, answers, given, header).finally(() => this.working.delete(id));
+    const mine = this.sale(id, answers, given, header, body.from).finally(() => this.working.delete(id));
     this.working.set(id, mine);
     return mine;
   }
 
-  private async sale(id: string, answers: number, given: Uint8Array[], header: string | null): Promise<Sold> {
+  private async sale(id: string, answers: number, given: Uint8Array[], header: string | null, from?: unknown): Promise<Sold> {
     const wait = this.book.pending[id];
     if (wait) {
       const fate = await this.o.charge.fate(wait.tx, wait.at);
@@ -85,7 +88,12 @@ export class Prepaid {
     if (this.book.sold[id]) return this.signed(given);
     const units = this.o.charge.amount * BigInt(answers), price: Bought = { units, description: `A key for ${answers} answers to sealed questions`, mimeType: 'application/json' };
     const unpaid = (error: string): Sold => ({ ...no(402, error), price });
-    if (!header) return unpaid(`${answers.toLocaleString('en-US')} answers cost $${usdOf(units)} in USDC on Solana, paid with x402.`);
+    if (!header) {
+      const has = from === undefined ? null : await this.o.charge.able(from, units);
+      if (has && !has.enough) return no(400, `That wallet ${has.usdc ? `holds $${cents(has.usdc)} in USDC on Solana` : 'holds no USDC on Solana'}, and this key costs $${usdOf(units)}. Nothing was asked of it.`);
+      if (has?.fee) price.fee = String(from);
+      return unpaid(`${answers.toLocaleString('en-US')} answers cost $${usdOf(units)} in USDC on Solana, paid with x402.`);
+    }
     const payment = this.o.charge.take(header, units);
     if (typeof payment === 'string') {
       this.o.log(`a payment for a key was turned away: ${payment} (${partsOf(header)})`);

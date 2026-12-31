@@ -22,6 +22,7 @@ function shop(o: { dir?: string; now?: () => number } = {}) {
     amount: 20_000n, seller: 'desk',
     take: (h: string, units?: bigint) => (h === 'bad' ? 'that is not a payment of x402 version 2' : ({ units, payer: { toBase58: () => 'ANA' }, mark: h, tx: null } as never)),
     free: () => void (bank.freed += 1),
+    able: async () => null,
     trouble: async () => bank.short,
     settle: async (_: unknown, before?: (s: string) => void) => { before?.('TX'); bank.before?.(); bank.settled += 1; return bank.ends; },
     fate: async () => bank.fate,

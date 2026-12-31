@@ -2,7 +2,8 @@
 // package's src/desk/key.ts), to the letter, so a key bought here works in a terminal, on a server and in a program.
 //   The browser makes the key, works a number for each answer out of it, blinds the numbers and has the site sign them for
 // one payment. The site is sent the blinded numbers and the payment, and never the key. The wallet signs one transfer of
-// USDC to the desk and nothing else. The desk pays the network fee, so the wallet needs no SOL.
+// USDC to the desk and nothing else. A wallet with some SOL pays the network fee too and is then the only one to sign. For
+// one without, the desk pays it. What the wallet holds is looked up before it is asked, so it isn't asked for what would fail.
 import { ed25519 } from '@noble/curves/ed25519.js';
 import { hkdf } from '@noble/hashes/hkdf.js';
 import { hmac } from '@noble/hashes/hmac.js';
@@ -76,19 +77,20 @@ export function termsIn(header: string | null, usd: string, mint: string = USDC)
 /** What the transfer may use of the network. It takes some 18,000 with its memo, and a wallet adds checks of its own to what
  * it signs, which use the rest. The price is the least there is, so more room costs nothing. */
 const COMPUTE_UNITS = 100_000n;
-/** The transfer for the wallet to sign: so much USDC to the desk, which pays the network fee, and a memo of its own. */
+/** The transfer for the wallet to sign: so much USDC to the desk, and a memo of its own. */
 export function transferFor(t: Terms, payer: string, nonce: Uint8Array = crypto.getRandomValues(new Uint8Array(16))): Uint8Array {
-  if (payer === t.extra.feePayer) throw new Error('This wallet is the one the site is paid into.');
-  const keys = [t.extra.feePayer, payer, tokenAccount(payer, t.asset), tokenAccount(t.payTo, t.asset), t.asset, TOKEN, COMPUTE, MEMO];
+  if (payer === t.payTo) throw new Error('This wallet is the one the site is paid into.');
+  // A wallet with SOL pays the fee itself and is the only one to sign. Otherwise the desk pays it and stands first.
+  const alone = payer === t.extra.feePayer, me = alone ? 0 : 1, keys = [...(alone ? [] : [t.extra.feePayer]), payer, tokenAccount(payer, t.asset), tokenAccount(t.payTo, t.asset), t.asset, TOKEN, COMPUTE, MEMO];
   const le = (n: bigint, bytes: number) => Array.from({ length: bytes }, (_, i) => Number((n >> BigInt(8 * i)) & 255n)), memo = utf8(Array.from(nonce, (x) => x.toString(16).padStart(2, '0')).join(''));
   const ix = (program: number, accounts: number[], data: ArrayLike<number>) => join([program, accounts.length], accounts, [data.length], data);
   const message = join(
-    // Version 0. Two sign: the desk, which pays the fee, and this wallet, whose own account is not written to.
-    [0x80, 2, 1, 4, keys.length], ...keys.map(fromBase58), fromBase58(t.extra.recentBlockhash!),
-    [4], ix(6, [], [2, ...le(COMPUTE_UNITS, 4)]), ix(6, [], [3, ...le(1n, 8)]), ix(5, [2, 4, 3, 1], [12, ...le(BigInt(t.amount), 8), 6]), ix(7, [], memo),
+    // Version 0. How many sign, how many of those are not written to, and how many others are not.
+    [0x80, me + 1, me, 4, keys.length], ...keys.map(fromBase58), fromBase58(t.extra.recentBlockhash!),
+    [4], ix(me + 5, [], [2, ...le(COMPUTE_UNITS, 4)]), ix(me + 5, [], [3, ...le(1n, 8)]), ix(me + 4, [me + 1, me + 3, me + 2, me], [12, ...le(BigInt(t.amount), 8), 6]), ix(me + 6, [], memo),
     [0],
   );
-  return join([2], new Uint8Array(128), message);
+  return join([me + 1], new Uint8Array(64 * (me + 1)), message);
 }
 
 type SignFeature = { signTransaction(...inputs: { account: WalletAccount; transaction: Uint8Array; chain: string }[]): Promise<{ signedTransaction: Uint8Array }[]> };
@@ -112,8 +114,9 @@ export async function buy(k: NewKey, sale: OnSale, get: Get, pay: { address: str
   const pack = sale.packs.find((p) => p.answers === k.answers), url = '/api/key';
   if (!pack) throw new Error('There is no key of that size here.');
   on('making');
-  const mine = await listOf(k), body = JSON.stringify({ answers: k.answers, list: mine.map((b) => b64(b.element)) });
-  const send = (payment?: string) => get(url, { method: 'POST', headers: { 'content-type': 'application/json', ...(payment ? { 'payment-signature': payment } : {}) }, body });
+  // Which wallet would pay goes along with the first one, so that a wallet is not asked for what it doesn't hold.
+  const mine = await listOf(k), wants = { answers: k.answers, list: mine.map((b) => b64(b.element)) }, body = JSON.stringify(wants), asks = JSON.stringify({ ...wants, ...(pay ? { from: pay.address } : {}) });
+  const send = (payment?: string) => get(url, { method: 'POST', headers: { 'content-type': 'application/json', ...(payment ? { 'payment-signature': payment } : {}) }, body: payment ? body : asks });
   let r = await send();
   if (r.status === 402 && !pay) throw new NotPaid('That key was never paid for, so nothing was taken and it was put away.');
   if (r.status === 402 && pay) {
