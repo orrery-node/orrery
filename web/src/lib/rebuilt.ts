@@ -1,6 +1,6 @@
 // Every release on npm, built again from the public commit that names it and compared with what npm serves, file by file.
 // The numbers are from doing it, so they move only when a release has been through it and its commit has its tag.
-export const REBUILT = { from: '0.1.20', last: '1.22.0', releases: 38, files: 3_845, differ: 0 } as const;
+export const REBUILT = { from: '0.1.20', last: '1.23.0', releases: 39, files: 4_079, differ: 0 } as const;
 
 /** The same check for one release, for anyone: npm compares what was just built with what it serves, and prints nothing
  * when the two are the same. */
