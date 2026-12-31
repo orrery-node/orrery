@@ -25,7 +25,8 @@
     { "id": "minimax-m4", "upstreamModel": "minimax/minimax-m4", "context": 1048576, "maxOutput": 16384, "price": { "input": 1400000, "output": 5000000 } },
     { "id": "glm-5.3", "upstreamModel": "z-ai/glm-5.3", "context": 1048576, "maxOutput": 16384, "price": { "input": 700000, "output": 2400000 } },
     { "id": "deepseek-v4.1-flash", "upstreamModel": "deepseek/deepseek-v4.1-flash", "context": 1048576, "maxOutput": 16384, "price": { "input": 170000, "output": 550000 } },
-    { "id": "qwen4-35b-a3b", "upstreamModel": "qwen/qwen4-35b-a3b", "context": 262144, "maxOutput": 16384, "price": { "input": 50000, "output": 350000 } }
+    { "id": "qwen4-35b-a3b", "upstreamModel": "qwen/qwen4-35b-a3b", "context": 262144, "maxOutput": 16384, "price": { "input": 50000, "output": 350000 } },
+    { "id": "mimo-v2.6-flash", "upstreamModel": "xiaomi/mimo-v2.6-flash", "context": 262144, "maxOutput": 16384, "price": { "input": 170000, "output": 350000 } }
   ],
   "slots": 16,
   "redeem": { "everySecs": 300, "minUnits": 50000 },

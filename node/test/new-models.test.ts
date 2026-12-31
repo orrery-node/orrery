@@ -4,7 +4,7 @@ import { describe, it } from 'node:test';
 import { DAY_USD, Largest, LARGEST_CAP, LARGEST_USD, Programs, PROGRAMS_CAP } from '../../web/src/lib/free.ts';
 import { KEPT } from '../../web/src/lib/models.ts';
 import { askable, PRESS_IN, PRESS_OUT, thinksLong } from '../../web/src/lib/newcomers.ts';
-import { DAY_CAP, isLarge, LONGEST, OURS_CAP_UNITS } from '../../web/src/lib/passon.ts';
+import { DAY_CAP, isLarge, listens, LONGEST, OURS_CAP_UNITS } from '../../web/src/lib/passon.ts';
 
 // The models of the site's own node on /try: each is one the node sells, each costs less than what the site signs for one
 // answer, and the largest have a part of the day of their own.
@@ -16,7 +16,9 @@ const NEW = ['glm-5.4', 'kimi-k3.1-pro', 'minimax-m4', 'glm-5.3', 'deepseek-v4.1
 
 describe('the models this site asks its own node for', () => {
   it('are the ones that node sells, on the page and in the route alike, the same one first when nobody picks', () => {
-    assert.deepEqual([...listed].sort(), sold.map((m) => m.id).sort());
+    // One more writes down what somebody says, and is not among those to pick from.
+    assert.deepEqual(sold.filter((m) => listens(m.id)).map((m) => m.id), ['mimo-v2.6-flash']);
+    assert.deepEqual([...listed].sort(), sold.filter((m) => !listens(m.id)).map((m) => m.id).sort());
     assert.deepEqual([...shown].sort(), [...listed].sort());
     assert.equal(listed[0], 'gpt-oss-120b');
     assert.deepEqual(shown.slice(0, NEW.length), NEW, 'the newest stand first in the list somebody picks from');
