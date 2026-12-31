@@ -96,11 +96,12 @@ export function takeFrom(store: Store | null, line: string, n: number, chance: (
   return write(store, HANDED, { ...was, [name]: [...(was[name] ?? []), ...taken.map(short)] }) && keepList(store, line, all) ? taken : [];
 }
 
-/** A key this browser can ask with: how many of its answers are left here, and how many it was sold with. */
+/** A key this browser can ask with, or a gift out of somebody's key (lib/gift): how many answers are left here, and how many
+ * it came with. */
 export type AtHand = { line: string; left: number; total: number };
 /** The one with the fewest left, so that one is finished before the next is begun. A list is here only once its key was paid for. */
-export function keyAtHand(store: Store | null): AtHand | null {
-  const all = Object.entries(lists(store)).filter(([line, l]) => /^ork-\d+-/.test(line) && Array.isArray(l) && l.length > 0).map(([line, l]) => ({ line, left: l.length, total: Number(line.split('-')[1]) }));
+export function keyAtHand(store: Store | null, only: 'ork' | 'gift' | null = null): AtHand | null {
+  const all = Object.entries(lists(store)).filter(([line, l]) => /^(ork|gift)-\d+-/.test(line) && (!only || line.startsWith(only)) && Array.isArray(l) && l.length > 0).map(([line, l]) => ({ line, left: l.length, total: Number(line.split('-')[1]) }));
   return all.sort((a, b) => a.left - b.left)[0] ?? null;
 }
 /** This number was used, here or somewhere else. It is off the list, and no app is handed it when the list is signed again. */

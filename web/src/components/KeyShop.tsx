@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { buy, canBuy, dropKey, keepKey, KEPT, keptKeys, listOf, markOf, newKey, NotPaid, signOnly, type Kept, type OnSale, type Step } from '@/lib/keybuy';
 import { keepSigned, listOfKey } from '@/lib/allowance';
 import { connectWallet, discoverWallets, type StandardWallet } from '@/lib/walletpay';
+import OpenInWallet from './OpenInWallet';
 
 const SAYS: Record<Step, string> = { making: 'Making your key\u2026', signing: 'Your wallet is asking\u2026', paying: 'Paying on Solana\u2026', checking: 'Checking what came back\u2026' };
 const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
@@ -102,7 +103,7 @@ export default function KeyShop({ onHave }: { onHave?: () => void }) {
         <section className="keys__box" aria-label="Your key">
           <h2>Your key, {left < mine.answers ? <>{count(left)} of {count(mine.answers)} answers left</> : <>good for {count(mine.answers)} answers</>}</h2>
           <Line text={mine.line} label="your key" />
-          {left < mine.answers && <p>The others were used on this site or went to apps you gave them to, from this browser.</p>}
+          {left < mine.answers && <p>The others were used on this site or went to apps and people you gave them to, from this browser.</p>}
           <p>Keep it like a password. This site can&rsquo;t show it to you again, because it never had it.{mine.transaction && <> <a href={`https://solscan.io/tx/${mine.transaction}`} rel="noopener noreferrer" target="_blank">The payment</a> is on Solana.</>}</p>
           <div className="keys__go">
             <a className="pill" href={file} download="orrery-key.txt">Save as a file</a>
@@ -112,6 +113,8 @@ export default function KeyShop({ onHave }: { onHave?: () => void }) {
         <section className="keys__use" aria-label="How to use it">
           <h3>Right here, in this browser</h3>
           <p>Ask on <a href="/try">the question page</a>. When your free questions are over, the next one goes on your key by itself.</p>
+          <h3>For a friend</h3>
+          <p><a href="/gift">Send some of them as a link</a>. Whoever opens it asks in private, with no account and no wallet.</p>
           <h3>An address on your computer for every AI tool you have</h3>
           <Line text={`npx -y orrery-node router --key ${mine.line}`} label="the command for your tools" />
           <h3>One question in a terminal</h3>
@@ -158,7 +161,11 @@ export default function KeyShop({ onHave }: { onHave?: () => void }) {
                   </button>
                 ))}
               </div>
-            ) : looked && <p className="keys__none">No Solana wallet found in this browser. On a phone, open this page inside your wallet&rsquo;s own browser.</p>}
+            ) : looked && (
+              <OpenInWallet to="/key" say="keys__none" go="keys__go" otherwise={<>No Solana wallet found in this browser. On a phone, open this page inside your wallet&rsquo;s own browser.</>}>
+                {onHave ? 'Buy the key there, copy it, and paste it here.' : 'The key is then in the wallet\u2019s browser. Copy it from there to use it anywhere else.'}
+              </OpenInWallet>
+            )}
             {trouble}
             <p className="keys__fine">One transfer of USDC on Solana, and nothing to sign up for. The network fee, about 0.000005 SOL, comes from your wallet if it has some SOL and from ours if it doesn&rsquo;t. This site pays for a limited number of answers a day. When they are gone, a key waits for the next day and loses nothing.</p>
             {sale && <p className="keys__fine">Every key bought here is signed with <code>{markOf(sale)}</code>. It is the same for everybody. If you and somebody else see two different ones, this site is telling buyers apart.</p>}

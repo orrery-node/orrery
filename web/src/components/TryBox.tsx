@@ -6,6 +6,7 @@ import { fromAddress } from '@/lib/addressbar';
 import { fromLink, linkIn } from '@/lib/fromlink';
 import { askedOf, fitting, joined, keepNotes, notesHere, onceMore, withNotes, type Note } from '@/lib/notes';
 import { fromPage } from '@/lib/thispage';
+import { isGift } from '@/lib/gift';
 import { SHARE_LEAVES_OUT, shareSealed } from '@/lib/live';
 import { isAll, questionsFor } from '@/lib/attach';
 import { inSeconds } from '@/lib/newcomers';
@@ -342,7 +343,7 @@ export default function TryBox({ mail = false, contract = false, statement = fal
               <p>
                 <Link href={`/address/${run.paid.provider.address}`}>{run.paid.provider.name}</Link>
                 {run.paid.outside ? ', a computer we don\u2019t run, ' : ', a node we run, '}
-                keeps all of it. The program took $0. Your browser sealed the question to it, so this site never saw what you asked{isAll(run.file) ? ' or your talks' : run.file ? ' or the file' : ''}, and that computer can&apos;t see who did.{run.both && ' There are two locks on the question, X25519 and ML-KEM-768, so a copy somebody keeps today stays shut even if one is broken later.'} A follow-up goes to it alone.{run.key && <> This answer came off your key, {run.key.left.toLocaleString('en-US')} of {run.key.total.toLocaleString('en-US')} left.</>}
+                keeps all of it. The program took $0. Your browser sealed the question to it, so this site never saw what you asked{isAll(run.file) ? ' or your talks' : run.file ? ' or the file' : ''}, and that computer can&apos;t see who did.{run.both && ' There are two locks on the question, X25519 and ML-KEM-768, so a copy somebody keeps today stays shut even if one is broken later.'} A follow-up goes to it alone.{run.key && <> This answer came off {isGift(run.key.line) ? 'what you were given' : 'your key'}, {run.key.left.toLocaleString('en-US')} of {run.key.total.toLocaleString('en-US')} left.</>}
                 {run.paid.channel && (
                   <> The money is locked for it on Solana in <a className="num" href={`https://solscan.io/account/${run.paid.channel.address}`} target="_blank" rel="noopener noreferrer">{short(run.paid.channel.address)}</a>, ${run.paid.channel.signed} signed to it so far.</>
                 )}

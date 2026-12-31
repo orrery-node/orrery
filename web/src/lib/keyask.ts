@@ -3,6 +3,7 @@
 // it to the desk that sold the key. Nothing is sealed again, and the site can't open it this time either.
 //   A number is off the key when its answer has come, and stays on it when none did.
 import { keyAtHand, listOfKey, spendOne, type AtHand } from './allowance.ts';
+import { isGift } from './gift.ts';
 import type { SentPass } from './holderday.ts';
 
 type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
@@ -13,6 +14,9 @@ export const LARGEST_BOX = 21_884;
 /** Numbers that turn out to be used are passed over, so many for one question: a terminal with the same key uses them too. */
 export const PASSED_OVER = 20;
 export const MOSTLY_USED = `${PASSED_OVER} answers of your key in a row were used somewhere else already. Ask again to try others.`;
+
+/** Said in place of what the site says to somebody whose free questions are over. */
+export const GIFT_GONE = 'The answers you were given are used up: somebody else has the same link.';
 
 export class KeyBook {
   private at: { line: string; pass: SentPass } | null = null;
@@ -43,9 +47,10 @@ export class KeyBook {
       const body = JSON.parse(init.body) as Record<string, unknown>;
       // A photo and a recording are more than one answer of a key pays for, and the box says by its length what it is.
       if (((body.sealed as { box?: string } | undefined)?.box?.length ?? Infinity) > LARGEST_BOX) return free;
+      let gift = false;
       for (let i = 0; i < PASSED_OVER; i++) {
         const key = this.held();
-        if (!key) return free;
+        if (!key) return gift ? Response.json({ error: GIFT_GONE }, { status: 429 }) : free;
         const list = listOfKey(this.store, key.line)!, pass = list[Math.floor(this.chance() * list.length)]!;
         const r = await plain(url, { ...init, body: JSON.stringify({ ...body, pass: { i: pass.i, o: pass.o, paid: true } }) });
         if (r.status !== 409) {
@@ -53,6 +58,7 @@ export class KeyBook {
           return r;
         }
         spendOne(this.store, key.line, pass);
+        gift = isGift(key.line);
       }
       return Response.json({ error: MOSTLY_USED }, { status: 409 });
     };

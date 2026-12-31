@@ -4,13 +4,14 @@ import dynamic from 'next/dynamic';
 import { useState } from 'react';
 import '@/app/key/key.css';
 import { keepSigned, listOfKey, type AtHand } from '@/lib/allowance';
+import { isGift } from '@/lib/gift';
 import { buy, keepKey, keyIn, type OnSale } from '@/lib/keybuy';
 
 const KeyShop = dynamic(() => import('./KeyShop'), { ssr: false });
 const store = () => { try { return localStorage; } catch { return null; } };
 
 /** For somebody who has a key from a terminal or another computer. Its list is signed once more, which it was paid for. */
-function HaveOne({ onHave }: { onHave: () => void }) {
+export function HaveOne({ onHave }: { onHave: () => void }) {
   const [text, setText] = useState(''), [busy, setBusy] = useState(false), [said, setSaid] = useState<string | null>(null);
   const put = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -54,7 +55,7 @@ export default function KeyAsk({ mine, waits, from, busy, onHave, onAsk }: { min
   if (mine) {
     return (
       <div className="kask" id="your-key">
-        <p><b className="num">{mine.left}</b> of {mine.total.toLocaleString('en-US')} answers left on <a href="/key">your key</a>. It is used when the free questions are over.</p>
+        <p><b className="num">{mine.left}</b> of {mine.total.toLocaleString('en-US')} {isGift(mine.line) ? <>answers you were given are left. They are used</> : <>answers left on <a href="/key">your key</a>. It is used</>} when the free questions are over.</p>
         {waits && <button type="button" className="pill" disabled={busy} onClick={onAsk}>Ask it now</button>}
       </div>
     );
