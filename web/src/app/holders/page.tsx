@@ -16,11 +16,14 @@ import './holders.css';
 
 export const revalidate = 3600;
 
+const TITLE = `Hold $${TICKER}, and private AI costs you less`;
 const ABOUT = `Type how much $${TICKER} you hold and see what it gets you today: private AI questions every day, a lower price at every node that gives one, and half of what our desk is paid.`;
 
 export const metadata: Metadata = {
   title: `What holding $${TICKER} gets you — ${NAME}`,
   description: ABOUT,
+  openGraph: { title: TITLE, description: ABOUT, images: [{ url: '/og-holders.jpg', width: 1280, height: 670, alt: 'A hundred green squares for one percent of the supply. The first is marked 20, the tenth 50 and the last 100: private questions a day' }] },
+  twitter: { card: 'summary_large_image', site: '@OrreryNode', creator: '@OrreryNode', title: TITLE, description: ABOUT, images: ['/og-holders.jpg'] },
 };
 
 /** What a holding of $OREY does today, for any amount. */
