@@ -21,6 +21,8 @@ import { nextUsageHash } from '../src/usage.ts';
 import { brought, draw, MOST_WORDS, pictureIn, SHAPES, toDraw, toTheDrawing, type Shape, typeOf } from '../../web/src/lib/draw.ts';
 import { nextDay, Pictures, PICTURES_CAP, PICTURES_EACH } from '../../web/src/lib/free.ts';
 import type { LiveEvent } from '../../web/src/lib/live.ts';
+import { deskAt, type Get } from '../src/ask.ts';
+import { drawSite, ratioOf } from '../src/drawing.ts';
 import { capFor, passOn, PICTURE_CAP_UNITS, readSealed, sealable, whoDraws, type Passer, type Tools } from '../../web/src/lib/passon.ts';
 import { QUESTION_BYTES, sealTo } from '../../web/src/lib/sealbox.ts';
 
@@ -94,7 +96,7 @@ async function network(o: Parameters<typeof models>[0] = {}, model: Record<strin
   const get = async (_url: string, init: { body: string }): Promise<Response> => {
     heard.push(init.body);
     const body = JSON.parse(init.body) as { to?: null; draw?: boolean; sealed?: unknown };
-    if ('to' in body) return Response.json({ nodes: await sealable(d, tools, body.to ?? null, { ...who, draw: body.draw }) });
+    if ('to' in body) return Response.json({ nodes: await sealable(d, tools, body.to ?? null, { ...who, draw: body.draw }), ...(body.draw ? { draws: true } : {}) });
     const s = readSealed(body.sealed)!;
     return new Response(new ReadableStream<Uint8Array>({
       async start(out) {
@@ -129,6 +131,16 @@ describe('a picture drawn for a browser', () => {
     assert.deepEqual([n.outcomes, n.server.drew.map((b) => b.aspect_ratio), n.books.owed === n.ours.cumulative], [['answered', 'answered'], ['16:9', '9:16'], true]);
     const [trip] = n.d.router.trips as { kind?: string; outputTokens: number; cost: string }[];
     assert.deepEqual([trip!.kind, trip!.outputTokens, trip!.cost], ['image', 1_000, '0.020002']);
+  });
+
+  it('is drawn for a terminal through the same door, sealed to the key in the listing', async () => {
+    const n = await network(), from = n.heard.length, way = { site: deskAt('pays.example'), get: n.get as unknown as Get, listedKey: async () => n.entry.account.nodeKey.toBytes() };
+    const p = await drawSite({ ...way, words: WORDS, ratio: ratioOf('3:2'), ext: 'png' });
+    assert.deepEqual([p.picture.bytes.equals(PNG), p.picture.ext, p.node, p.model, p.onChain, p.cost], [true, 'png', { name: 'Atelier', address: n.address }, 'krea-2-turbo', true, '0.020002']);
+    assert.deepEqual([n.server.drew[0]!.prompt, n.server.drew[0]!.aspect_ratio, n.server.drew[0]!.output_format], [WORDS, '3:2', 'png']);
+    assert.equal(n.heard.slice(from).some((h) => /brass|rainy|3:2/.test(h)), false);
+    await assert.rejects(drawSite({ ...way, words: NO_DRAWING, ratio: '1:1' }), /Atelier does not draw that/);
+    assert.equal(n.server.drew.length, 1, 'what is turned down is not drawn');
   });
 
   it('leaves in the box of a typed question, however much was asked for', async () => {
