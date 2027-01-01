@@ -82,6 +82,13 @@ const TAKE_OUT: (typeof STEPS)[number] = {
   body: 'Any Solana address you choose: the wallet on your phone, for one. All of it or an amount, whenever you like, and nothing is held back. When the node\u2019s wallet has no SOL, the node\u2019s own key pays for the transfer.',
 };
 
+const DRAWS_FROM = '1.25.0';
+const DRAWS: (typeof STEPS)[number] = {
+  cmd: `${INIT} --pictures`,
+  head: 'Let it draw',
+  body: 'Is there ComfyUI or Stable Diffusion WebUI on that computer? Then it sells pictures as well, on a node you have or a new one. The words come sealed, your graphics card draws, and USDC comes for each picture, $0.003 until you change it. A chat model of yours reads each request first and turns down what must not be drawn.',
+};
+
 // Said only once the release that can do it is on npm, and only while places are left.
 const PAID_FROM = '1.16.0';
 const PAID_BY = '--paid-by orrerynode.com';
@@ -108,7 +115,7 @@ export default async function Run() {
   const free = RELEASES.some((r) => r.version === PAID_FROM) ? g.free ?? 0 : 0;
   const init = free > 0 ? PAID_INIT : INIT;
   const has = (v: string) => RELEASES.some((r) => r.version === v), oneLine = has(ONE_LINE_FROM), last = STEPS[STEPS.length - 1];
-  const known = [...STEPS.slice(0, -1), ...(has(TAKE_OUT_FROM) ? [TAKE_OUT] : []), has(LEAVE_FROM) ? { ...last, body: last.body + LEAVE } : last];
+  const known = [...STEPS.slice(0, -1), ...(has(TAKE_OUT_FROM) ? [TAKE_OUT] : []), ...(has(DRAWS_FROM) ? [DRAWS] : []), has(LEAVE_FROM) ? { ...last, body: last.body + LEAVE } : last];
   const steps = free > 0 ? known.map((s) => (s.head.startsWith('Send it about') ? PAID : s.cmd === INIT ? { ...s, cmd: PAID_INIT } : s)) : known;
   return (
     <div className="docs runp">

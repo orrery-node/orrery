@@ -3,7 +3,9 @@ import Link from 'next/link';
 import DrawBox from '@/components/DrawBox';
 import Elsewhere from '@/components/Elsewhere';
 import { Mark } from '@/components/Mark';
+import { CopyButton } from '@/components/parts';
 import { NAME } from '@/brand';
+import { RELEASES } from '@/data/changelog';
 import '../docs/docs.css';
 import '../try/try.css';
 import '../scam/scam.css';
@@ -25,6 +27,11 @@ const SIDES = [
   { k: 'This site', v: 'Sees that somebody at your internet address had a picture drawn, and pays for it. Every box that leaves is as long as every other, so its size says nothing either.' },
   { k: 'The computer that draws', v: 'Reads the words and draws. It hears from this site and not from you. When a node we run draws, it asks only model servers listed as storing neither the words nor the picture.' },
 ];
+
+// Said once the release that has both commands is on npm.
+const COMMANDS_FROM = '1.25.0';
+const DRAW_LINE = 'npx -y orrery-node draw --paid-by orrerynode.com "a paper boat on a flooded street at dawn"';
+const JOIN_LINE = 'npx -y orrery-node join --pictures';
 
 /** A picture drawn by a computer that is not told who asked for it. */
 export default function DrawPage() {
@@ -67,6 +74,28 @@ export default function DrawPage() {
           </dl>
           <p className="drwp__plain">Today the computer that draws is one we run as well, so that the two halves never meet is our word. Anybody can list the same model on a computer of their own, and pictures go there first from then on. <Link href="/run">How to list one</Link></p>
         </section>
+
+        {RELEASES.some((r) => r.version === COMMANDS_FROM) && (
+          <>
+            <section className="tryp__own" id="terminal">
+              <h2><span className="lead">Draw from a terminal.</span> The picture lands in a file.</h2>
+              <div className="installbar">
+                <code className="num"><span>$</span> {DRAW_LINE}</code>
+                <CopyButton text={DRAW_LINE} />
+              </div>
+              <p className="d-lead">Your computer seals the words to the key in the listing on Solana, which it reads for itself. No wallet and no account, for three a day. A coding agent has the same as the <code>draw</code> tool of <code>orrery mcp --paid-by orrerynode.com</code>, for the pictures a page needs. <Link href="/docs#draw">All of its options</Link></p>
+            </section>
+
+            <section className="tryp__own" id="yours">
+              <h2><span className="lead">Your graphics card can draw here.</span> It is paid by the picture.</h2>
+              <div className="installbar">
+                <code className="num"><span>$</span> {JOIN_LINE}</code>
+                <CopyButton text={JOIN_LINE} />
+              </div>
+              <p className="d-lead">It finds ComfyUI or Stable Diffusion WebUI on your computer and lists it on Solana. Somebody&rsquo;s words arrive sealed, your card draws, and USDC comes to your wallet, $0.003 a picture until you set another price. A chat model of yours reads each request first and turns down what must not be drawn. <Link href="/docs#pictures">What it needs</Link></p>
+            </section>
+          </>
+        )}
 
         <section className="scam__how" aria-label="What it does not draw">
           <h2><span className="lead">Private, and not for everything.</span> Some pictures hurt somebody.</h2>

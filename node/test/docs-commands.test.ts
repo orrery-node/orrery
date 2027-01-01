@@ -14,7 +14,7 @@ const HELP = cli.slice(from + 14, cli.indexOf('`;\n', from)).replaceAll('${CLI}'
 function blocks(): { where: string; text: string }[] {
   const plain = (t: string): string => t.replaceAll("\\'", "'").replaceAll('\\n', '\n').replaceAll('\\\\', '\\').replaceAll('\\`', '`');
   const md = ['README.md', 'node/README.md'].flatMap((f) => [...at(f).matchAll(/^```(?:bash|sh|shell|console)\n([\s\S]*?)^```/gm)].map((m) => ({ where: f, text: m[1] })));
-  const strings = ['app/docs/page.tsx', 'app/invoices/page.tsx', 'app/page.tsx', 'app/bill/page.tsx', 'app/run/page.tsx', 'app/try/page.tsx', 'app/check/page.tsx', 'app/private/page.tsx', 'lib/askline.ts', 'lib/private-serve.ts', 'lib/private-in-code.ts', 'data/integrations.ts']
+  const strings = ['app/docs/page.tsx', 'app/invoices/page.tsx', 'app/page.tsx', 'app/bill/page.tsx', 'app/run/page.tsx', 'app/draw/page.tsx', 'app/try/page.tsx', 'app/check/page.tsx', 'app/private/page.tsx', 'lib/askline.ts', 'lib/private-serve.ts', 'lib/private-in-code.ts', 'data/integrations.ts']
     .flatMap((f) => [...at(`web/src/${f}`).matchAll(/`((?:[^`\\]|\\.)*)`|'((?:[^'\\\n]|\\.)*)'/g)].map((m) => ({ where: f, text: plain(m[1] ?? m[2]) })).filter(({ text }) => /^(?:\$ )?(?:npx (?:-y )?orrery-node|orrery) /m.test(text)));
   return [...md, ...strings];
 }

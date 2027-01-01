@@ -1,39 +1,67 @@
-/** A picture and what this site was handed for it, side by side, for whoever wants to show both. The words are not on it,
- * and neither is the key the box was sealed with: the letters alone open nothing, for anybody. */
-export type Rect = { x: number; y: number; w: number; h: number };
-export type Card = { width: number; height: number; picture: Rect; wall: Rect; rows: string[]; says: { x: number; y: number; parts: { text: string; tone: string }[] }[] };
+/** A picture that turns, halfway, into what this site was handed for it, for whoever wants to show both. The words are not on
+ * it, and neither is the key the box was sealed with: the letters alone open nothing, for anybody. */
+export type Cell = { /** Column and row. */ i: number; j: number; letter: string; /** 0 at the edge and 1 at the far side, where a letter has nothing of the picture left. */ far: number };
+export type Card = {
+  width: number; height: number; picture: { w: number; h: number }; cols: number; rows: number; cells: Cell[];
+  says: { x: number; y: number; parts: { text: string; tone: string }[] }[];
+};
 
-const WIDE = 1_600, EDGE = 40, GAP = 16, UNDER = 100, CLEAR = '#fafafa', QUIET = 'rgba(250, 250, 250, 0.55)', GREEN = '#3ddc97';
-export const LETTER = 15, LINE = 22, SAYS = 24;
+const EDGE = 40, UNDER = 92, CLEAR = '#fafafa', QUIET = 'rgba(250, 250, 250, 0.55)', GREEN = '#3ddc97', GROUND = '#0a0a0c', GREY = 112;
+export const LETTER = 20, LINE = 21, SAYS = 24;
+/** Where the picture ends, and how wide the ragged edge is, as shares of the width. */
+const TURNS = 0.5, RAGGED = 0.07;
 
-/** Where everything goes. The picture keeps its shape and the wall takes what is left of the width. `letter` is how wide
- * one letter of the wall is. */
+/** Where everything goes. The picture fills the card and its right half is written over, letter by letter, in the order this
+ * site was handed them. `letter` is how wide one of them is. */
 export function cardOf(of: { width: number; height: number; box: string; model: string }, letter: number): Card {
-  const shape = of.width / of.height, tall = shape > 1.5 ? 660 : 760, w = Math.round(Math.min(tall * shape, WIDE - 2 * EDGE - GAP - 280));
-  const picture = { x: EDGE, y: EDGE, w, h: Math.round(w / shape) }, wall = { x: EDGE + w + GAP, y: EDGE, w: WIDE - 2 * EDGE - GAP - w, h: picture.h };
-  const across = Math.floor((wall.w + 0.5) / letter), down = Math.floor(wall.h / LINE), rows: string[] = [];
-  for (let i = 0; i < down && (i + 1) * across <= of.box.length; i++) rows.push(of.box.slice(i * across, (i + 1) * across));
-  const under = EDGE + picture.h + 58;
+  const shape = of.width / of.height, width = shape > 1.2 ? 1_600 : shape > 0.8 ? 1_200 : 900, h = Math.round(width / shape);
+  const cols = Math.ceil(width / letter), rows = Math.ceil(h / LINE), cells: Cell[] = [];
+  for (let j = 0, at = 0; j < rows && at < of.box.length; j++) {
+    for (let i = 0; i < cols && at < of.box.length; i++) {
+      const past = (i / cols - TURNS) / RAGGED, l = of.box[at];
+      // Which letters stand out into the picture is up to the letters, so that no two pictures have the same edge.
+      if (past + ((l.charCodeAt(0) * 7 + i * 13 + j * 29) % 17) / 17 < 0.5) continue;
+      cells.push({ i, j, letter: l, far: Math.min(1, Math.max(0, (i / cols - TURNS) / (1 - TURNS))) });
+      at++;
+    }
+  }
+  const y = h + 56, half = width * (TURNS + RAGGED / 2);
   return {
-    width: WIDE, height: picture.h + EDGE + UNDER, picture, wall, rows,
+    width, height: h + UNDER, picture: { w: width, h }, cols, rows, cells,
     says: [
-      { x: picture.x, y: under, parts: [{ text: 'What I see', tone: CLEAR }, ...(w > 560 ? [{ text: `  drawn by ${of.model}`, tone: QUIET }] : [])] },
-      { x: wall.x, y: under, parts: [{ text: 'What ', tone: CLEAR }, { text: `orrerynode.com${wall.w > 400 ? '/draw' : ''}`, tone: GREEN }, { text: ' saw', tone: CLEAR }] },
+      { x: EDGE, y, parts: [{ text: 'What I see', tone: CLEAR }, ...(width > 1_000 ? [{ text: `  drawn by ${of.model}`, tone: QUIET }] : [])] },
+      { x: half, y, parts: [{ text: 'What ', tone: CLEAR }, { text: `orrerynode.com${width > 1_000 ? '/draw' : ''}`, tone: GREEN }, { text: ' saw', tone: CLEAR }] },
     ],
   };
 }
 
-/** Draws the card. Everything in it is already in this tab. */
-export function paintCard(on: CanvasRenderingContext2D, card: Card, img: CanvasImageSource, sans: string, mono: string) {
-  const { picture: p, wall } = card;
-  on.fillStyle = '#0a0a0c';
+/** The colour of a letter: the light of the picture under it near the edge, and the same grey as all others further on. */
+export function inkOf(under: readonly [number, number, number], far: number): string {
+  const keep = (1 - far) ** 1.1;
+  return `rgb(${under.map((v) => Math.min(255, Math.round((v * 1.5 + 26) * keep + GREY * (1 - keep)))).join(', ')})`;
+}
+
+/** Draws the card. Everything in it is already in this tab. `small` is an empty canvas, for the picture at one dot a letter. */
+export function paintCard(on: CanvasRenderingContext2D, small: CanvasRenderingContext2D, card: Card, img: CanvasImageSource, sans: string, mono: string) {
+  const { picture: p, cols, rows } = card, w = p.w / cols, h = p.h / rows;
+  on.fillStyle = GROUND;
   on.fillRect(0, 0, card.width, card.height);
-  on.drawImage(img, p.x, p.y, p.w, p.h);
+  on.drawImage(img, 0, 0, p.w, p.h);
+  small.imageSmoothingQuality = 'high';
+  small.drawImage(img, 0, 0, cols, rows);
+  const dots = small.getImageData(0, 0, cols, rows).data;
+  on.font = `500 ${LETTER}px ${mono}`;
+  on.textAlign = 'center';
+  on.textBaseline = 'middle';
+  for (const c of card.cells) {
+    const x = Math.floor(c.i * w), y = Math.floor(c.j * h), o = (c.j * cols + c.i) * 4;
+    on.fillStyle = GROUND;
+    on.fillRect(x, y, Math.ceil((c.i + 1) * w) - x, Math.ceil((c.j + 1) * h) - y);
+    on.fillStyle = inkOf([dots[o], dots[o + 1], dots[o + 2]], c.far);
+    on.fillText(c.letter, (c.i + 0.5) * w, (c.j + 0.5) * h);
+  }
+  on.textAlign = 'left';
   on.textBaseline = 'alphabetic';
-  on.font = `400 ${LETTER}px ${mono}`;
-  on.fillStyle = 'rgba(250, 250, 250, 0.62)';
-  const spare = (wall.h - card.rows.length * LINE) / 2;
-  card.rows.forEach((r, i) => on.fillText(r, wall.x, wall.y + spare + i * LINE + LETTER + 1));
   on.font = `500 ${SAYS}px ${sans}`;
   for (const { x, y, parts } of card.says) {
     let at = x;
