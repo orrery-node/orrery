@@ -1,7 +1,8 @@
 'use client';
 
+import Link from 'next/link';
 import { useMemo, useState } from 'react';
-import { requestCost as cost, type Listing } from '@/lib/listings';
+import { aPicture, requestCost as cost, type Listing } from '@/lib/listings';
 import { sameFilesAsks, sameFilesLines, weightsSummary } from '@/lib/weights';
 
 const usd = (units: number, digits = 6) => `$${(units / 1e6).toFixed(digits)}`;
@@ -13,7 +14,7 @@ const PRESETS = [
 ];
 
 export default function PriceCalc({ listings }: { listings: Listing[] }) {
-  const models = useMemo(() => [...new Set(listings.map((l) => l.model))].sort(), [listings]);
+  const models = useMemo(() => [...new Set(listings.filter((l) => !l.picture).map((l) => l.model))].sort(), [listings]);
   const [model, setModel] = useState(models.includes('gpt-oss-120b') ? 'gpt-oss-120b' : models[0] ?? '');
   const [inTok, setIn] = useState(12_000);
   const [outTok, setOut] = useState(800);
@@ -30,6 +31,7 @@ export default function PriceCalc({ listings }: { listings: Listing[] }) {
   const stated = weightsSummary(rows.filter((r) => r.l.address !== 'you').map((r) => r.l));
   const same = sameFilesLines(model, rows.filter((r) => r.l.address !== 'you').map((r) => ({ provider: r.l.provider, root: r.l.root ?? null, one: r.one })));
   const asks = sameFilesAsks(model, rows.filter((r) => r.l.address !== 'you').map((r) => ({ root: r.l.root ?? null })));
+  const drawn = listings.filter((l) => l.picture).sort((a, b) => a.output - b.output);
   const myRank = mine ? rows.findIndex((r) => r.l.address === 'you') + 1 : 0;
   const n = (x: number) => x.toLocaleString('en-US');
 
@@ -122,6 +124,7 @@ export default function PriceCalc({ listings }: { listings: Listing[] }) {
       <p className="pc__note">
         Same math the router settles with: base units per million tokens, rounded up to the next millionth of a dollar, before any holder discount. The program adds 0%.
       </p>
+      {drawn.length ? <p className="pc__note">Pictures are sold one at a time: {drawn.map((l, i) => <span key={l.address + l.model}>{i ? ', ' : ''}<b className="num">{aPicture(l.output)}</b> from {l.provider} with {l.model}</span>)}. <Link href="/draw">Have one drawn</Link>, free here.</p> : null}
     </section>
   );
 }

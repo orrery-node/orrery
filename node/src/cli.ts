@@ -11,7 +11,7 @@ import { keepDaysFrom } from './router/forget.ts';
 import { rpcConnection } from './chain/connect.ts';
 import { existsSync, fstatSync, statSync, mkdirSync, readFileSync, statfsSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
-import { basename, dirname, join, resolve as resolvePath } from 'node:path';
+import { basename, dirname, extname, join, relative, resolve as resolvePath } from 'node:path';
 import { type Keypair, PublicKey, SystemProgram, Transaction } from '@solana/web3.js';
 import { sendFresh, sendOne } from './chain/send.ts';
 import { CLI, NAME, PROVIDER_PORT, PUBLIC_RPC, ROUTER_PORT, TICKER, USDC_MAINNET } from './brand.ts';
@@ -53,6 +53,7 @@ import { calendarOf, CALLED, dueOf, titleOf, todayNo } from './due.ts';
 import { effortIn, refusesEffort } from './effort.ts';
 import { besideEachOther, fill, languageIn, paperOf, partFor, textOf, toLookAt, WRITES_WELL, type Part } from './translating.ts';
 import { asRead } from './translate.ts';
+import { drawingOf, drawSite, extOf, keepIn, nameFor, pictureIn, ratioOf, wordsToDraw, type Picture } from './drawing.ts';
 import { aheadText, changesText, chargesOn, contractLines, goesOutIn, goesOutText, heldIn, heldText, labsOn, linesText, resultsIn, resultsText, statementOn, versionsIn, worthIn, worthText } from './letter.ts';
 import { lookedLine, lookUp } from './amounts.ts';
 import { datedLine, lookUpDays, lookUpDaysOf } from './days.ts';
@@ -76,7 +77,7 @@ import { execFile, spawn, spawnSync } from 'node:child_process';
 import { homedir, totalmem, userInfo } from 'node:os';
 import { pickModel, plan, planCommand, privateRefusal, readBill, renderBill, routerModels, RUNNABLE, taskName, type Runnable } from './run.ts';
 import { paidRouter } from './router/paidby.ts';
-import { askRouter, Refused, pickSizes, privateNodes, renderReceipts, runAgent, type Listed } from './agent.ts';
+import { askRouter, pictureFromRouter, Refused, pickSizes, privateNodes, renderReceipts, runAgent, type Listed } from './agent.ts';
 import { stoodIn, whoIn, type Who } from './findprivate.ts';
 import { agentKeeper, keeper, standsFor, type Keeper } from './kept.ts';
 import { inOtherLetters, veil, type Hidden } from './veil.ts';
@@ -215,6 +216,10 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
       --scatter        no computer's owner gets all of it: each part goes to the one who was sent the least of it so far, nobody gets more than half of the parts, and it says at the end who was sent the most. One model often has one owner: --model glm-5.4,qwen3.6-35b-a3b names two
       --budget <usd>   the most all of it may cost. --model <id>, --private (only to a verified enclave), --effort <low, medium or high, default low>
       --paid-by <site> with no wallet: that site pays, for a short paper: ${CLI} translate letter.pdf --into English --paid-by orrerynode.com
+  ${CLI} draw "<what it should show>"    a picture, drawn by a node and kept in a file here. The words go there sealed and the picture comes back sealed. It goes through your own router and your wallet pays for that one picture
+      --paid-by <site> with no wallet: that site pays, for three a day: ${CLI} draw --paid-by orrerynode.com "a paper boat on a flooded street at dawn"
+      --out <file>     the name of the file, or a folder. A name ending in .png or .webp asks for that kind. Nothing is written over
+      --shape <wide, square or tall, default wide>  or a ratio such as 3:2. --model <id>, --private (your own router only: seal it to a verified enclave), --router <url>, --json
   ${CLI} batch <requests.jsonl>    asks everything in a file of requests, the kind OpenAI's Batch API takes: one JSON object on each line, with a custom_id, a url and a body. It goes through your own router and your wallet pays for each answer. The answers land in requests.results.jsonl as they come, in the format that API gives back, and the same command goes on where the last one ended
       --model <id>     asks this model for all of them, whatever the file names
       --budget <usd>   the most this run may cost. --at-once <n, default 4> how many go at the same time
@@ -1634,6 +1639,52 @@ async function askEach() {
   if (done || had) said('table', out ? `${out}, ${sheet.size} row${sheet.size === 1 ? '' : 's'}` : process.stdout.isTTY ? 'add --out table.csv to keep it' : `${sheet.size} rows`);
   if (stopped || missed.length) throw new Error(`${stopped ? `stopped after ${done + had} of ${files.length}: ${stopped.replace(/\.$/, '')}` : `no answer about ${missed.length} of ${files.length}: ${missed.slice(0, 4).join(', ')}${missed.length > 4 ? ` and ${missed.length - 4} more` : ''}`}${out ? '. The same command goes on where this ended' : ''}`);
 }
+/** `orrery draw "<words>"`: one picture, sealed on its way there and on its way back, in a file nothing else has the name of. */
+async function drawPicture() {
+  const valued = new Set(['--shape', '--out', '--model', '--router', '--paid-by', '--invite', '--rpc', '--proxy']), typed = argv.slice(1).filter((a, i, all) => !a.startsWith('--') && !valued.has(all[i - 1] ?? ''));
+  const how = `${CLI} draw "a paper boat on a flooded street at dawn"`, json = has('json'), priv = has('private'), site = has('paid-by') ? deskAt(flag('paid-by')) : null;
+  let from: ReturnType<typeof fstatSync> | null = null;
+  try { from = typed.length ? null : fstatSync(0); } catch { /* it was closed */ }
+  if (!typed.length && !from?.isFIFO() && !from?.isFile()) throw new Error(`say what it should show: ${how}`);
+  const words = wordsToDraw(typed.length ? typed.join(' ') : (await buffer(process.stdin)).toString('utf8'));
+  for (const f of ['shape', 'out', 'model', 'router']) if (has(f) && (!flag(f) || flag(f)!.startsWith('--'))) throw new Error(`--${f} needs something after it: ${how} --${f} ${{ shape: 'tall', out: 'boat.jpg', model: 'krea-2-turbo', router: `http://127.0.0.1:${ROUTER_PORT}` }[f]}`);
+  if (site && priv) throw new Error('--private needs your own router, which checks the enclave itself. With --paid-by the words are sealed to the node that draws');
+  if (site && has('model')) throw new Error('with --paid-by the site picks the model that draws');
+  if (!site && has('invite')) throw new Error(NO_SITE);
+  // Where it goes is settled before anything is paid for.
+  const ratio = ratioOf(flag('shape')), to = has('out') ? resolvePath(expand(flag('out')!)) : process.cwd(), folder = existsSync(to) && statSync(to).isDirectory(), ext = folder ? 'jpg' as const : extOf(to);
+  if (!folder && existsSync(to)) throw new Error(`${flag('out')} is there already. Name another file, or move that one`);
+  if (!ext) throw new Error('--out names a file that ends in .jpg, .png or .webp, or a folder that is there');
+  if (!folder && !existsSync(dirname(to))) throw new Error(`the folder for ${flag('out')} is not there`);
+  const wide = process.stderr.columns || 80, ink = process.stderr.isTTY ? inkOf(process.env) : PLAIN, said = (label: string, t: string) => { if (!json) process.stderr.write(`${row(label, t, wide, ink)}\n`); };
+  let picture: Picture, by: { name: string; model: string; cost: string | null; paidBy: string | null };
+  if (site) {
+    const mine = inviteTo(site), d = await drawSite({ site, ...mine.with, listedKey: listedOn(rpcConnection(rpc())), get: fetchPeer, words, ratio, ext, on: (e) => said('drawing', `${e.name} with ${e.model}. Sealed to its key${e.onChain ? ', the one in its listing on Solana' : '. Solana could not be read to look the key up'}`) });
+    mine.took();
+    picture = d.picture;
+    by = { name: d.node.name, model: d.model, cost: d.cost, paidBy: site.host };
+  } else {
+    const at = (flag('router') ?? process.env.ORRERY_ROUTER_URL ?? `http://127.0.0.1:${ROUTER_PORT}`).replace(/\/$/, ''), models = (await routerModels(at)) as { id?: string; kind?: string; private_providers?: number; pricing?: { completion_per_million?: number } }[] | null;
+    if (!models) throw new Error(`no router answers at ${at}. Start yours with ${startRouter(!!walletFlag())}, or let a site pay: ${CLI} draw --paid-by orrerynode.com "${words.slice(0, 60)}"`);
+    const draw = models.filter((m) => m.kind === 'image' && m.id && (!priv || (m.private_providers ?? 0) > 0)).sort((a, b) => (a.pricing?.completion_per_million ?? 0) - (b.pricing?.completion_per_million ?? 0)), named = flag('model') ?? draw[0]?.id;
+    if (!named) throw new Error(priv ? 'no node draws inside an enclave your router verified right now' : 'no node on the network draws right now. Try again in a minute');
+    const model = priv && !/:/.test(named) ? `${named}:private` : named;
+    said('drawing', `with ${model}, through your router`);
+    const r = await pictureFromRouter(at, drawingOf(model, words, ratio, ext)).catch((e: Error) => { throw new Error(plain(e.message).slice(0, 300)); }), got = pictureIn(r.answer);
+    if (!got) throw new Error('no picture came back');
+    let name = r.node ?? 'the node that drew it';
+    try { name = decodeURIComponent(name); } catch { /* as it came */ }
+    picture = got;
+    by = { name: plain(name).slice(0, 40), model, cost: r.cost, paidBy: null };
+  }
+  // What came is named for what it is, whatever was asked for.
+  const dir = folder ? to : dirname(to), as = join(dir, keepIn(dir, folder ? nameFor(words, picture.ext) : extOf(to) === picture.ext ? basename(to) : `${basename(to, extname(to))}.${picture.ext}`, picture.bytes)), here = relative(process.cwd(), as), shown = here && !here.startsWith('..') ? here : as;
+  if (json) return console.log(JSON.stringify({ file: as, model: by.model, node: by.name, cost: by.cost, paidBy: by.paidBy, bytes: picture.bytes.length }));
+  said('drawn', `${shown}, ${Math.ceil(picture.bytes.length / 1024).toLocaleString('en-US')} KB`);
+  said('paid', by.paidBy ? `${by.cost ? `$${by.cost} ` : ''}by ${by.paidBy} to ${by.name}` : `$${by.cost ?? '?'} from your wallet to ${by.name}`);
+  if (by.paidBy) said('sealed', `both ways. ${by.paidBy} carried two boxes it can't open`);
+  if (!process.stdout.isTTY) console.log(as);
+}
 /** `orrery translate <file> --into <language>`: a whole paper, with the names left here and every number looked up again. */
 async function translatePaper() {
   const valued = new Set(['--into', '--out', '--model', '--router', '--budget', '--effort', '--paid-by', '--invite', '--holder', '--pay', '--most', '--rpc', '--mint', '--proxy']), files = argv.slice(1).filter((a, i, all) => !a.startsWith('--') && !valued.has(all[i - 1] ?? ''));
@@ -2839,6 +2890,7 @@ async function main() {
   }
   if (cmd === 'ask') return askNetwork();
   if (cmd === 'translate') return translatePaper();
+  if (cmd === 'draw') return drawPicture();
   if (cmd === 'batch') return askBatch();
   // 1 says that something needs a second look, so what could not be read at all is 2.
   if (cmd === 'check') return checkAnswer().catch((e: Error) => { process.exitCode = 2; console.error(e.message); });

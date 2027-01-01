@@ -37,6 +37,7 @@ const RELEASE: Stop[] = [
   { name: 'A flight recorder for agents', is: 'Every answer your agent got and every command it was told to run, in one file on your own disk, signed line by line.', at: { href: '/signed', say: 'Open a record' }, since: '1.23.0' },
   { name: 'Whole contracts, translated', is: 'The names come out on your computer before anything leaves, and every number is looked up in the original.', at: { href: '/translate', say: 'Try it on a letter' }, since: '1.23.0' },
   { name: 'Your voice, from any phone', is: 'Where a browser can’t write down what you say by itself, one computer of the network does it, ours or somebody else’s, once you say yes to that one. The sound leaves in a sealed box, and the words come back for you to read.', at: { href: '/docs#aloud', say: 'Who hears it' }, since: '1.24.0' },
+  { name: 'A picture nobody watched you ask for', is: 'Write what it should show. The words are sealed in your browser, a computer of the network draws it, and it comes back sealed. This site never learns what it is.', at: { href: '/draw', say: 'Draw something' }, since: '1.25.0' },
 ];
 
 const AFTER: Stop[] = [

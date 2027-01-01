@@ -9,19 +9,20 @@ import { checkManifest, manifestHash } from 'orrery-node/dist/manifest.js';
 import type { Reply } from './walletrelay.ts';
 
 export type Price = { input: number; output: number };
-export type Change = { id: string; was: Price | null; now: Price | null };
+export type Change = { id: string; was: Price | null; now: Price | null; /** It draws: its price is for a picture. */ picture?: true };
 /** The listing as the site last read it. */
 export type Owned = { authority: string; nodeKey: string };
-type Listed = { name: string; authority: string; nodeKey: string; models: { id: string; price: Price }[] };
+type Listed = { name: string; authority: string; nodeKey: string; models: { id: string; kind?: string; price: Price }[] };
 
 /** What the new list adds, drops and prices anew, model by model: new ones first, then new prices, then what goes. */
 export function changes(was: Listed['models'], now: Listed['models']): { rows: Change[]; same: number } {
   const price = (p: Price): Price => ({ input: p.input, output: p.output });
+  const picture = (m: { kind?: string }) => (m.kind === 'image' ? { picture: true as const } : {});
   const before = new Map(was.map((m) => [m.id, m])), after = new Map(now.map((m) => [m.id, m]));
-  const added = now.filter((m) => !before.has(m.id)).map((m): Change => ({ id: m.id, was: null, now: price(m.price) }));
-  const kept = now.filter((m) => before.has(m.id)).map((m) => ({ id: m.id, was: price(before.get(m.id)!.price), now: price(m.price) }));
+  const added = now.filter((m) => !before.has(m.id)).map((m): Change => ({ id: m.id, was: null, now: price(m.price), ...picture(m) }));
+  const kept = now.filter((m) => before.has(m.id)).map((m) => ({ id: m.id, was: price(before.get(m.id)!.price), now: price(m.price), ...picture(m) }));
   const priced = kept.filter((c) => c.was.input !== c.now.input || c.was.output !== c.now.output);
-  const gone = was.filter((m) => !after.has(m.id)).map((m): Change => ({ id: m.id, was: price(m.price), now: null }));
+  const gone = was.filter((m) => !after.has(m.id)).map((m): Change => ({ id: m.id, was: price(m.price), now: null, ...picture(m) }));
   return { rows: [...added, ...priced, ...gone], same: kept.length - priced.length };
 }
 

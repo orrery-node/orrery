@@ -10,6 +10,7 @@
 //   A program whose free questions are used up is told a price instead (402, x402), and asks on by paying it (lib/paiddesk).
 //   With a "pass" that says it was paid for in advance (/api/key), a question goes to the same desk, and is not one of the five.
 //   An app on another website asks that way too (public/app.js), and only that way.
+//   `draw` lists the computers that draw: what is to be drawn goes in the box of a typed question
 //   `sound` beside the longest `bytes` lists the computers that listen: a question said out loud, to be written down
 //   (lib/hear). That is no question yet, so it is not one of the five; it has a count of its own.
 //   {"to": model, "node": address} lists that node alone, or nothing: a follow-up goes to the computer that heard the rest.
@@ -24,7 +25,7 @@ import { parsed, readUpTo } from '@/lib/body';
 import { DEMO_MODELS, DEMO_PORT, demo, demoWalletKey, sweepIfDue, warm, type Demo } from '@/lib/demo';
 import { countedAs, UsedAnswers } from '@/lib/appdoor';
 import { fromElsewhere, maySend, notFromThere, readable } from '@/lib/elsewhere';
-import { ASKS, Largest, limitsAt, nextDay, OnPages, Programs, Spoken, SPOKEN_CAP, SPOKEN_EACH, waitSeconds } from '@/lib/free';
+import { ASKS, Largest, limitsAt, nextDay, OnPages, Pictures, PICTURES_EACH, Programs, Spoken, SPOKEN_CAP, SPOKEN_EACH, waitSeconds } from '@/lib/free';
 import { holders } from '@/lib/holderpool';
 import { TEAM_NODES } from '@/lib/genesis-rows';
 import { ORRERY_FACTS } from '@/lib/facts';
@@ -32,7 +33,7 @@ import { eachLine, wordsIn, type LiveEvent } from '@/lib/live';
 import { BOX_HEADER, inTheBox } from '@/lib/onpage';
 import { newcomerHeaders, pickOutside, PRESS_OUT, pressHeaders, thinksLong, waitsOf } from '@/lib/newcomers';
 import { signCard } from '@/lib/card';
-import { capFor, DAY_CAP, dueFor, isFile, isLarge, isPicture, listens, LONGEST, OURS_CAP_UNITS, passOn, readSealed, sealable, whoListens, writers, type Passer, type Tools } from '@/lib/passon';
+import { capFor, DAY_CAP, draws, dueFor, isFile, isLarge, isPicture, listens, LONGEST, OURS_CAP_UNITS, passOn, readSealed, sealable, whoDraws, whoListens, writers, type Passer, type Tools } from '@/lib/passon';
 import { WRITES_WELL } from '@/lib/translated';
 import { charsOf, PHOTO_BYTES, QUESTION_BYTES } from '@/lib/sealbox';
 import { askNewcomerFirst, cappedHeaders, pickNewcomer } from '@/lib/newcomers';
@@ -62,7 +63,7 @@ const json = (status: number, body: unknown, more: Record<string, string> = {}) 
 const later = (error: string, seconds: number) => json(429, { error }, { 'retry-after': String(seconds) });
 const tillTomorrow = () => Math.ceil((nextDay(Date.now()) - Date.now()) / 1000);
 /** What programs have used up of today. */
-const programs = new Programs(), largest = new Largest(), onPages = new OnPages(), spoken = new Spoken();
+const programs = new Programs(), largest = new Largest(), onPages = new OnPages(), spoken = new Spoken(), pictures = new Pictures();
 /** Whether a model is one whose answers cost more than a press, at what this node asks, or the site's own when none is
  * named. What somebody else asks for a model of the same name changes nothing about ours. */
 const large = (d: Demo | null, model: string, address?: string) => !!d && (address ? [address] : TEAM_NODES).some((a) => d.registry.entries.get(a)?.manifest?.models.some((m) => m.id === model && isLarge(m)));
@@ -130,7 +131,7 @@ const toolsFor = async (): Promise<Tools> => {
 const listed = new Map<string, { at: number; nodes: ReturnType<typeof sealable> }>();
 
 /** The nodes a question can be sealed to right now, the first one to try first. */
-async function sealTargets(model: string | null, only: string | null, bytes: number, answered: unknown, small: boolean, sound: boolean): Promise<Response> {
+async function sealTargets(model: string | null, only: string | null, bytes: number, answered: unknown, small: boolean, sound: boolean, draw = false): Promise<Response> {
   const d = await demo();
   if (!d) return json(503, { error: 'The demo router is offline right now. Your own router works: npx -y orrery-node router.' });
   sweepIfDue();
@@ -141,13 +142,13 @@ async function sealTargets(model: string | null, only: string | null, bytes: num
   if (only === null && model !== null && file && takesIt(false) && !takesIt(true)) return json(400, { error: 'Nobody who serves that model takes a question this long right now. Pick another one.' });
   // Only addresses that are listed count, so what a request names cannot grow the list kept here.
   const not = Array.isArray(answered) ? d.registry.usable().map((n) => n.address).filter((a) => answered.includes(a)).sort() : [];
-  const photo = bytes === PHOTO_BYTES, key = [only, model, photo ? (sound ? 'sound' : 'photo') : file ? 'file' : '', small ? 'small' : '', ...not].join(' ');
+  const photo = bytes === PHOTO_BYTES, key = [only, model, photo ? (sound ? 'sound' : 'photo') : file ? 'file' : '', small ? 'small' : '', draw ? 'draw' : '', ...not].join(' ');
   for (const [k, v] of listed) if (now - v.at > 10_000) listed.delete(k);
   let l = listed.get(key);
-  if (!l) listed.set(key, (l = { at: now, nodes: sealable({ ...d, registry: { usable: () => offered(d, file && !photo) } } as unknown as Passer, await toolsFor(), model, { team: TEAM_NODES, models: DEMO_MODELS, nowMs: now, coolingUntil: only ? cooling(d) : notThereYet(d, model), ...(only ? { only } : {}), not, ...(file ? { bytes: photo ? PHOTO_BYTES : LONGEST.question } : {}), blind: (a, m) => (sound ? d.notNow.deaf(a, m) : d.notNow.blind(a, m)), sound, small }) }));
+  if (!l) listed.set(key, (l = { at: now, nodes: sealable({ ...d, registry: { usable: () => offered(d, file && !photo) } } as unknown as Passer, await toolsFor(), model, { team: TEAM_NODES, models: DEMO_MODELS, nowMs: now, coolingUntil: only || draw ? cooling(d) : notThereYet(d, model), ...(only ? { only } : {}), not, ...(file ? { bytes: photo ? PHOTO_BYTES : LONGEST.question } : {}), blind: (a, m) => (sound ? d.notNow.deaf(a, m) : d.notNow.blind(a, m)), sound, small, draw }) }));
   // A named computer that did not give its key was busy for a moment as often as it is gone, and nobody else can take its place.
   if (only !== null && !(await l.nodes).length) l.at = Date.now() - 7_000;
-  return json(200, { nodes: shortestLine(await l.nodes, (a) => turns.ahead(a)), longest: LONGEST });
+  return json(200, { nodes: shortestLine(await l.nodes, (a) => turns.ahead(a)), longest: LONGEST, ...(draw ? { draws: true } : {}) });
 }
 
 /** One computer of each owner, for a paper that is cut up between them (lib/translated). */
@@ -169,6 +170,11 @@ const FILES_AT_ONCE = 2;
 /** Whose recordings are being written down. Somebody who stopped one and began again has two of them. */
 const tapes: string[] = [];
 const TAPES_AT_ONCE = 4;
+/** Pictures that are being drawn right now. */
+let drawing = 0;
+const PICTURES_AT_ONCE = 3;
+/** One picture of this address's for today, or why not. */
+const allowDrawn = (ip: string): string | null => full() ?? (pictures.take(ip) ? null : `${PICTURES_EACH} pictures a day for one address, and this one has had them. It starts again at 00:00 UTC. Your own router draws whenever you like: npx -y orrery-node router.`);
 
 /** Carries one sealed question to its node and the boxes of its answer back. */
 async function sealed(req: Request, given: unknown, pass: unknown, more: unknown, set: unknown, visitor: string = visitorOf(req.headers)): Promise<Response> {
@@ -178,7 +184,8 @@ async function sealed(req: Request, given: unknown, pass: unknown, more: unknown
     const at = paidDesk();
     return (at && await handOver(at, given, { payment: null, visitor, at: ASKED_AT, pass, more: more === true })) ?? json(503, { error: 'Keys are not taken here right now. None of its answers was used.' });
   }
-  const desk = page(req) ? null : paidDesk(), payment = desk && paymentIn(req.headers), who = { visitor: visitorOf(req.headers), at: ASKED_AT };
+  // Nobody pays for a picture here, so the paid desk has none to hand over.
+  const drawn = draws(s.model), desk = page(req) || drawn ? null : paidDesk(), payment = desk && paymentIn(req.headers), who = { visitor: visitorOf(req.headers), at: ASKED_AT };
   if (desk && payment) return (await handOver(desk, given, { ...who, payment })) ?? json(503, { error: 'Payments are not taken here right now. Nothing was charged.' });
   // A program has a router of its own for pictures, which any OpenAI library hands them to.
   const voice = isPicture(s) && listens(s.model);
@@ -186,6 +193,8 @@ async function sealed(req: Request, given: unknown, pass: unknown, more: unknown
   // Nothing on a box or with a pass records anything, so whoever sends that made it up.
   const box = req.headers.has(BOX_HEADER);
   if (voice && (box || pass !== undefined)) return json(400, { error: 'Recordings are written down on orrerynode.com/try.' });
+  if (drawn && (box || pass !== undefined)) return json(400, { error: 'Pictures are drawn on orrerynode.com/draw, and with npx -y orrery-node draw.' });
+  if (drawn && drawing >= PICTURES_AT_ONCE) return json(503, { error: 'Other people\u2019s pictures are being drawn right now. Try again in half a minute.' });
   const file = isFile(s) && !voice;
   if (voice && tapes.filter((x) => x === who.visitor).length >= 2) return json(503, { error: 'What you said before is still being written down. Try again in a few seconds, or type it.' });
   if (voice && tapes.length >= TAPES_AT_ONCE) return json(503, { error: 'Other people are speaking right now. Try again in a few seconds, or type it.' });
@@ -193,15 +202,16 @@ async function sealed(req: Request, given: unknown, pass: unknown, more: unknown
   // A question from a box on another website. The list it was given has none of the largest models on it.
   if (box && large(await demo().catch(() => null), s.model, s.to)) return json(400, { error: 'That model answers on orrerynode.com/try.' });
   // What goes wrong with somebody's recordings is held against their recordings, and they can still type.
-  const ip = who.visitor, held = voice ? `${ip} said` : ip, cost = pass !== undefined || voice ? 0 : page(req) && !box ? sets.cost(ip, set, s.model) : 1, missed = (misses.get(held) ?? []).filter((t) => Date.now() - t < WINDOW_MS);
+  const ip = who.visitor, held = voice ? `${ip} said` : drawn ? `${ip} drew` : ip, cost = pass !== undefined || voice || drawn ? 0 : page(req) && !box ? sets.cost(ip, set, s.model) : 1, missed = (misses.get(held) ?? []).filter((t) => Date.now() - t < WINDOW_MS);
   const barred = (past.get(held) ?? 0) + 86_400_000 - Date.now(), refused = barred > 0 ? voice ? 'This address asked for more than the page does. You can still type.' : 'This address asked for more than the page does. Your own router has no such limit.'
-    : missed.length >= 2 * PER_IP ? voice ? 'Too many recordings from one address went unanswered. Try again in ten minutes, or type it.' : 'Too many questions from one address went unanswered. Try again in ten minutes.' : voice ? allowSaid(ip) : !cost ? null : allow(ip, cost);
-  if (refused) return (desk && await handOver(desk, given, { ...who, payment: null, first: refused.split('. ')[0] + '.' })) ?? later(box ? inTheBox(refused) : refused, barred > 0 ? Math.ceil(barred / 1000) : missed.length >= 2 * PER_IP ? waitSeconds(missed, Date.now()) : waitOf(ip, voice ? said : hits));
-  const together = pass === undefined && !voice && cost !== 1;
+    : missed.length >= 2 * PER_IP ? voice ? 'Too many recordings from one address went unanswered. Try again in ten minutes, or type it.' : 'Too many questions from one address went unanswered. Try again in ten minutes.' : voice ? allowSaid(ip) : drawn ? allowDrawn(ip) : !cost ? null : allow(ip, cost);
+  if (refused) return (desk && await handOver(desk, given, { ...who, payment: null, first: refused.split('. ')[0] + '.' })) ?? later(box ? inTheBox(refused) : refused, barred > 0 ? Math.ceil(barred / 1000) : missed.length >= 2 * PER_IP ? waitSeconds(missed, Date.now()) : drawn ? tillTomorrow() : waitOf(ip, voice ? said : hits));
+  const together = pass === undefined && !voice && !drawn && cost !== 1;
   if (together) sets.take(ip, set, s.model);
   if (file) files += 1;
   if (voice) tapes.push(ip);
-  const leave = () => { if (file) files -= 1; if (voice) tapes.splice(tapes.indexOf(ip), 1); };
+  if (drawn) drawing += 1;
+  const leave = () => { if (file) files -= 1; if (voice) tapes.splice(tapes.indexOf(ip), 1); if (drawn) drawing -= 1; };
   const back = (status: number, error: string) => {
     leave();
     return json(status, { error });
@@ -213,7 +223,7 @@ async function sealed(req: Request, given: unknown, pass: unknown, more: unknown
     const took = club?.take(pass) ?? 'not today\u2019s';
     if (took !== 'taken') return back(409, took === 'used' ? 'That pass was used already.' : 'That pass is not one of today\u2019s.');
   }
-  const everybody = { spent: () => d.channels.todaySpent() - (club?.spent() ?? 0n), cap: DAY_CAP, over: 'The demo has spent its $0.50 for today. Run your own router with npx -y orrery-node router.', paid: () => undefined }, all = box ? onPages.purse(programs.purse(everybody)) : voice ? spoken.purse(everybody, ip) : page(req) ? everybody : programs.purse(everybody), purse = large(d, s.model, s.to) ? largest.purse(all) : all;
+  const everybody = { spent: () => d.channels.todaySpent() - (club?.spent() ?? 0n), cap: DAY_CAP, over: 'The demo has spent its $0.50 for today. Run your own router with npx -y orrery-node router.', paid: () => undefined }, all = box ? onPages.purse(programs.purse(everybody)) : drawn ? pictures.purse(everybody) : voice ? spoken.purse(everybody, ip) : page(req) ? everybody : programs.purse(everybody), purse = !drawn && large(d, s.model, s.to) ? largest.purse(all) : all;
   if ((!page(req) || box) && pass === undefined && purse.spent() + capFor(s.to, TEAM_NODES) > purse.cap) {
     const price = desk && await handOver(desk, given, { ...who, payment: null, first: 'This site has paid for its share of today.' });
     uncount(ip);
@@ -237,6 +247,7 @@ async function sealed(req: Request, given: unknown, pass: unknown, more: unknown
         if (how === 'over') past.set(held, Date.now());
         else if (how !== 'answered') {
           if (voice) unsaid(ip);
+          else if (drawn) pictures.back(ip);
           else if (pass === undefined) for (let i = 0; i < again; i++) hits.get(ip)?.pop();
           else club?.back(pass);
           // Waiting behind others in vain is no fault of whoever asked.
@@ -401,7 +412,9 @@ export async function GET(req: Request) {
   }
   const desk = paidDesk(), { charge, keys } = desk ? await forSale(desk) : { charge: null, keys: [] };
   const hears = spoken.spent() + OURS_CAP_UNITS > SPOKEN_CAP ? null : whoListens({ ...d, registry: { usable: () => offered(d) } } as unknown as Passer, { team: TEAM_NODES, nowMs: Date.now(), coolingUntil: cooling(d), blind: (a, m) => d.notNow.deaf(a, m) });
-  return json(200, { online: true, next, ...(hears ? { hears } : {}), providers: d.registry.usable().length, newModels, models: [...DEMO_MODELS, ...newModels], waits: waitsOf(d.router.trips, [...DEMO_MODELS, ...newModels]), wallet: d.wallet, spentToday: usd(d.channels.todaySpent()), cap: '0.500000', limits: limitsAt(Date.now(), programs.spent()), recent, ...(charge ? { charge } : {}), ...(keys.length ? { keys } : {}) });
+  const artist = whoDraws({ ...d, registry: { usable: () => offered(d) } } as unknown as Passer, { team: TEAM_NODES, nowMs: Date.now(), coolingUntil: cooling(d) }), each = artist && d.registry.entries.get(artist.address)?.manifest?.models.find((m) => m.id === artist.model)?.price.output;
+  const artists = artist && each ? { ...artist, price: usd(BigInt(each) / 1_000n), left: pictures.left(BigInt(each) / 1_000n, { spent: () => d.channels.todaySpent(), cap: DAY_CAP, over: '', paid: () => undefined }), each: PICTURES_EACH } : null;
+  return json(200, { online: true, next, ...(hears ? { hears } : {}), ...(artists ? { draws: artists } : {}), providers: d.registry.usable().length, newModels, models: [...DEMO_MODELS, ...newModels], waits: waitsOf(d.router.trips, [...DEMO_MODELS, ...newModels]), wallet: d.wallet, spentToday: usd(d.channels.todaySpent()), cap: '0.500000', limits: limitsAt(Date.now(), programs.spent()), recent, ...(charge ? { charge } : {}), ...(keys.length ? { keys } : {}) });
 }
 
 /** An app on another website (/apps). It is told who can answer, and a question goes on when it brings along an answer that
@@ -423,9 +436,9 @@ export async function POST(req: Request) {
   if (fromElsewhere(req)) return readable(await fromAnApp(req));
   const words = await readUpTo(req, MOST_BODY);
   if (words === null) return json(413, { error: 'That is more than one question holds.' });
-  const body = parsed(words) as { prompt?: unknown; model?: unknown; live?: unknown; to?: unknown; node?: unknown; not?: unknown; bytes?: unknown; each?: unknown; sound?: unknown; sealed?: unknown; pass?: unknown; more?: unknown; set?: unknown } | null;
+  const body = parsed(words) as { prompt?: unknown; model?: unknown; live?: unknown; to?: unknown; node?: unknown; not?: unknown; bytes?: unknown; each?: unknown; sound?: unknown; draw?: unknown; sealed?: unknown; pass?: unknown; more?: unknown; set?: unknown } | null;
   if (body && 'to' in body && body.each === true) return eachOwner();
-  if (body && 'to' in body) return sealTargets(typeof body.to === 'string' ? body.to : null, typeof body.node === 'string' ? body.node : null, typeof body.bytes === 'number' ? body.bytes : 0, body.not, req.headers.has(BOX_HEADER), body.sound === true);
+  if (body && 'to' in body) return sealTargets(typeof body.to === 'string' ? body.to : null, typeof body.node === 'string' ? body.node : null, typeof body.bytes === 'number' ? body.bytes : 0, body.not, req.headers.has(BOX_HEADER), body.sound === true, body.draw === true);
   if (body && 'sealed' in body) return sealed(req, body.sealed, body.pass, body.more, body.set);
   const prompt = typeof body?.prompt === 'string' ? body.prompt.trim() : '';
   if (!prompt) return (await priceFor(paidDesk(), body, { payment: paymentIn(req.headers), visitor: visitorOf(req.headers), at: ASKED_AT })) ?? json(400, { error: 'Ask something first.' });

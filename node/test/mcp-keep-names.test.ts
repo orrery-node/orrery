@@ -135,11 +135,24 @@ describe('orrery mcp --keep-names', () => {
     assert.ok(e.wrong && /ask puts stand-ins in first; nothing was sent/.test(e.text) && a.sent.length === 1);
   });
 
+  it('has no name of the file drawn into a picture', async () => {
+    const drawn: { prompt: string }[] = [], kept = agentKeeper(), opts = { paidBy: 'pays.example', shelf: new Shelf(home), kept };
+    const net = async (url: string, init?: { body?: string }) => {
+      if (url.endsWith('/v1/images/generations')) { drawn.push(JSON.parse(init!.body!) as { prompt: string }); return Response.json({ data: [{ b64_json: '/9j/4AAQ' }] }); }
+      return Response.json({ model: 'muse', choices: [{ message: { content: 'Person A.' }, finish_reason: 'stop' }] });
+    };
+    const tool = async (name: string, args: unknown) => (await handle({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }, 'http://r.example', net as never, '9', null, opts))!.result as { content: { type: string }[] };
+    await tool('ask', { prompt: 'Who owes what?', files: ['Raman-letter.txt'] });
+    const r = await tool('draw', { prompt: 'a farewell card for Priya Raman from Kestrel Labs Inc.' });
+    assert.deepEqual([r.content[0].type, drawn.length], ['image', 1]);
+    assert.doesNotMatch(drawn[0].prompt, REAL);
+    assert.match(drawn[0].prompt, /^a farewell card for Person A/);
+  });
   it('offers save only with a folder, and says nothing of any of it without --keep-names', () => {
     const shelf = new Shelf(home), names = (o: McpOptions) => toolsFor(o).map((t) => t.name).join();
-    assert.equal(names({ paidBy: 'pays.example', shelf, kept: agentKeeper() }), 'ask,models,files,dates,save');
-    assert.equal(names({ paidBy: 'pays.example', kept: agentKeeper() }), 'ask,models');
-    assert.equal(names({ paidBy: 'pays.example', shelf }), 'ask,models,files,dates');
+    assert.equal(names({ paidBy: 'pays.example', shelf, kept: agentKeeper() }), 'ask,models,draw,files,dates,save');
+    assert.equal(names({ paidBy: 'pays.example', kept: agentKeeper() }), 'ask,models,draw');
+    assert.equal(names({ paidBy: 'pays.example', shelf }), 'ask,models,draw,files,dates');
     assert.doesNotMatch(JSON.stringify(toolsFor({ paidBy: 'pays.example', shelf })), /stand-in/);
     assert.match(toolsFor({ paidBy: 'pays.example', shelf, kept: agentKeeper() })[0].description, /the model reads stand-ins such as Person A/);
   });

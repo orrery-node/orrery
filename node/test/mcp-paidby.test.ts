@@ -52,8 +52,8 @@ const names = (r: unknown) => (r as { tools: { name: string }[] }).tools.map((t)
 describe('orrery mcp --paid-by, a private model for an agent with no wallet and no router', () => {
   it('offers what a site pays for, and says so before a tool is called', async () => {
     const r = await open(), shelf = new Shelf(home);
-    assert.deepEqual(names(await r.rpc('tools/list')), ['ask', 'models']);
-    assert.deepEqual(names(await r.rpc('tools/list', {}, { paidBy: 'pays.example', shelf })), ['ask', 'models', 'files', 'dates']);
+    assert.deepEqual(names(await r.rpc('tools/list')), ['ask', 'models', 'draw']);
+    assert.deepEqual(names(await r.rpc('tools/list', {}, { paidBy: 'pays.example', shelf })), ['ask', 'models', 'draw', 'files', 'dates']);
     const { tools } = (await r.rpc('tools/list', {}, { paidBy: 'pays.example', shelf })) as { tools: { description: string; inputSchema: { properties: Record<string, unknown>; required?: string[] } }[] };
     assert.match(tools[0].description, /pays\.example carries it there and pays for the answer, and cannot read it.*you get the answer and never see the file/s);
     assert.deepEqual([Object.keys(tools[0].inputSchema.properties), tools[0].inputSchema.required], [['prompt', 'system', 'model', 'max_tokens', 'link', 'files', 'lines', 'was', 'folder'], ['prompt']]);
@@ -128,7 +128,7 @@ describe('orrery mcp --paid-by, a private model for an agent with no wallet and 
     assert.match((await (await open({ finish: 'length' })).tool('ask', { prompt: 'Hello?' })).content[0].text, /\n— the answer reached its cap of 9 tokens and stops there$/);
     const r = await open();
     assert.match((await r.tool('ask', { prompt: 'Hello?', model: 'cat' })).content[0].text, /^no answer: pays\.example does not pay for cat\. It answers with muse, owl/);
-    assert.deepEqual([(await r.tool('ask', { prompt: ' ' })).content[0].text, (await r.tool('spend')).content[0].text], ['ask needs a prompt', 'spend needs a router of your own: pays.example pays for answers to ask, and for nothing else']);
+    assert.deepEqual([(await r.tool('ask', { prompt: ' ' })).content[0].text, (await r.tool('spend')).content[0].text], ['ask needs a prompt', 'spend needs a router of your own: pays.example pays for answers to ask and for pictures, and for nothing else']);
     assert.equal((await r.tool('models')).content[0].text, 'muse\nowl\n\npays.example pays for these. Without a model it picks one');
     assert.match((await r.tool('ask', { prompt: 'a'.repeat(9_000) })).content[0].text, /^no answer: pays\.example carries requests of up to 4,096 bytes, and this one is 9,\d+/);
   });
@@ -141,7 +141,7 @@ describe('orrery mcp --paid-by, a private model for an agent with no wallet and 
   it('knows a router without a wallet when it stands in front of one, and never says its answers went unsealed', async () => {
     const r = await open(), before = await r.tool('ask', { model: 'muse', prompt: 'Hello?' }, {});
     assert.match(before.content[0].text, /paid by pays\.example\n— sealed on this computer to the key of the node/);
-    assert.deepEqual(names(await r.rpc('tools/list', {}, {})), ['ask', 'models']);
+    assert.deepEqual(names(await r.rpc('tools/list', {}, {})), ['ask', 'models', 'draw']);
     assert.match((await r.tool('ask', { prompt: 'Hello?' }, {})).content[0].text, /^The rent is 940\./, 'and then no model has to be named');
     assert.match((await r.tool('ask', { model: 'muse', prompt: 'Hello?' }, { private: true })).content[0].text, /an enclave whose hardware report was checked, and pays\.example, which pays, picks the node: nothing was sent/);
   });
@@ -161,7 +161,7 @@ describe('orrery mcp --paid-by as an agent starts it', () => {
   it('speaks MCP alone on its output, says in an answer that the site is away, and ends when the agent does', async () => {
     const r = await run(['--paid-by', 'http://127.0.0.1:9', '--files', home], [{ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} }, { jsonrpc: '2.0', id: 2, method: 'tools/list' }, { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'ask', arguments: { prompt: 'Hello?' } } }]);
     const said = r.out.trim().split('\n').map((l) => JSON.parse(l) as { id: number; result: { tools?: unknown[]; content?: { text: string }[]; isError?: boolean } });
-    assert.deepEqual([r.code, said.map((m) => m.id).sort(), said.find((m) => m.id === 2)?.result.tools?.length], [0, [1, 2, 3], 4]);
+    assert.deepEqual([r.code, said.map((m) => m.id).sort(), said.find((m) => m.id === 2)?.result.tools?.length], [0, [1, 2, 3], 5]);
     assert.match(said.find((m) => m.id === 3)!.result.content![0].text, /^no answer: .*127\.0\.0\.1:9|^no answer: .*ECONNREFUSED/);
   });
 

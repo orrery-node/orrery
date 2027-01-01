@@ -16,6 +16,9 @@ export const LARGEST_CAP = 250_000n;
 /** And to writing down what people say, which costs a small part of a cent. What is in a sealed box can't be checked, so
  * somebody could ask a model that listens for something else. */
 export const SPOKEN_CAP = 100_000n;
+/** And to pictures. One costs as much as forty typed questions, so they have a part of their own, and each address a few. */
+export const PICTURES_CAP = 300_000n;
+export const PICTURES_EACH = 3;
 
 const usd = (units: bigint) => `${units / 1_000_000n}.${(units % 1_000_000n).toString().padStart(6, '0')}`;
 /** When a day's dollars start again: the next midnight, UTC. */
@@ -98,6 +101,36 @@ export class Spoken extends Share {
   }
 }
 
+/** What has gone to pictures today, and how many each address has had. */
+export class Pictures extends Share {
+  private readonly each = new Map<string, number>();
+  private today = 0;
+  constructor(now: () => number = Date.now) {
+    super(PICTURES_CAP, 'Today\u2019s free pictures are all drawn. It starts again at 00:00 UTC. Your own router draws whenever you like: npx -y orrery-node router.', now);
+  }
+  private same(): Map<string, number> {
+    const day = nextDay(this.now());
+    if (day !== this.today) { this.today = day; this.each.clear(); }
+    return this.each;
+  }
+  /** Counts one for this address before it is drawn, or says that it has had its share. */
+  take(address: string): boolean {
+    const had = this.same().get(address) ?? 0;
+    if (had >= PICTURES_EACH) return false;
+    this.each.set(address, had + 1);
+    return true;
+  }
+  /** One that was not drawn after all. */
+  back(address: string) {
+    this.each.set(address, Math.max(0, (this.same().get(address) ?? 0) - 1));
+  }
+  /** How many more the site pays for today, at this price for one. */
+  left(price: bigint, all: Purse): number {
+    const room = [PICTURES_CAP - this.spent(), all.cap - all.spent()].reduce((a, b) => (b < a ? b : a));
+    return price > 0n && room > 0n ? Number(room / price) : 0;
+  }
+}
+
 /** Seconds until an address that has asked at `times` may ask again. */
 export const waitSeconds = (times: readonly number[], nowMs: number): number => Math.max(1, Math.ceil((Math.min(...times, nowMs) + ASKS.minutes * 60_000 - nowMs) / 1000));
 
@@ -113,4 +146,4 @@ export const limitsAt = (nowMs: number, programs: bigint) => ({
   says: 'https://orrerynode.com/docs#free',
 });
 /** What it pays in a day for everybody, and the programs' part of it, for a sentence. */
-export const DAY_USD = `$${(Number(DAY_CAP) / 1e6).toFixed(2)}`, PROGRAMS_USD = `$${(Number(PROGRAMS_CAP) / 1e6).toFixed(2)}`, LARGEST_USD = `$${(Number(LARGEST_CAP) / 1e6).toFixed(2)}`, SPOKEN_USD = `$${(Number(SPOKEN_CAP) / 1e6).toFixed(2)}`, BOXES_USD = `$${(Number(BOXES_CAP) / 1e6).toFixed(2)}`;
+export const DAY_USD = `$${(Number(DAY_CAP) / 1e6).toFixed(2)}`, PROGRAMS_USD = `$${(Number(PROGRAMS_CAP) / 1e6).toFixed(2)}`, LARGEST_USD = `$${(Number(LARGEST_CAP) / 1e6).toFixed(2)}`, PICTURES_USD = `$${(Number(PICTURES_CAP) / 1e6).toFixed(2)}`, SPOKEN_USD = `$${(Number(SPOKEN_CAP) / 1e6).toFixed(2)}`, BOXES_USD = `$${(Number(BOXES_CAP) / 1e6).toFixed(2)}`;

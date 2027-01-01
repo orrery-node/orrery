@@ -143,6 +143,18 @@ export class Shelf {
     return as;
   }
 
+  /** The same for a picture somebody had drawn. */
+  keep(name: unknown, bytes: Uint8Array, ext: 'jpg' | 'png' | 'webp'): string {
+    const typed = typeof name === 'string' ? name.trim().replace(/\.(?:jpe?g|png|webp)$/i, '') : '', as = `${typed}.${ext}`;
+    if (!/^[\p{L}\p{N}][\p{L}\p{N}\p{M} ._-]{0,79}$/u.test(typed)) throw new NotRead('save_as takes a plain name, e.g. hero.jpg');
+    try {
+      writeFileSync(join(this.root, as), bytes, { flag: 'wx' });
+    } catch (e) {
+      throw new NotRead((e as NodeJS.ErrnoException).code === 'EEXIST' ? `there is a ${as} in the folder already, and nothing is written over. Pick another name` : `${as} could not be written in the folder this server was given`);
+    }
+    return as;
+  }
+
   private nameOf(at: string): string {
     return relative(this.root, at).split(sep).join('/');
   }

@@ -4,10 +4,12 @@
 // there and pays (`orrery desk`). So a team needs one wallet, not one each: the site sees who asks and a box it cannot open,
 // the node reads the request and does not see who asked.
 //
-// Only what travels in one box and comes back as an answer to pay for goes this way: chat, in the three forms tools speak.
+// Only what travels in one box and comes back as an answer to pay for goes this way: chat, in the three forms tools speak,
+// and a picture, asked for the way OpenAI's libraries do.
 // Nothing asked or answered is written down here.
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { APART, askSealed, BOXES, BOX_BYTES, costOfBill, count, keyFor, namedBy, plain, roomIn, SiteSaid, tokensOf, type Get, type Target, type Through } from '../ask.ts';
+import { drawSite, MOST_WORDS, ratioOf, ratioOfSize } from '../drawing.ts';
 import { estimateInputTokens } from '../pricing.ts';
 import { apiPath } from './api-path.ts';
 import { handsTools } from '../provider/tools.ts';
@@ -297,6 +299,23 @@ export function paidHandler(o: PaidBy): (req: IncomingMessage, res: ServerRespon
     throw failed;
   }
 
+  /** One picture, for a tool that asks as it would ask OpenAI. */
+  async function draws(req: IncomingMessage, res: ServerResponse, body: Json): Promise<void> {
+    const promise = promiseAsked(req, typeof body.model === 'string' ? body.model : '');
+    if (promise) throw new No(400, 'not_through_a_site', `this request asks for ${promise}, and ${host}, which pays, picks the node: nothing was sent`);
+    if (typeof body.prompt !== 'string' || !body.prompt.trim()) throw new No(400, 'invalid_request', 'the request does not say what to draw');
+    if (body.n !== undefined && body.n !== null && Number(body.n) !== 1) throw new No(400, 'invalid_request', `${host} pays for one picture at a time. Ask again for the next one`);
+    if (body.image !== undefined || body.mask !== undefined) throw new No(400, 'invalid_request', `${host} pays for pictures made from words. It takes none along`);
+    if ([...body.prompt.trim()].length > MOST_WORDS) throw new No(400, 'context_length_exceeded', `a description has ${count(MOST_WORDS)} characters at the most`);
+    let ratio: string;
+    try { ratio = typeof body.aspect_ratio === 'string' ? ratioOf(body.aspect_ratio) : ratioOfSize(body.size) ?? ratioOf('square'); } catch (e) { throw new No(400, 'invalid_request', (e as Error).message); }
+    // Answers of a key are for questions, and a picture uses none.
+    const { pass: _pass, ...way } = o, d = await drawSite({ ...way, words: body.prompt, ratio });
+    o.log(`${d.node.name} drew with ${d.model}: ${d.cost ? `$${d.cost} ` : ''}paid by ${host}`, ['paid', `${d.cost ? `$${d.cost} ` : ''}to ${d.node.name}, a picture with ${d.model}`]);
+    res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store', 'x-orrery-provider': d.node.address, 'x-orrery-provider-name': nameHeader(d.node.name), 'x-orrery-privacy': 'sealed to the node\'s key', 'x-orrery-paid-by': host, ...(d.cost ? { 'x-orrery-cost': d.cost } : {}) })
+      .end(JSON.stringify({ created: Math.floor(Date.now() / 1000), model: d.model, output_format: d.picture.ext === 'jpg' ? 'jpeg' : d.picture.ext, data: [{ b64_json: d.picture.bytes.toString('base64') }] }));
+  }
+
   return (req, res) => {
     const path = apiPath((req.url ?? '/').split('?')[0].replace(/\/+$/, '') || '/'), form = FORMS[path];
     const send = (status: number, body: unknown) => void res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(body));
@@ -308,7 +327,8 @@ export function paidHandler(o: PaidBy): (req: IncomingMessage, res: ServerRespon
       if (req.method === 'GET' && path === '/v1/models') return send(200, { object: 'list', data: (await models()).map((id) => ({ id, object: 'model', owned_by: 'network', paid_by: host })) });
       if (req.method === 'POST' && path === '/v1/messages/count_tokens') return send(200, { input_tokens: estimateInputTokens(toOpenAI(await readJson(req))) });
       if (req.method === 'POST' && form) return answer(req, res, form, await readJson(req));
-      throw new No(404, 'not_found', `${path} does not go through a site that pays: chat does, at /v1/chat/completions, /v1/messages and /v1/responses. Your own router has the rest: orrery router --wallet <keypair.json>`);
+      if (req.method === 'POST' && path === '/v1/images/generations') return draws(req, res, await readJson(req));
+      throw new No(404, 'not_found', `${path} does not go through a site that pays: chat does, at /v1/chat/completions, /v1/messages and /v1/responses, and a picture at /v1/images/generations. Your own router has the rest: orrery router --wallet <keypair.json>`);
     };
     handle().catch((e: Error) => {
       if (res.headersSent) return void res.end();

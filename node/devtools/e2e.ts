@@ -10154,6 +10154,9 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
     const spPaper = spMod?.whoShares && tlMod ? spMod.cutInto(tlMod.paperFrom({ name: 'Zeppelinvertrag.pdf', text: Array.from({ length: 8 }, (_, i) => `Absatz ${i + 1} [in capitals]. Der Zeppelin von Frau Odilia Krummbein darf ${i + 2} Tage auf dem Dach stehen.`).join('\n\n') }, (text) => tlFinds(text, text, [])), 4) : null;
     const spOf = () => new Map(channels.list().map((c) => [c.provider, c.cumulative] as const)), spBefore = spOf(), spFrom = bsHeld.length, spSent = new Map<number, string[]>(), spPaid: { address: string; cost: bigint }[] = [], spWhy: string[] = [];
     let spSaid = new Map<number, string>();
+    // A node that missed the router's last call is left out until it answers the next one, and this looks at who is picked among those that answer.
+    const spWalk = () => registry.usable().find((e) => e.manifest?.name === 'Walk-in Node'), spUp = () => { const e = spWalk(); return !!e?.wire && !e.unansweredAt && e.upstream !== 'down'; }, spUpAtFirst = spUp();
+    for (let i = 0; spPaper && i < 100 && !spUp(); i++) await new Promise((r) => setTimeout(r, 200));
     const spWho = spPaper ? await spMod!.whoShares!(bsGet) : [];
     // The node at home and the one in front of it are two computers, and the one in front can open nothing that is sealed to the other.
     porchReads = (asked) => [...asked.matchAll(/^(=== \d+ ===)\n([^]*?)(?=\n\n=== |$(?![^]))/gm)].map(([, n, t]) => `${n}\n${t!.toUpperCase()}`).join('\n\n');
@@ -10166,7 +10169,7 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       `${spStopped ?? `${spSaid.size} paragraphs in ${spPaper!.parts.length} parts`}${spWhy.length ? ` \u00b7 ${spWhy.join('; ')}` : ''} \u00b7 ${spShares.map((x) => `${spNames.get(x.address) ?? 'another'}: ${x.parts} parts, ${Math.round(x.share * 100)}%`).join(' \u00b7 ')}`);
     const spBehind = spWho.filter((w) => /^(?:Porch|Attic) Node/.test(w.name)), spFront = spWho.filter((w) => /^Walk-in Node/.test(w.name));
     check('a computer with no address of its own takes its part beside the one it is reached through, and two at one address take one between them',
-      spBehind.length === 1 && spFront.length === 1, spWho.map((w) => `${w.name} with ${w.model}`).join(' \u00b7 ') || 'nobody was offered');
+      spBehind.length === 1 && spFront.length === 1, (spWho.map((w) => `${w.name} with ${w.model}`).join(' \u00b7 ') || 'nobody was offered') + (spUpAtFirst ? '' : ` \u00b7 Walk-in Node had missed a call and ${spUp() ? 'is back' : `is still out: ${JSON.stringify({ listed: !!spWalk(), wire: !!spWalk()?.wire, unansweredAt: spWalk()?.unansweredAt ?? null, upstream: spWalk()?.upstream ?? null })}`}`));
     // A visitor drops a file on the page. It is read and sealed in the browser with the question, and so is the next question about it.
     const atPage = await import(`../../web/src/lib/${'attach'}.ts`).catch(() => null) as { attach(name: string, bytes: Uint8Array): BsFile | Promise<BsFile> } | null;
     const atText = Array.from({ length: 120 }, (_, i) => `${i + 1}. The keeper of the aquarium shall count the sea otters twice on Sundays.`).join('\n');
@@ -11021,7 +11024,7 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
         `not met: ${Object.entries(prConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ${prSpent.join('+')} units, ${prBooks.channels[0]?.cumulative ?? 'nothing'} signed \u00b7 ${prPassed.length} messages through the site${Object.values(prConds).every(Boolean) ? '' : ` \u00b7 ${[prChat.text.slice(0, 300), prClaude.text.slice(-300), prCodex.text.slice(0, 200), prTerm.err, prPrivate.text.slice(0, 200), pr.router.said.slice(-600), pr.desk.said.slice(-400)].join(' / ').replace(/\s+/g, ' ')}`}`);
       const agSealed = prPassed.slice(agFrom, qnFrom).filter((x) => x.startsWith('{"sealed"')).length, agUnder = /\n\u2014 answered by Porch Node \(\S+\) with porch-8b, \$0\.\d+ paid by 127\.0\.0\.1:17349\n\u2014 sealed on this computer to the key of the node that answered: 127\.0\.0\.1:17349 carried a box it cannot open/;
       const agConds = {
-        tools: agTools.map((t) => t.name).join() === 'ask,models,files,dates' && String(agFirst?.instructions).includes('127.0.0.1:17349 pays without being able to read it'),
+        tools: agTools.map((t) => t.name).join() === 'ask,models,draw,files,dates' && String(agFirst?.instructions).includes('127.0.0.1:17349 pays without being able to read it'),
         answered: !agPlain.wrong && !agPlain.text.startsWith('(') && agUnder.test(agPlain.text) && !agFile.wrong && agUnder.test(agFile.text),
         read: agBills.length === 4 && agBills[1].read > agBills[0].read + 400,
         pdf: !agPdf.wrong && agUnder.test(agPdf.text) && /a charge of \$75/.test(agPdfHeard),

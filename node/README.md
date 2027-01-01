@@ -187,6 +187,14 @@ npx -y orrery-node translate contract.pdf --into English --scatter --model glm-5
 
 One model often has one owner, so name two or three, and each piece goes to one of them. At the end it says how that went: `to the computers of 4 owners. The most any one of them was sent is 27% of it`. It goes with `ask --each` and with `batch` too, and your own app gets it from your router with one header on every request of the job, its name, how many pieces it has and which one this is: `x-orrery-scatter: my-contract-1/12/3`. Nobody is ever sent more than half of the pieces, rounded up: with one owner nothing goes out, and when the others are away the rest waits. No owner is asked who takes more than three times the lowest price. An owner is a wallet, and nodes at one internet address count as one, also when they are reached through another node: that one marks which of them dialed in from the same place, and doesn't say from where. Somebody with two wallets and two addresses looks like two owners, and your router can't tell. From 1.25.0.
 
+From 1.25.0 it draws as well. The words go to the computer that draws in a sealed box, and the picture comes back in one:
+
+```bash
+npx -y orrery-node draw --paid-by orrerynode.com --out boat.jpg "a paper boat on a flooded street at dawn"
+```
+
+orrerynode.com pays for three a day from one address and has neither the words nor the picture. `--shape tall` or `square` changes the frame, `.png` in the name asks for a PNG, and nothing is written over. An agent has the same as the `draw` tool of `orrery mcp --paid-by orrerynode.com`, and with your own router running you leave out `--paid-by` and pay for each picture from your wallet.
+
 ## Private AI on your own website
 
 One line puts a question box on a page, with nothing to install and nothing to run:

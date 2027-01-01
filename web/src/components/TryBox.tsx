@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { fromAddress } from '@/lib/addressbar';
 import { ANSWER } from '@/lib/answerlink';
+import { toDraw, toTheDrawing } from '@/lib/draw';
 import { fromLink, linkIn } from '@/lib/fromlink';
 import { askedOf, fitting, joined, keepNotes, notesHere, onceMore, withNotes, type Note } from '@/lib/notes';
 import { fromPage } from '@/lib/thispage';
@@ -203,6 +204,7 @@ export default function TryBox({ mail = false, contract = false, statement = fal
   };
 
   const off = status?.online === false;
+  const picture = !file && status?.draws?.left ? toDraw(own) : null;
   const next = model ? null : status?.next, waits = status?.waits ?? {};
   const who = run?.node ?? run?.asking;
   /** The box is out, and the node goes through all of it before its first word. */
@@ -272,6 +274,7 @@ export default function TryBox({ mail = false, contract = false, statement = fal
             <button ref={go} className="pill" type="submit" aria-describedby={near.length ? 'along-says' : undefined} disabled={off || !own.trim()}>Ask</button>
           </form>
           {mic.line}
+          {picture && <p className="along"><span>This box answers in words.</span> <Link href="/draw" onClick={() => toTheDrawing(picture)}>Have it drawn instead</Link><span>, sealed the same way and free.</span></p>}
           <Stays talks={talks} at="before" whole={isAll(file)} />
           <Along fit={near} out={turned} more={notes.length - near.length} onTurn={(t) => setTurned((x) => (x.includes(t) ? x.filter((y) => y !== t) : [...x, t]))} onOpen={() => setWriting(true)} />
           {panel}

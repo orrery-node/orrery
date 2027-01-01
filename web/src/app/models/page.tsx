@@ -6,6 +6,7 @@ import Elsewhere from '@/components/Elsewhere';
 import { NAME } from '@/brand';
 import { dollars, firstWord, modelBoard, perMillion } from '@/lib/board';
 import { board } from '@/lib/boardnow';
+import { aPicture } from '@/lib/listings';
 import { answerFrom, KEPT, modelPath, plain, serversOf } from '@/lib/models';
 import { choices } from '@/lib/several';
 import '../docs/docs.css';
@@ -66,8 +67,8 @@ export default async function Models() {
                 <li key={m.id}>
                   <Link href={modelPath(m.id)}>
                     <span className="mdl__name">{m.id}</span>
-                    <span className="mdl__by">{m.nodes === 1 ? m.low.name : `${m.nodes} computers`}{m.fast && <>, first word in {firstWord(m.fast.ms)}</>}</span>
-                    <span className="mdl__cost">{m.low.output && cost !== null ? <><b className="num">{dollars(String(cost))}</b> for 300 words</> : <><b className="num">{perMillion(m.low.input)}</b> per million tokens in</>}</span>
+                    <span className="mdl__by">{m.nodes === 1 ? m.low.name : `${m.nodes} computers`}{m.fast && !m.picture && <>, first word in {firstWord(m.fast.ms)}</>}</span>
+                    <span className="mdl__cost">{m.picture ? <><b className="num">{aPicture(m.low.output)}</b> a picture</> : m.low.output && cost !== null ? <><b className="num">{dollars(String(cost))}</b> for 300 words</> : <><b className="num">{perMillion(m.low.input)}</b> per million tokens in</>}</span>
                   </Link>
                 </li>
               );

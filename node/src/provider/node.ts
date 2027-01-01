@@ -63,6 +63,7 @@ import { DAY_MS, enclaveRefusal, LeftOpen, leftUnpaid, TOOLS_NOT_SOLD, toolsLine
 import { after, askerOf, OneStore, ownCached, ownServer, plainUsage, takesSalt, type Usage } from './apart.ts';
 import { OutsideGap, outsideNotice, outsideSentence, Reach, ReadGap, firstReachNote, quietNote, firstEnclaveReadNote, type OutsideChange } from './reach.ts';
 import { appendRefused, readRefused, refusal, refusedCounts, type RefusalKind } from './refusal.ts';
+import { beforeDrawing, mayDraw, NOT_DRAWN, NOT_READ, readFirstProblem } from './before-drawing.ts';
 import { answersAgain, ModelsTurnedAway, turnsAwayNotice, turnsAwaySentence } from './turns-away.ts';
 import { seenFrom } from '../seen.ts';
 import { addressThrough, DOOR_PATH, DOOR_SEALED, doorPasses, DoorSocket, isDoorWork, throughPath } from '../wire-door.ts';
@@ -72,7 +73,9 @@ import type { Short } from './window.ts';
 import { folderWarning } from './folder.ts';
 import { appendTrip, firstWindowAnswers, firstWindowNodeLine, heldGivenLine, holderAskedNodeLine, holderAskedSpend, heldOnly, heldOnlyNodeLine, keptSlotAnswers, keptSlotNodeLine, placeResumedAnswers, placeResumedNodeLine, tiebreakAnswers, tiebreakNodeLine, roomierAnswers, roomierNodeLine, longerAnswers, longerNodeLine, wentAhead, wentAheadNodeLine, heldSaved, lanHeld, lanHeldSaved, lanSpend, pacedAnswers, paidInside, readTrips, rowsByKind, summarize, windowMs } from '../spend.ts';
 
-export type ProviderOffer = ModelOffer & { upstreamModel?: string };
+/** `readFirstBy`: on an image model, the chat model on the same model server that reads each request before it is drawn
+ * (before-drawing.ts). Neither goes on the price list. */
+export type ProviderOffer = ModelOffer & { upstreamModel?: string; readFirstBy?: string };
 
 export type ProviderConfig = {
   name: string;
@@ -451,7 +454,7 @@ export class ProviderNode {
       authority: this.authority.toBase58(),
       nodeKey: this.node.publicKey.toBase58(),
       region: cfg.region,
-      models: cfg.models.map(({ upstreamModel: _u, ...o }) => o),
+      models: cfg.models.map(({ upstreamModel: _u, readFirstBy: _r, ...o }) => o),
       sealedModels: this.behind?.offers,
       tee: this.enclave ? { kind: this.attestation!.kind, enclaveKey: this.enclave.publicKey.toString('hex') } : undefined,
       holder: cfg.holder ? { tiers: checkTiers(cfg.holder.tiers) } : undefined,
@@ -471,6 +474,8 @@ export class ProviderNode {
       if (m.holderContext !== undefined && (!Number.isSafeInteger(m.holderContext) || m.holderContext <= m.context)) throw new Error(`"holderContext" for ${m.id} is a whole number of tokens above its "context" (${m.context}), or left out`);
       if (m.holderContext !== undefined && !cfg.holder) throw new Error(`${m.id} is set "holderContext", which takes longer prompts from wallets that get your holder price: set "holder" tiers too`);
       checkModelFirstUntil(m, !!cfg.holder);
+      const readsWrong = readFirstProblem(m);
+      if (readsWrong) throw new Error(readsWrong);
       const weightsWrong = weightsProblem(m.weights);
       if (weightsWrong) throw new Error(`"weights" for ${m.id}: ${weightsWrong}`);
       if (m.kind !== undefined && !(MODEL_KINDS as readonly string[]).includes(m.kind)) throw new Error(`"kind" for ${m.id} is ${MODEL_KINDS.map((k) => `"${k}"`).join(' or ')}, or left out for a chat model`);
@@ -1229,8 +1234,17 @@ export class ProviderNode {
         : kind === 'speech'
           ? { model: upModel, input: body.input, ...opt('voice'), ...opt('response_format'), ...opt('speed') }
           : kind === 'image'
-            ? { model: upModel, prompt: body.prompt, n: imageCount(body), ...opt('size'), ...opt('quality'), response_format: 'b64_json' }
+            ? { model: upModel, prompt: body.prompt, n: imageCount(body), ...opt('size'), ...opt('aspect_ratio'), ...opt('quality'), ...opt('output_format'), ...opt('output_compression'), response_format: 'b64_json' }
           : { model: upModel, input: body.input, ...(body.encoding_format ? { encoding_format: body.encoding_format } : {}), ...(body.dimensions ? { dimensions: body.dimensions } : {}) };
+      if (kind === 'image' && offer.readFirstBy) {
+        const may = await this.askModel('chat/completions', { ...(this.cfg.upstream.body ?? {}), ...beforeDrawing(offer.readFirstBy, String(body.prompt ?? '')) }, estimateInputTokens(body), 'chat', res)
+          .then(async (r) => (r.ok ? mayDraw(await r.json()) : null)).catch(() => null);
+        if (res.destroyed) return;
+        if (!may) {
+          this.log(may === null ? `${offer.readFirstBy} did not say whether a ${offer.id} request may be drawn, so it was not` : `a ${offer.id} request was turned down before it was drawn`);
+          return may === null ? fail(res, 503, 'busy', NOT_READ) : fail(res, 400, 'picture_refused', NOT_DRAWN);
+        }
+      }
       const up = await this.askModel(kindPath(kind), { ...(this.cfg.upstream.body ?? {}), ...upBody }, estimateInputTokens(body), kind, res);
       if (!up.ok) {
         const why = refusal(up.status, (await up.text().catch(() => '')).slice(0, 4_000), offer);

@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import { modelPath, plain } from '@/lib/models';
+import { aPicture } from '@/lib/listings';
 import { dollars, firstWord, inOrder, modelBoard, perMillion, type BoardRow, type Landed, type Sort } from '@/lib/board';
 import { statusAt } from '@/lib/wake';
 
@@ -135,7 +136,7 @@ export default function NetworkBoard({ rows, landed, at }: { rows: BoardRow[]; l
                           </button>
                         </td>
                         <td className="nt__hide-s nt__serves">
-                          {m ? <span className="num">{perMillion(m.input)} / {perMillion(m.output)}</span> : r.models.length ? (
+                          {m ? <span className="num">{m.picture ? `${aPicture(m.output)} a picture` : `${perMillion(m.input)} / ${perMillion(m.output)}`}</span> : r.models.length ? (
                             <>
                               <span className="nt__chip">{r.models[0].id}</span>
                               {r.models.length > 1 ? <span className="nt__more">+{r.models.length - 1}</span> : null}
@@ -163,9 +164,9 @@ export default function NetworkBoard({ rows, landed, at }: { rows: BoardRow[]; l
                                       {r.models.map((x) => (
                                         <tr key={x.id}>
                                           <td>{x.id}</td>
-                                          <td className="r num">{perMillion(x.input)}</td>
-                                          <td className="r num">{x.output ? perMillion(x.output) : '\u2014'}</td>
-                                          <td className="r num nt__hide-s">{x.context ? `${Math.round(x.context / 1024)}K` : '\u2014'}</td>
+                                          {x.picture ? <td className="r num" colSpan={2}>{aPicture(x.output)} a picture</td> : <><td className="r num">{perMillion(x.input)}</td>
+                                          <td className="r num">{x.output ? perMillion(x.output) : '\u2014'}</td></>}
+                                          <td className="r num nt__hide-s">{x.context && !x.picture ? `${Math.round(x.context / 1024)}K` : '\u2014'}</td>
                                           <td className="r">{plain(x.id) && <Link href={modelPath(x.id)} className="nt__ask">{askable.has(x.id) ? 'Ask it' : 'Its page'}</Link>}</td>
                                         </tr>
                                       ))}
@@ -214,8 +215,8 @@ export default function NetworkBoard({ rows, landed, at }: { rows: BoardRow[]; l
                     <tr key={m.id} className={model === m.id ? 'is-open' : ''} onClick={() => setModel(model === m.id ? '' : m.id)}>
                       <td><button className="nt__node" onClick={(e) => { e.stopPropagation(); setModel(model === m.id ? '' : m.id); }}><span className="nt__name">{m.id}</span></button></td>
                       <td className="r num nt__hide-s">{m.nodes}</td>
-                      <td className="r num">{perMillion(m.low.input)} / {m.low.output ? perMillion(m.low.output) : '\u2014'}</td>
-                      <td className="nt__hide-s nt__meta-cell">{m.fast ? <>{m.fast.name} · <span className="num">{firstWord(m.fast.ms)}</span></> : '\u2014'}</td>
+                      <td className="r num">{m.picture ? `${aPicture(m.low.output)} a picture` : `${perMillion(m.low.input)} / ${m.low.output ? perMillion(m.low.output) : '\u2014'}`}</td>
+                      <td className="nt__hide-s nt__meta-cell">{m.fast && !m.picture ? <>{m.fast.name} · <span className="num">{firstWord(m.fast.ms)}</span></> : '\u2014'}</td>
                       <td className="r">{plain(m.id) && <Link href={modelPath(m.id)} className="nt__ask" onClick={(e) => e.stopPropagation()}>{askable.has(m.id) ? 'Ask it' : 'Its page'}</Link>}</td>
                     </tr>
                   ))}
