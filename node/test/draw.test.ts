@@ -232,8 +232,10 @@ describe('who draws', () => {
 
 describe('the site\u2019s door for pictures', () => {
   const route = readFileSync(new URL('../../web/src/app/api/try/route.ts', import.meta.url), 'utf8');
-  it('takes them from the page alone, a few at once, and none of the five questions goes for one', () => {
-    assert.match(route, /const drawn = draws\(s\.model\);\n\s+if \(drawn && \(!page\(req\) \|\| box \|\| pass !== undefined\)\) return json\(400,/);
+  it('takes them from the page and from a terminal, a few at once, and none of the five questions goes for one', () => {
+    assert.match(route, /const drawn = draws\(s\.model\), desk = page\(req\) \|\| drawn \? null : paidDesk\(\)/, 'the paid desk has none to hand over');
+    assert.match(route, /if \(drawn && \(box \|\| pass !== undefined\)\) return json\(400,/, 'not from a box on another website, and not for an answer of a key');
+    assert.match(route, /longest: LONGEST, \.\.\.\(draw \? \{ draws: true \} : \{\}\) \}\)/, 'and says that it has them');
     assert.match(route, /if \(drawn && drawing >= PICTURES_AT_ONCE\) return json\(503,/);
     assert.match(route, /if \(drawn\) drawing \+= 1;/);
     assert.match(route, /if \(drawn\) drawing -= 1; \};/);

@@ -322,6 +322,7 @@ export function createDesk(till: Till, rules: DeskRules, now: () => number = Dat
       const body = read(text);
 
       if ('to' in body) {
+        if ((body as { draw?: unknown }).draw === true) return json(400, { error: 'This desk pays for answers in words, and not for pictures.' });
         const model = typeof body.to === 'string' ? body.to : null, only = typeof body.node === 'string' ? body.node : undefined, bytes = typeof body.bytes === 'number' ? body.bytes : 0;
         if (model !== null && !offers().models.includes(model)) return only ? json(200, { nodes: [], longest }) : json(400, { error: 'No node serves that model for this desk right now.' });
         return json(200, { nodes: await sealable(till, { model, models: rules.models, keys, ...(only ? { only } : {}), ...(Array.isArray(body.not) ? { not: body.not } : {}), nowMs: now(), bytes }), longest });

@@ -148,7 +148,7 @@ async function sealTargets(model: string | null, only: string | null, bytes: num
   if (!l) listed.set(key, (l = { at: now, nodes: sealable({ ...d, registry: { usable: () => offered(d, file && !photo) } } as unknown as Passer, await toolsFor(), model, { team: TEAM_NODES, models: DEMO_MODELS, nowMs: now, coolingUntil: only || draw ? cooling(d) : notThereYet(d, model), ...(only ? { only } : {}), not, ...(file ? { bytes: photo ? PHOTO_BYTES : LONGEST.question } : {}), blind: (a, m) => (sound ? d.notNow.deaf(a, m) : d.notNow.blind(a, m)), sound, small, draw }) }));
   // A named computer that did not give its key was busy for a moment as often as it is gone, and nobody else can take its place.
   if (only !== null && !(await l.nodes).length) l.at = Date.now() - 7_000;
-  return json(200, { nodes: shortestLine(await l.nodes, (a) => turns.ahead(a)), longest: LONGEST });
+  return json(200, { nodes: shortestLine(await l.nodes, (a) => turns.ahead(a)), longest: LONGEST, ...(draw ? { draws: true } : {}) });
 }
 
 /** One computer of each owner, for a paper that is cut up between them (lib/translated). */
@@ -184,7 +184,8 @@ async function sealed(req: Request, given: unknown, pass: unknown, more: unknown
     const at = paidDesk();
     return (at && await handOver(at, given, { payment: null, visitor, at: ASKED_AT, pass, more: more === true })) ?? json(503, { error: 'Keys are not taken here right now. None of its answers was used.' });
   }
-  const desk = page(req) ? null : paidDesk(), payment = desk && paymentIn(req.headers), who = { visitor: visitorOf(req.headers), at: ASKED_AT };
+  // Nobody pays for a picture here, so the paid desk has none to hand over.
+  const drawn = draws(s.model), desk = page(req) || drawn ? null : paidDesk(), payment = desk && paymentIn(req.headers), who = { visitor: visitorOf(req.headers), at: ASKED_AT };
   if (desk && payment) return (await handOver(desk, given, { ...who, payment })) ?? json(503, { error: 'Payments are not taken here right now. Nothing was charged.' });
   // A program has a router of its own for pictures, which any OpenAI library hands them to.
   const voice = isPicture(s) && listens(s.model);
@@ -192,8 +193,7 @@ async function sealed(req: Request, given: unknown, pass: unknown, more: unknown
   // Nothing on a box or with a pass records anything, so whoever sends that made it up.
   const box = req.headers.has(BOX_HEADER);
   if (voice && (box || pass !== undefined)) return json(400, { error: 'Recordings are written down on orrerynode.com/try.' });
-  const drawn = draws(s.model);
-  if (drawn && (!page(req) || box || pass !== undefined)) return json(400, { error: 'Pictures are drawn on orrerynode.com/draw. A program asks its own router, as it would ask OpenAI for one: npx -y orrery-node router.' });
+  if (drawn && (box || pass !== undefined)) return json(400, { error: 'Pictures are drawn on orrerynode.com/draw, and with npx -y orrery-node draw.' });
   if (drawn && drawing >= PICTURES_AT_ONCE) return json(503, { error: 'Other people\u2019s pictures are being drawn right now. Try again in half a minute.' });
   const file = isFile(s) && !voice;
   if (voice && tapes.filter((x) => x === who.visitor).length >= 2) return json(503, { error: 'What you said before is still being written down. Try again in a few seconds, or type it.' });

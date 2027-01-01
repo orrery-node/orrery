@@ -335,6 +335,13 @@ export async function namedBy(o: Through, want: { model: string | null; size: nu
   return { longest: readLongest(offered), targets: readTargets(offered).filter((n) => (!want.only || n.address === want.only) && !want.not?.includes(n.address)) };
 }
 
+/** The computers a site names for a picture. One that has no such thing would name some for words, so it has to say so. */
+export async function namesDrawers(o: Through): Promise<Target[]> {
+  const offered = (await (await post(o, { to: null, draw: true })).json().catch(() => null)) as { draws?: unknown } | null;
+  if (offered?.draws !== true) throw new SiteSaid(`${o.site.host} pays for answers in words, and not for pictures. Your own router has both`, 404);
+  return readTargets(offered);
+}
+
 /** The key a question for this node may be sealed to, or in words why there is none. The site names the node and hands over
  * its key. This computer believes the signature on the key, and Solana about whose signature it has to be. */
 export async function keyFor(o: Through, n: Target): Promise<{ key: Buffer; mlkem: Buffer | null; onChain: boolean } | string> {

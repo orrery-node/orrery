@@ -4,6 +4,7 @@
 import { lookedLine, lookUp } from './amounts.ts';
 import { datedLine, lookUpDays } from './days.ts';
 import { lookUpQuotes, quotedLine } from './quotes.ts';
+import { pictureIn, ratioOf } from './drawing.ts';
 import type { AgentKeeper } from './kept.ts';
 import { aboutFolder, asksFolder, DATES_TOOL, datesIn } from './mcp-folder.ts';
 import { NOTES_INPUT, NOTES_LINE, ownLines } from './mcp-notes.ts';
@@ -17,7 +18,7 @@ import { walletSaid } from './walletkey.ts';
 type Json = Record<string, unknown>;
 type Answer = { ok: boolean; status: number; headers: { get(name: string): string | null }; json(): Promise<unknown> };
 type Fetch = (url: string, init?: { method?: string; headers?: Record<string, string>; body?: string }) => Promise<Answer>;
-type Said = { content: { type: 'text'; text: string }[]; isError?: boolean };
+type Said = { content: ({ type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string })[]; isError?: boolean };
 const say = (text: string, isError = false): Said => ({ content: [{ type: 'text', text }], ...(isError ? { isError } : {}) });
 
 /** The two inputs `ask` has when this server was given a folder, in front of a site or of a router alike. */
@@ -78,6 +79,19 @@ export function paidByTools(host: string, shelf?: Shelf, keeps = false, web = fa
       },
     },
     { name: 'models', description: `The models ${host} pays for answers from right now.`, inputSchema: { type: 'object', properties: {} } },
+    {
+      name: 'draw',
+      description: `Have a picture drawn from words. They are sealed on this computer to the one that draws, ${host} carries them there and pays, and the picture comes back sealed. A site pays for a few a day, so write the whole description before you ask.${shelf ? ' With save_as it is kept in the folder this server was given.' : ''}`,
+      inputSchema: {
+        type: 'object',
+        properties: {
+          prompt: { type: 'string', description: 'what it should show: the subject, the place, the light, the style' },
+          shape: { type: 'string', description: 'optional: wide, square or tall, or a ratio such as 3:2. Wide when not given' },
+          ...(shelf ? { save_as: { type: 'string', description: 'optional: a plain name for the file, e.g. hero.jpg. Nothing is written over' } } : {}),
+        },
+        required: ['prompt'],
+      },
+    },
     ...(shelf ? [FILES_TOOL, DATES_TOOL] : []),
     ...(shelf && keeps ? [SAVE_TOOL] : []),
   ];
@@ -100,6 +114,24 @@ export function carriedLines(r: Answer, model: string | undefined, host: string)
   return `— answered by ${nodeName(r)}${model ? ` with ${model}` : ''}, ${paid}\n— sealed on this computer to the key of the node that answered: ${host} carried a box it cannot open, and the node was not told who asked`;
 }
 
+/** One call of `draw`. */
+async function drawCall(a: Json, router: string, fetchFn: Fetch, host: string, shelf?: Shelf, kept?: AgentKeeper): Promise<Said> {
+  if (typeof a.prompt !== 'string' || !a.prompt.trim()) return say('draw needs a prompt: what the picture should show', true);
+  const shape = typeof a.shape === 'string' && a.shape.trim() ? a.shape.trim() : undefined;
+  let ratio: string;
+  try { ratio = ratioOf(shape); } catch (e) { return say((e as Error).message, true); }
+  const words = kept ? kept.ask([a.prompt], null, '').words[0] : a.prompt;
+  const r = await fetchFn(`${router}/v1/images/generations`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'auto', prompt: words, aspect_ratio: ratio }) });
+  const j = (await r.json()) as { model?: string; error?: { message?: string } }, got = r.ok ? pictureIn(j) : null;
+  if (!got) return say(`no picture: ${j.error?.message ?? r.status}`, true);
+  let where = '';
+  if (shelf && a.save_as !== undefined && a.save_as !== null && a.save_as !== '') {
+    // It is drawn and paid for by now, so a name that can't be used is said beside it.
+    try { where = `saved as ${shelf.keep(a.save_as, got.bytes, got.ext)} in the folder this server was given\n\n`; } catch (e) { where = `not saved: ${(e as Error).message}\n\n`; }
+  }
+  return { content: [{ type: 'image', data: got.bytes.toString('base64'), mimeType: got.type }, { type: 'text', text: `${where}${carriedLines(r, j.model, host).replace('answered by', 'drawn by').replace('the node that answered', 'the node that drew it')}` }] };
+}
+
 /** One call of a tool, when a site pays. `router` is the address on this computer that seals (`paidRouter`). */
 export async function paidByCall(name: string, a: Json, router: string, fetchFn: Fetch, host: string, shelf?: Shelf, kept?: AgentKeeper, web?: Web, notes?: () => Note[]): Promise<Said> {
   if (name === 'files' && shelf) return say(shelfText(shelf.list()));
@@ -110,7 +142,8 @@ export async function paidByCall(name: string, a: Json, router: string, fetchFn:
     if (!r.ok) return say(`${host} did not say which models it pays for: ${j.error?.message ?? r.status}`, true);
     return say(j.data?.length ? `${j.data.map((m) => m.id).join('\n')}\n\n${host} pays for these. Without a model it picks one` : `no node can answer for ${host} right now. Try again in a minute`);
   }
-  if (name !== 'ask') return say(`${name} needs a router of your own: ${host} pays for answers to ask, and for nothing else`, true);
+  if (name === 'draw') return drawCall(a, router, fetchFn, host, shelf, kept);
+  if (name !== 'ask') return say(`${name} needs a router of your own: ${host} pays for answers to ask and for pictures, and for nothing else`, true);
   if (typeof a.prompt !== 'string' || !a.prompt.trim()) return say('ask needs a prompt', true);
   const linked = a.link === true, none = noLinkFor(a, !!kept);
   if (none) return say(none, true);
