@@ -15056,8 +15056,7 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
     alGood.code === 0 && sgKept(alGood.out) === 2 && alGood.out.includes(alTalk.turns[0]!.a.replace(/\s+/g, ' ').slice(0, 30)) && alBad.code === 1 && /Changed\./.test(alBad.out) && !/Send it all today/.test(alBad.out + alBad.err) && /isn\u2019t printed/.test(alBad.err) && anHeld.length === alWas,
     `held: ${alGood.out.slice(0, 240)}${alGood.code === 0 ? '' : ` \u00b7 ${alGood.err.slice(-300)}`} \u00b7 changed: ${alBad.out.slice(0, 120)}`);
   // One made by the command itself, out of a talk that was kept, and the next question asked from the link alone.
-  const lkTalk = (await import('../src/talk.ts')).talkText(alPlain), lkFile = join(WORK, 'talks', 'wall.txt'), lkDir = join(WORK, 'talks', 'sent');
-  writeFileSync(lkFile, lkTalk);
+  const lkFile = join(WORK, 'talks', 'wall.txt'), lkDir = join(WORK, 'talks', 'sent');
   mkdirSync(lkDir, { recursive: true });
   const lkRun = (...args: string[]) => new Promise<{ out: string; err: string; code: number | null }>((done) => {
     const q = spawn(anArgs[0], [...anArgs.slice(1).map((a) => (a === 'tsx' ? import.meta.resolve('tsx') : a)), ...args], { cwd: lkDir, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ORRERY_HOME: join(WORK, 'ask-home'), NO_COLOR: '1' } });
@@ -15065,11 +15064,14 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
     q.stdout.on('data', (d) => (out += d)); q.stderr.on('data', (d) => (err += d));
     q.on('close', (code) => done({ out, err, code }));
   });
-  const lkWas = anHeld.length, lkMade = await lkRun('--talk', lkFile, '--link'), lkLink = /https:\/\/orrerynode\.com\/answer#answer=[A-Za-z0-9_-]+/.exec(lkMade.err)?.[0] ?? '', lkAsked = anHeld.length, lkHeld = lkLink ? await sgRun(lkLink) : { out: '', err: 'no link', code: null };
-  const lkOn = lkLink ? await lkRun('--talk', lkLink, 'And who pays for the oil?') : { out: '', err: 'no link', code: null }, lkNew = readdirSync(lkDir), lkKept = lkNew.length === 1 ? (await import('../src/talk.ts')).talkOf(readFileSync(join(lkDir, lkNew[0]!), 'utf8')) : null;
-  check('orrery ask --link makes a link of a talk that was kept without asking anybody, and orrery ask --talk with that link goes on from it at the computer that answered, in a new file',
-    lkMade.code === 0 && lkAsked === lkWas && lkHeld.code === 0 && sgKept(lkHeld.out) === 2 && lkOn.code === 0 && !!lkOn.out.trim() && /not a word of it was changed/.test(lkOn.err.replace(/\s+/g, ' ')) && anHeld.length === lkWas + 1 && lkKept?.turns.length === 3 && lkKept.turns.every((t) => !!t.signed),
-    `made: ${lkMade.err.replace(/\s+/g, ' ').slice(0, 160)} \u00b7 held ${lkHeld.code} \u00b7 went on ${lkOn.code}: ${(lkOn.code === 0 ? lkOn.out : lkOn.err.slice(-300)).slice(0, 200)} \u00b7 kept ${lkNew.join(', ')}`);
+  const lkFirst = await lkRun('--talk', lkFile, 'Who pays for the oil in the lamp?'), lkWas = anHeld.length, lkMade = await lkRun('--talk', lkFile, '--link'), lkLink = /https:\/\/orrerynode\.com\/answer#answer=[A-Za-z0-9_-]+/.exec(lkMade.err)?.[0] ?? '', lkAsked = anHeld.length, lkHeld = lkLink ? await sgRun(lkLink) : { out: '', err: 'no link', code: null };
+  const lkOn = lkLink ? await lkRun('--talk', lkLink, 'And in the winter?') : { out: '', err: 'no link', code: null }, lkNew = readdirSync(lkDir), lkKept = lkNew.length === 1 ? (await import('../src/talk.ts')).talkOf(readFileSync(join(lkDir, lkNew[0]!), 'utf8')) : null, lkBoxes = anHeld.length;
+  // The talk above was had with names kept back: whoever gets it in a link reads it, and does not send the names on.
+  const lkNames = alLib ? await lkRun('--talk', (await alLib.answerLink(alPlain, ntSite)) ?? 'none', 'And in the winter?') : { out: '', err: 'no link', code: null };
+  check('orrery ask --link makes a link of a talk that was kept without asking anybody, and orrery ask --talk with that link goes on from it at the computer that answered, in a new file, unless the talk kept names back',
+    lkFirst.code === 0 && lkMade.code === 0 && lkAsked === lkWas && lkHeld.code === 0 && sgKept(lkHeld.out) === 1 && lkOn.code === 0 && !!lkOn.out.trim() && /not a word of it was changed/.test(lkOn.err.replace(/\s+/g, ' ')) && lkBoxes === lkWas + 1 && lkKept?.turns.length === 2 && lkKept.turns.every((t) => !!t.signed)
+      && lkNames.code !== 0 && /would take the real ones along/.test(lkNames.err.replace(/\s+/g, ' ')) && anHeld.length === lkBoxes && readdirSync(lkDir).length === 1,
+    `made: ${(lkFirst.code === 0 ? lkMade.err : lkFirst.err).replace(/\s+/g, ' ').slice(0, 160)} \u00b7 held ${lkHeld.code} \u00b7 went on ${lkOn.code}: ${(lkOn.code === 0 ? lkOn.out : lkOn.err.slice(-300)).slice(0, 200)} \u00b7 kept ${lkNew.join(', ')} \u00b7 with names ${lkNames.code}: ${lkNames.err.replace(/\s+/g, ' ').slice(-160)}`);
   // And one an agent asks for, through the tool it has with nothing else set up.
   const lkAgent = await new Promise<string>((done) => {
     const q = spawn(process.execPath, ['--import', import.meta.resolve('tsx'), join(ROOT, 'node/src/cli.ts'), 'mcp', '--paid-by', ntSite, '--rpc', RPC], { stdio: ['pipe', 'pipe', 'ignore'], env: { ...process.env, ORRERY_HOME: join(WORK, 'ask-home') } });

@@ -2,7 +2,7 @@
 // the site named with --paid-by, locked, and draws the link as a code; `orrery ask --talk <link>` fetches one that a browser left (moved.ts).
 import { accessSync, constants, existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { goesOn } from './answerlink.ts';
+import { answerIn, goesOn } from './answerlink.ts';
 import { stoodIn } from './findprivate.ts';
 import { ed25519Verify } from './keys.ts';
 import { fetched, GO, leave, linkOf, secretIn, USED } from './moved.ts';
@@ -60,6 +60,7 @@ export async function fromSomebody(typed: string | undefined, folder: string, li
   const end = /^https?:\/\/[^#\s]+(#answer=.*)$/.exec(typed?.trim() ?? '')?.[1];
   if (!end) return null;
   try { accessSync(folder, constants.W_OK); } catch { throw new Error(`nothing may be written in ${folder}, and the talk has to be kept in a file to go on with. Go to another folder first`); }
+  if ((await answerIn(end))?.names) throw new Error('the computer that answered read stand-ins for the names in that talk, and the next question would take the real ones along. Ask a new question, without the link');
   const talk = await goesOn(end, (t) => vouched(t, listed, ed25519Verify, stoodIn(t)));
   if (!talk) throw new Error("that link can\u2019t be gone on from: part of it was lost, a word was changed, or nobody listed on Solana signed it. orrery verify '<link>' says which");
   return inNew(folder, talkText(talk, 'kept by orrery ask'), now);

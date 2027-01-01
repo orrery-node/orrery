@@ -102,6 +102,10 @@ describe('an answer somebody sent, in a terminal', () => {
     await no(link.slice(0, -30));
     net.solana.off = true;
     await no(link);
+    // Whoever gets a talk with names in it reads them, and does not send them on.
+    const named = await run(`$O ask --talk '${(await answerLink({ ...talk, names: true }, 'https://orrerynode.com'))!}' ${net.by} "And from space?"`);
+    assert.notEqual(named.code, 0);
+    assert.match(flat(named.err), /the computer that answered read stand-ins for the names in that talk, and the next question would take the real ones along/);
     assert.deepEqual([readdirSync(dir), net.nodes[0]!.read.length], [before, asked], 'nothing was kept, and nobody was asked');
   });
 });
