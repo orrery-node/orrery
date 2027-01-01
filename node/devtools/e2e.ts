@@ -15054,6 +15054,21 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
   check('orrery verify reads an answer out of a link somebody sent: it prints the words where the computer listed on Solana signed them, none of them where one was changed, and asks nothing of the site the link names',
     alGood.code === 0 && sgKept(alGood.out) === 2 && alGood.out.includes(alTalk.turns[0]!.a.replace(/\s+/g, ' ').slice(0, 30)) && alBad.code === 1 && /Changed\./.test(alBad.out) && !/Send it all today/.test(alBad.out + alBad.err) && /isn\u2019t printed/.test(alBad.err) && anHeld.length === alWas,
     `held: ${alGood.out.slice(0, 240)}${alGood.code === 0 ? '' : ` \u00b7 ${alGood.err.slice(-300)}`} \u00b7 changed: ${alBad.out.slice(0, 120)}`);
+  // One made by the command itself, out of a talk that was kept, and the next question asked from the link alone.
+  const lkTalk = (await import('../src/talk.ts')).talkText(alPlain), lkFile = join(WORK, 'talks', 'wall.txt'), lkDir = join(WORK, 'talks', 'sent');
+  writeFileSync(lkFile, lkTalk);
+  mkdirSync(lkDir, { recursive: true });
+  const lkRun = (...args: string[]) => new Promise<{ out: string; err: string; code: number | null }>((done) => {
+    const q = spawn(anArgs[0], [...anArgs.slice(1).map((a) => (a === 'tsx' ? import.meta.resolve('tsx') : a)), ...args], { cwd: lkDir, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ORRERY_HOME: join(WORK, 'ask-home'), NO_COLOR: '1' } });
+    let out = '', err = '';
+    q.stdout.on('data', (d) => (out += d)); q.stderr.on('data', (d) => (err += d));
+    q.on('close', (code) => done({ out, err, code }));
+  });
+  const lkWas = anHeld.length, lkMade = await lkRun('--talk', lkFile, '--link'), lkLink = /https:\/\/orrerynode\.com\/answer#answer=[A-Za-z0-9_-]+/.exec(lkMade.err)?.[0] ?? '', lkAsked = anHeld.length, lkHeld = lkLink ? await sgRun(lkLink) : { out: '', err: 'no link', code: null };
+  const lkOn = lkLink ? await lkRun('--talk', lkLink, 'And who pays for the oil?') : { out: '', err: 'no link', code: null }, lkNew = readdirSync(lkDir), lkKept = lkNew.length === 1 ? (await import('../src/talk.ts')).talkOf(readFileSync(join(lkDir, lkNew[0]!), 'utf8')) : null;
+  check('orrery ask --link makes a link of a talk that was kept without asking anybody, and orrery ask --talk with that link goes on from it at the computer that answered, in a new file',
+    lkMade.code === 0 && lkAsked === lkWas && lkHeld.code === 0 && sgKept(lkHeld.out) === 2 && lkOn.code === 0 && !!lkOn.out.trim() && /not a word of it was changed/.test(lkOn.err.replace(/\s+/g, ' ')) && anHeld.length === lkWas + 1 && lkKept?.turns.length === 3 && lkKept.turns.every((t) => !!t.signed),
+    `made: ${lkMade.err.replace(/\s+/g, ' ').slice(0, 160)} \u00b7 held ${lkHeld.code} \u00b7 went on ${lkOn.code}: ${(lkOn.code === 0 ? lkOn.out : lkOn.err.slice(-300)).slice(0, 200)} \u00b7 kept ${lkNew.join(', ')}`);
   // The first question decides what the second one gets, and somebody cuts it out before they hand the file on.
   sgPut(sgText.replace(/=== You ===[\s\S]+?(?==== You ===)/, ''));
   const sgCut = await sgRun();

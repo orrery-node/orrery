@@ -190,6 +190,14 @@ npx -y orrery-node ask --paid-by orrerynode.com --talk boss.txt --phone
 
 The talk is locked on your computer first. orrerynode.com holds the box for up to ten minutes and has no key to it: the key is in the link alone, and the link works once. It goes the other way too. Under an answer on [orrerynode.com/try](https://orrerynode.com/try), "Continue on another device" gives such a link, and `orrery ask --paid-by orrerynode.com --talk '<the link>'` keeps the talk in a file on your computer and goes on with it.
 
+An answer can go to somebody else as a link:
+
+```bash
+npx -y orrery-node ask --paid-by orrerynode.com --link "Can you see the Great Wall from the Moon?"
+```
+
+The question, the answer and its signature are in the link itself, which is made on your computer. They stand after the `#`, which a browser doesn't send, so orrerynode.com, where it opens, never gets them. Whoever opens it sees which computer signed the answer and that not a word was changed, and nothing of it when one was. `--talk boss.txt --link` makes one of a talk you kept and asks nobody, and `/link` does it after an answer in a conversation. Your notes never go into one, and an answer about a file gets none: send the file the talk is kept in. An answer somebody sent you goes on in your terminal with `orrery ask --paid-by orrerynode.com --talk '<the link>' "<your question>"`, as long as its signature holds. Whoever has a link can read it, and so can the app you send it with.
+
 The computer that answers signs its words, with the key in its listing on Solana, and the file keeps the signature. A node on an older version than 1.23.0 does not sign yet. So whoever gets the file from you can see whether an answer is still what that computer said, and needs nobody's word for it:
 
 ```bash
