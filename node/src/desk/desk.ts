@@ -289,12 +289,12 @@ export function createDesk(till: Till, rules: DeskRules, now: () => number = Dat
         // The models its answers can come from: none that could cost more than this desk pays for one.
         if (req.method === 'GET') return json(200, { ...(await prepaid.state()), models: offers().models });
         if (req.method !== 'POST') return json(405, { error: 'A key is bought with POST.' });
-        const visitor = visitorOf(from), before = recent(shownBy, visitor), pays = req.headers.get(PAYMENT_HEADER), text = await req.text().catch(() => '');
+        const visitor = visitorOf(from), before = recent(shownBy, visitor), payment = req.headers.get(PAYMENT_HEADER), text = await req.text().catch(() => '');
         if (text.length > mostList) return json(413, { error: 'That is not the list of a key.' });
         if (before.length >= SOLD) return json(429, { error: 'Too many keys were asked for from this address. Try again in an hour.' });
-        if (pays && recent(bounced, visitor).length >= BOUNCED) return json(429, { error: 'Payments from this address did not go through. It can buy a key again in an hour. Nothing was charged.' });
+        if (payment && recent(bounced, visitor).length >= BOUNCED) return json(429, { error: 'Payments from this address did not go through. It can buy a key again in an hour. Nothing was charged.' });
         shownBy.set(visitor, [...before, now()]);
-        const s = await prepaid.sell(read(text), pays);
+        const s = await prepaid.sell(read(text), payment);
         if (s.bounced) {
           bounced.set(visitor, [...recent(bounced, visitor), now()]);
           till.log('a payment for a key failed on Solana after it was sent');
