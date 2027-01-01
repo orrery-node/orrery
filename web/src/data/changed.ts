@@ -12,7 +12,7 @@ export const CHANGED: Record<string, string> = {
   '/folder': '2026-12-29T16:53Z',
   '/invoices': '2026-12-29T16:53Z',
   '/translate': '2027-01-01T09:55Z',
-  '/draw': '2027-01-01T14:38Z',
+  '/draw': '2027-01-01T14:56Z',
   '/check': '2026-12-29T20:21Z',
   '/signed': '2027-01-01T02:08Z',
   '/answer': '2027-01-01T04:43Z',
@@ -35,7 +35,7 @@ export const CHANGED: Record<string, string> = {
   '/integrations': '2026-12-27T11:54Z',
   '/bill': '2026-12-26T13:36Z',
   '/burn': '2026-12-26T13:36Z',
-  '/docs': '2027-01-01T14:02Z',
-  '/roadmap': '2027-01-01T11:41Z',
+  '/docs': '2027-01-01T15:26Z',
+  '/roadmap': '2027-01-01T15:26Z',
   '/changelog': '2027-01-01T14:38Z',
 };
