@@ -38,10 +38,12 @@ const RELEASE: Stop[] = [
   { name: 'Whole contracts, translated', is: 'The names come out on your computer before anything leaves, and every number is looked up in the original.', at: { href: '/translate', say: 'Try it on a letter' }, since: '1.23.0' },
   { name: 'Your voice, from any phone', is: 'Where a browser can’t write down what you say by itself, one computer of the network does it, ours or somebody else’s, once you say yes to that one. The sound leaves in a sealed box, and the words come back for you to read.', at: { href: '/docs#aloud', say: 'Who hears it' }, since: '1.24.0' },
   { name: 'A picture nobody watched you ask for', is: 'Write what it should show. The words are sealed in your browser, a computer of the network draws it, and it comes back sealed. This site never learns what it is.', at: { href: '/draw', say: 'Draw something' }, since: '1.25.0' },
+  { name: 'A graphics card that earns', is: 'You draw at home with ComfyUI or Stable Diffusion WebUI. One command puts that computer on Solana: somebody\u2019s words arrive sealed, your card draws, and USDC comes for each picture.', at: { href: '/docs#pictures', say: 'What it takes' }, since: '1.25.0' },
 ];
 
 const AFTER: Stop[] = [
   { name: 'Computers nobody can look into', is: 'Their owner included. Put :private behind a model’s name, and your own machine checks a report signed by the chip before a word leaves. The checks are in the code. The first seat on mainnet is open.', at: { href: '/private', say: 'What gets checked' } },
+  { name: `2.0.0, for whoever holds ${TICKER}`, is: `What the network earns, shared with its holders, and ${TICKER} in more hands. The first piece runs already: half of what is paid at our own desk is set aside for holders, in USDC.`, at: { href: '/docs#to-holders', say: 'How the half is split' } },
 ];
 
 const LOCKS: Stop[] = [
