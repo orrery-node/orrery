@@ -19,6 +19,7 @@ import { padRequest, sealRequest } from '../src/seal.ts';
 import { fetchWithTimeout } from '../src/sse.ts';
 import { nextUsageHash } from '../src/usage.ts';
 import { brought, draw, MOST_WORDS, pictureIn, SHAPES, toDraw, toTheDrawing, type Shape, typeOf } from '../../web/src/lib/draw.ts';
+import { fingerprint, goingBy } from '../../web/src/lib/gallery.ts';
 import { nextDay, Pictures, PICTURES_CAP, PICTURES_EACH } from '../../web/src/lib/free.ts';
 import type { LiveEvent } from '../../web/src/lib/live.ts';
 import { deskAt, type Get } from '../src/ask.ts';
@@ -127,6 +128,11 @@ describe('a picture drawn for a browser', () => {
       for (const w of ['brass', 'orrery on', 'rainy']) assert.equal(lines.some((l) => l.includes(w)), false, `${where} has "${w}" in it`);
     }
     assert.equal(n.told.some((e) => JSON.stringify(e).includes(PNG.toString('base64').slice(0, 24))), false, 'nor the picture');
+    // The tile on the gallery’s wall: both ends get it from the same sealed line, each for itself.
+    const by = goingBy(() => undefined);
+    for (const e of n.told) by.say(e);
+    assert.equal(p.mark, await fingerprint(n.told.filter((e) => e.t === 'box').map((e) => (e as { d: string }).d).sort((x, y) => y.length - x.length)[0]));
+    assert.ok([p.mark, null].includes(await by.mark()), 'a picture as small as this one may be too short for the wall');
   });
 
   it('is paid for once it has come, and the next one is not held up by it', async () => {
