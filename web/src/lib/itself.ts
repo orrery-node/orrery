@@ -34,6 +34,8 @@ export const FACTS: readonly Fact[] = [
     says: 'The router on your computer speaks the OpenAI API at http://127.0.0.1:7171/v1 and the Anthropic API at http://127.0.0.1:7171, so most tools need only that address and any API key. The lines for each tool are on orrerynode.com/integrations.' },
   { name: 'From a program', go: '/docs#python', asks: 'python javascript typescript code program script sdk developer library integrate function import vercel',
     says: 'In Python it is one file and nothing to install: from ask import OpenAI. In JavaScript the SDK you have takes sealed from orrery-node. Both seal the question on the computer they run on. orrerynode.com/docs has the lines to copy.' },
+  { name: 'A paper no computer reads all of', go: '/translate', asks: 'split cut whole entire contract letter paper document translate translation language parts scatter several computers',
+    says: 'orrerynode.com/translate puts a letter or a contract into another language. With \u201cSplit it between computers\u201d on, each part goes sealed to another computer, and none of them gets more than half of the parts. In a terminal --scatter does the same, from version 1.25.0.' },
   { name: 'For agents', go: '/agents', asks: 'agent agents mcp tool tools claude codex cursor files coding autonomous langchain',
     says: 'orrery mcp gives a coding agent a private model as a tool. The agent can ask it about a file by name, and the file goes sealed to the node and never to the agent.' },
   { name: 'Which models answer', go: '/models', asks: 'model models which llm gpt llama deepseek qwen glm kimi moonshot minimax chatgpt claude gemini weights best smart uncensored available list',
