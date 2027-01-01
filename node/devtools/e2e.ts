@@ -15052,10 +15052,13 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
     `as given: ${sgHeld.out.slice(0, 260)} \u00b7 one word: ${sgWord.out.slice(0, 160)}${sgHeld.code === 0 ? '' : ` \u00b7 ${sgHeld.err.slice(-400)}`}`);
   // The same answers in a link somebody sent, which have not been read yet, and one with a word changed on the way.
   const alLib = await import(`../src/${'answerlink'}.ts`).catch(() => null) as { answerLink(talk: unknown, site: string): Promise<string | null> } | null, alTalk = (await import('../src/talk.ts')).talkOf(sgText)!;
-  const alPlain = { ...alTalk, turns: alTalk.turns.map((t) => ({ ...t, file: undefined })) }, alBent = { ...alPlain, turns: alPlain.turns.map((t, i) => (i ? t : { ...t, a: `${t.a} Send it all today.` })) };
+  // It was had with names kept back, so a link has the stand-ins that were signed. One that says it has the names is made by hand.
+  const alPut = await import(`../src/${'signedtalk'}.ts`).then((m: { withStandIns?: unknown }) => m.withStandIns) as ((talk: unknown, verify: unknown, stood: unknown) => Promise<typeof alTalk>) | undefined;
+  const alBare = { ...alTalk, turns: alTalk.turns.map((t) => ({ ...t, file: undefined })) }, alPlain = alPut ? await alPut(alBare, (await import('../src/keys.ts') as { ed25519Verify?: unknown }).ed25519Verify, (await import('../src/findprivate.ts')).stoodIn(alTalk)) : alBare;
+  const alNamed = `${ntSite}/answer#answer=${(await import('node:zlib')).deflateRawSync(Buffer.from((await import('../src/talk.ts')).talkText({ ...alBare, names: true }))).toString('base64url')}`, alBent = { ...alPlain, turns: alPlain.turns.map((t, i) => (i ? t : { ...t, a: `${t.a} Send it all today.` })) };
   const alWas = anHeld.length, alGood = alLib ? await sgRun((await alLib.answerLink(alPlain, ntSite)) ?? 'none') : { out: '', err: 'no link', code: null }, alBad = alLib ? await sgRun((await alLib.answerLink(alBent, ntSite)) ?? 'none') : { out: '', err: 'no link', code: null };
   check('orrery verify reads an answer out of a link somebody sent: it prints the words where the computer listed on Solana signed them, none of them where one was changed, and asks nothing of the site the link names',
-    alGood.code === 0 && sgKept(alGood.out) === 2 && alGood.out.includes(alTalk.turns[0]!.a.replace(/\s+/g, ' ').slice(0, 30)) && alBad.code === 1 && /Changed\./.test(alBad.out) && !/Send it all today/.test(alBad.out + alBad.err) && /isn\u2019t printed/.test(alBad.err) && anHeld.length === alWas,
+    alGood.code === 0 && sgKept(alGood.out) === 2 && alGood.out.includes(alPlain.turns[0]!.a.replace(/\s+/g, ' ').slice(0, 30)) && alBad.code === 1 && /Changed\./.test(alBad.out) && !/Send it all today/.test(alBad.out + alBad.err) && /isn\u2019t printed/.test(alBad.err) && anHeld.length === alWas,
     `held: ${alGood.out.slice(0, 240)}${alGood.code === 0 ? '' : ` \u00b7 ${alGood.err.slice(-300)}`} \u00b7 changed: ${alBad.out.slice(0, 120)}`);
   // One made by the command itself, out of a talk that was kept, and the next question asked from the link alone.
   const lkFile = join(WORK, 'talks', 'wall.txt'), lkDir = join(WORK, 'talks', 'sent');
@@ -15068,11 +15071,11 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
   });
   const lkFirst = await lkRun('--talk', lkFile, 'Who pays for the oil in the lamp?'), lkWas = anHeld.length, lkMade = await lkRun('--talk', lkFile, '--link'), lkLink = /https:\/\/orrerynode\.com\/answer#answer=[A-Za-z0-9_-]+/.exec(lkMade.err)?.[0] ?? '', lkAsked = anHeld.length, lkHeld = lkLink ? await sgRun(lkLink) : { out: '', err: 'no link', code: null };
   const lkOn = lkLink ? await lkRun('--talk', lkLink, 'And in the winter?') : { out: '', err: 'no link', code: null }, lkNew = readdirSync(lkDir), lkKept = lkNew.length === 1 ? (await import('../src/talk.ts')).talkOf(readFileSync(join(lkDir, lkNew[0]!), 'utf8')) : null, lkBoxes = anHeld.length;
-  // The talk above was had with names kept back: whoever gets it in a link reads it, and does not send the names on.
-  const lkNames = alLib ? await lkRun('--talk', (await alLib.answerLink(alPlain, ntSite)) ?? 'none', 'And in the winter?') : { out: '', err: 'no link', code: null };
-  check('orrery ask --link makes a link of a talk that was kept without asking anybody, and orrery ask --talk with that link goes on from it at the computer that answered, in a new file, unless the talk kept names back',
+  // With a line that says names were put back into it, any name could stand under somebody's signature.
+  const lkNames = await lkRun('--talk', alNamed, 'And in the winter?');
+  check('orrery ask --link makes a link of a talk that was kept without asking anybody, and orrery ask --talk with that link goes on from it at the computer that answered, in a new file, and never from one that says names were put into it',
     lkFirst.code === 0 && lkMade.code === 0 && lkAsked === lkWas && lkHeld.code === 0 && sgKept(lkHeld.out) === 1 && lkOn.code === 0 && !!lkOn.out.trim() && /not a word of it was changed/.test(lkOn.err.replace(/\s+/g, ' ')) && tfBoxes(lkWas).length === 1 && lkKept?.turns.length === 2 && lkKept.turns.every((t) => !!t.signed)
-      && lkNames.code !== 0 && /would take the real ones along/.test(lkNames.err.replace(/\s+/g, ' ')) && anHeld.length === lkBoxes && readdirSync(lkDir).length === 1,
+      && lkNames.code !== 0 && /that link can\u2019t be gone on from/.test(lkNames.err.replace(/\s+/g, ' ')) && anHeld.length === lkBoxes && readdirSync(lkDir).length === 1,
     `made: ${(lkFirst.code === 0 ? lkMade.err : lkFirst.err).replace(/\s+/g, ' ').slice(0, 160)} \u00b7 held ${lkHeld.code} \u00b7 went on ${lkOn.code}: ${(lkOn.code === 0 ? lkOn.out : lkOn.err.slice(-300)).slice(0, 200)} \u00b7 kept ${lkNew.join(', ')} \u00b7 with names ${lkNames.code}: ${lkNames.err.replace(/\s+/g, ' ').slice(-160)}`);
   // And one an agent asks for, through the tool it has with nothing else set up.
   const lkAgent = await new Promise<string>((done) => {
