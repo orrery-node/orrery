@@ -16,7 +16,7 @@ export const alt = 'An open model by name, asked without an account, and what an
 export default async function Image({ params }: { params: Promise<{ id: string }> }) {
   const id = modelIn((await params).id), b = await board(), servers = id ? serversOf(b.rows, id) : [];
   if (!id || (!servers.length && !KEPT.includes(id))) notFound();
-  const cost = servers.some((s) => s.terms.output > 0) ? answerFrom(servers) : null;
+  const cost = servers.some((s) => s.terms.output > 0 && !s.terms.picture) ? answerFrom(servers) : null;
   const sans = await readFile(join(process.cwd(), 'src/og/InstrumentSans-Medium.ttf'));
   return new ImageResponse(<ModelCard id={id} asks={cost !== null && (b.asks === null || b.asks.includes(id))} cost={cost === null ? null : dollars(String(cost))} by={!servers.length ? 'Nobody serves it right now. Yours could.' : servers.length === 1 ? servers[0].row.name : cost === null ? `${servers.length} computers serve it` : 'the computer that answers'} />, {
     ...size,

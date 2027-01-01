@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { connectWallet, discoverWallets, signAndSend, type StandardWallet } from '@/lib/walletpay';
 import type { Change, Price } from '@/lib/relist';
+import { aPicture } from '@/lib/listings';
 import OpenInWallet from './OpenInWallet';
 
 type Waiting = { hash: string; wallet: string; rows: Change[]; same: number };
@@ -16,8 +17,8 @@ const cents = (units: number) => {
   return n === 0 ? '$0' : `$${n >= 0.1 ? n.toFixed(2) : String(Number(n.toFixed(4)))}`;
 };
 /** In and out side by side; one above the other on a phone. */
-const both = (p: Price | null) =>
-  p ? (
+const both = (p: Price | null, picture?: true) =>
+  p && picture ? <>{aPicture(p.output)} a picture</> : p ? (
     <>
       <span className="newl__p">{cents(p.input)}</span>
       <span className="newl__or"> / </span>
@@ -142,8 +143,8 @@ export default function NewList({ node }: { node: string }) {
                   {!c.was && <span className="nt__tag">new</span>}
                   {!c.now && <span className="nt__tag">leaves</span>}
                 </td>
-                <td className="r num">{both(c.was)}</td>
-                <td className={c.now ? 'r num green' : 'r num'}>{both(c.now)}</td>
+                <td className="r num">{both(c.was, c.picture)}</td>
+                <td className={c.now ? 'r num green' : 'r num'}>{both(c.now, c.picture)}</td>
               </tr>
             ))}
             {!w.rows.length && (

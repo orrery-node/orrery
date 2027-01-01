@@ -9,6 +9,7 @@ import { CopyButton } from '@/components/parts';
 import { NAME } from '@/brand';
 import { dollars, firstWord, modelBoard, perMillion } from '@/lib/board';
 import { board } from '@/lib/boardnow';
+import { aPicture } from '@/lib/listings';
 import { answerFrom, KEPT, linesFor, modelIn, modelPath, plain, serversOf } from '@/lib/models';
 import '../../docs/docs.css';
 import '../../try/try.css';
@@ -24,9 +25,9 @@ const about = cache(async (param: string) => {
   if (!id) return null;
   const b = await board(), servers = serversOf(b.rows, id);
   if (!servers.length && !KEPT.includes(id)) return null;
-  const talks = servers.some((s) => s.terms.output > 0);
+  const draws = servers.some((s) => s.terms.picture), talks = !draws && servers.some((s) => s.terms.output > 0);
   // While the site's own router is away, the box says so itself.
-  return { id, b, servers, talks, asks: talks && (b.asks === null || b.asks.includes(id)) };
+  return { id, b, servers, draws, talks, asks: talks && (b.asks === null || b.asks.includes(id)) };
 });
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
@@ -42,7 +43,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function Model({ params }: Props) {
   const a = await about((await params).id);
   if (!a) notFound();
-  const { id, b, servers, talks, asks } = a, cost = answerFrom(servers), lines = linesFor(id);
+  const { id, b, servers, draws, talks, asks } = a, cost = answerFrom(servers), lines = linesFor(id);
   const others = modelBoard(b.rows.filter((r) => r.live)).map((m) => m.id).filter((x) => x !== id && plain(x));
   return (
     <div className="docs mdl">
@@ -65,7 +66,7 @@ export default async function Model({ params }: Props) {
       </header>
 
       <main className="mdl__main">
-        <h1><span className="lead">{id}.</span> {asks || !b.checked ? 'Ask it without an account.' : servers.length ? 'Ask it from your own router.' : 'Nobody serves it right now.'}</h1>
+        <h1><span className="lead">{id}.</span> {asks || !b.checked ? 'Ask it without an account.' : draws ? 'It draws.' : servers.length ? 'Ask it from your own router.' : 'Nobody serves it right now.'}</h1>
         {asks ? (
           <>
             <p className="d-lead">
@@ -78,7 +79,7 @@ export default async function Model({ params }: Props) {
           <p className="mdl__wait">Solana did not answer this page a moment ago. Load it again in a minute.</p>
         ) : servers.length ? (
           <p className="d-lead">
-            {talks ? 'This site isn’t asking it for visitors right now.' : 'It turns text into vectors, so there is nothing to chat with.'} With <Link href="/docs#install">a router and a wallet of your own</Link>, any OpenAI client can call it by this name.
+            {draws ? <><Link href="/draw">Have it draw something</Link> here, free and sealed in your browser.</> : talks ? 'This site isn’t asking it for visitors right now.' : 'It turns text into vectors, so there is nothing to chat with.'} With <Link href="/docs#install">a router and a wallet of your own</Link>, any OpenAI client can call it by this name.
           </p>
         ) : (
           <p className="d-lead">The first computer that serves it is listed on this page, with its price and what it was paid.</p>
@@ -91,10 +92,10 @@ export default async function Model({ params }: Props) {
                 <thead>
                   <tr>
                     <th scope="col">Computer</th>
-                    <th scope="col">In, per million tokens</th>
+                    {draws ? <th scope="col">A picture</th> : <><th scope="col">In, per million tokens</th>
                     <th scope="col">Out</th>
                     <th scope="col">Reads</th>
-                    <th scope="col">First word</th>
+                    <th scope="col">First word</th></>}
                     <th scope="col">Paid so far</th>
                   </tr>
                 </thead>
@@ -102,10 +103,10 @@ export default async function Model({ params }: Props) {
                   {servers.map(({ row: r, terms: m }) => (
                     <tr key={r.address}>
                       <th scope="row"><Link href={`/address/${r.address}`}>{r.name}</Link>{r.team && <span>run by us</span>}</th>
-                      <td className="num" data-k="In, per million tokens">{perMillion(m.input)}</td>
+                      {draws ? <td className="num" data-k="A picture">{aPicture(m.output)}</td> : <><td className="num" data-k="In, per million tokens">{perMillion(m.input)}</td>
                       <td className="num" data-k="Out">{m.output ? perMillion(m.output) : '—'}</td>
                       <td className="num" data-k="Reads">{m.context ? `${Math.round(m.context / 1024)}K tokens` : '—'}</td>
-                      <td className="num" data-k="First word">{firstWord(r.firstWordMs)}</td>
+                      <td className="num" data-k="First word">{firstWord(r.firstWordMs)}</td></>}
                       <td className="num" data-k="Paid so far">{dollars(r.paidUnits)}</td>
                     </tr>
                   ))}
