@@ -768,9 +768,10 @@ export class Registry {
         this.watch.set(e.address, rec);
         rec.checks += 1;
         const h = (await fetchNode(`${e.account.endpoint.replace(/\/$/, '')}/health`, { timeoutMs: this.healthWaitMs }).then((r) => (r.ok ? r.json() : (drop(r), null))).catch(() => null)) as { upstream?: string; enclave?: string; slots?: unknown; holderSlots?: unknown; atOnce?: unknown; noTools?: unknown } | null;
-        e.askedAt = Date.now();
+        // One answer, one moment: what it says about the node is as of when it was asked, never a tick later.
+        const at = (e.askedAt = Date.now());
         if (!h) {
-          e.unansweredAt ??= Date.now();
+          e.unansweredAt ??= at;
           if (e.lan && !this.lanDownFor(e.address)) {
             this.lanDown.set(e.address, Date.now() + LAN_DOWN_MS);
             this.onLanDown?.(e);
@@ -779,10 +780,10 @@ export class Registry {
         }
         e.unansweredAt = undefined;
         if (h.upstream !== 'down') rec.up += 1;
-        e.healthMs = Date.now() - t0;
-        e.healthAt = Date.now();
+        e.healthMs = at - t0;
+        e.healthAt = at;
         if (h.upstream === 'up' || h.upstream === 'down') e.upstream = h.upstream;
-        if (h.upstream === 'down') e.downAt ??= Date.now();
+        if (h.upstream === 'down') e.downAt ??= at;
         else e.downAt = undefined;
         if (h.enclave === 'up' || h.enclave === 'down') e.enclaveUp = h.enclave;
         e.holderSlots = keptSlots(h);

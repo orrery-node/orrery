@@ -69,7 +69,11 @@ describe('a node that was off when the list was read', () => {
     assert.equal(t.reg.entries.get(t.address), later);
   });
 
-  it('keeps since when its model server does not answer, and forgets it once it does', async () => {
+  it('keeps since when its model server does not answer, and forgets it once it does', async (c) => {
+    // A clock that is never twice at the same place, as on a busy machine.
+    const clock = Date.now;
+    let ticks = 0;
+    c.mock.method(Date, 'now', () => clock() + ticks++);
     const t = await listed();
     Object.assign(t.now, { off: false, model: 'down' });
     await t.reg.lookAgain();
