@@ -838,7 +838,7 @@ export default function Docs() {
           <p>The token is live on Meteora{CA ? <>, contract <code>{CA}</code></> : null}. Holding it lowers your price at every provider that publishes holder prices (next section). In the program it has one role: providers can bond it behind their listing, and routers count the bond as 10% of reputation. A bond is never slashed; unbonding returns it after seven days, only to the provider that posted it.</p>
 
           <H2 id="holders" n={n('holders')}>Holder pricing</H2>
-          <p>A provider can publish holder prices next to its list prices: hold a share of ${TICKER}&apos;s supply and that provider charges you less. The token is the mint the program&apos;s admin sets once as its bond mint, so a tier means the same at every provider. {CA ? 'That mint is set, so holder prices are on.' : 'Holder prices switch on once the token exists and that mint is set.'}</p>
+          <p>A provider can publish holder prices next to its list prices: hold a share of ${TICKER}&apos;s supply and that provider charges you less. The token is the mint the program&apos;s admin sets once as its bond mint, so a tier means the same at every provider. <Link href="/holders">What an amount gets you</Link> works it out. {CA ? 'That mint is set, so holder prices are on.' : 'Holder prices switch on once the token exists and that mint is set.'}</p>
           <table className="d-table">
             <thead>
               <tr><th>You hold</th><th>At the seed provider</th></tr>

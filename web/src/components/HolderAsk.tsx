@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { takePasses, type Kept, type Open } from '@/lib/holderpass';
 import { canSign, connectWallet, discoverWallets, signMessage, type StandardWallet } from '@/lib/walletpay';
@@ -56,7 +57,7 @@ export default function HolderAsk({ pass, hold }: { pass: Kept | null; hold: (k:
   return (
     <div className="hask" id="holders" ref={come}>
       <h3>Hold $OREY, ask every day</h3>
-      <p>This site pays for your private questions, by the share of the supply you hold. Your wallet signs one line to show it. Nothing moves, and nothing is staked.</p>
+      <p>This site pays for your private questions, by the share of the supply you hold. Your wallet signs one line to show it. Nothing moves, and nothing is staked. <Link href="/holders">What else holding does</Link></p>
       <dl>
         {open.tiers.map((t) => (
           <div key={t.bp}>

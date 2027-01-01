@@ -9,7 +9,7 @@ import ScrollFX from '@/components/ScrollFX';
 import Wire from '@/components/Wire';
 import Elsewhere from '@/components/Elsewhere';
 import { aboutJson } from '@/lib/about';
-import { CA, NAME, NPM_PACKAGE, NPM_URL, PROGRAM_ID, REPO_URL, TICKER, WORKING_TITLE, X_URL } from '@/brand';
+import { BUY_URL, CA, NAME, NPM_PACKAGE, NPM_URL, PROGRAM_ID, REPO_URL, TICKER, WORKING_TITLE, X_URL } from '@/brand';
 import { PY_IMPORT, PY_IMPORT_WAS } from '@/lib/askline';
 import { mainnet, programStatus } from '@/lib/chain';
 import { GENESIS_WEEK, weekOffer } from '@/lib/genesis-rows';
@@ -21,7 +21,6 @@ import { perM, rehearsal, ranAtLabel, ROUTE_WORD, short, usd } from '@/lib/rehea
 export const revalidate = 1800;
 
 const PROVIDE_CMDS = 'orrery provider register --config provider.json --wallet wallet.json\norrery provider start --config provider.json';
-const BUY_URL = CA ? `https://jup.ag/?sell=So11111111111111111111111111111111111111112&buy=${CA}` : null;
 
 function Check() {
   return (
@@ -331,7 +330,7 @@ export default async function Home() {
             <HolderLadder />
             {process.env.PAID_DESK && (
               <p className="sub token__day">
-                This site sells answers to programs, and half of every payment goes to the wallets that hold ${TICKER}, in USDC, once a day. Nothing to stake, sign or claim. <Link href="/docs#paid">How it is divided</Link>
+                This site sells answers to programs, and half of every payment goes to the wallets that hold ${TICKER}, in USDC, once a day. Nothing to stake, sign or claim. <Link href="/holders">What yours gets you</Link>
               </p>
             )}
             {unitsOf(process.env.HOLDER_DAY_USD) > 0n && (

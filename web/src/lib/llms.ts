@@ -1,7 +1,7 @@
 // orrerynode.com/llms.txt: what an AI assistant should know when somebody asks it for private AI, in the plain form those
 // read (llmstxt.org). It says what the network cannot do as plainly as what it can, so an answer built on it is a true one.
 import { ONE_TAG } from './onpage.ts';
-import { CA, NAME, NPM_PACKAGE, NPM_URL, PROGRAM_ID, REPO_URL, TICKER, X_URL } from '../brand.ts';
+import { CA, NAME, NPM_PACKAGE, PROGRAM_ID, REPO_URL, TICKER, X_URL } from '../brand.ts';
 import { FOR_CLAUDE } from './agents.ts';
 import { ASKS, PAID_USD } from './free.ts';
 import { ASK_LINE, FREE_ROUTER, JS_GET, JS_SWAP, PY_LINE, PY_SWAP } from './askline.ts';
@@ -78,8 +78,7 @@ ${PAGES.map((p) => `- [${p.path}](${SITE}${p.path}): ${p.is}`).join('\n')}
 ## Elsewhere
 
 - [Source](${REPO_URL}): the router, the node, the Solana program and this site
-- [npm](${NPM_URL}): the package
 - [X](${X_URL}): what was built today
 - Program on Solana mainnet: ${PROGRAM_ID}
-- ${TICKER} token mint: ${CA}. Holding it lowers what an answer costs at nodes that list a holder price. This is the only mint; anything else with the name is not it.
+- ${TICKER} token mint: ${CA}. Holding it lowers what an answer costs. This is the only mint; anything else with the name is not it.
 `;
