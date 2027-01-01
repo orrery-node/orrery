@@ -10413,6 +10413,16 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       check('orrery ask --keep-names with a contract that has people in it: the model server behind the node reads Person A and Company A, the names are in nothing the site carried, and the terminal says how many stayed',
         kn.code === 0 && !!kn.out.trim() && knHeard.includes('What does Person A owe Company A?') && knHeard.includes('Notice goes to Person B, [email 1].') && knHeard.includes('stand-ins such as Person A') && !knNames.test(knHeard) && !inPlain(knNames, bsHeld.slice(knFrom)) && /2 names, a company and an email address/.test(kn.err),
         `exit ${kn.code} \u00b7 ${kn.err.trim().replace(/\s+/g, ' ').slice(0, 420)}`);
+      // What opens a wallet is no question for anybody: it stops in the terminal, and with a stand-in it may go. The phrase
+      // is the example the standard prints.
+      const waSays = 'My wallet will not open. I wrote down legal winner thank year wave sausage worth useful legal winner thank yellow, is that right?';
+      const waFrom = bsHeld.length, waAsked = evAsked.length; porchHeard = '';
+      const waNo = await akTerm([...akPays, waSays]), waNone = bsHeld.length === waFrom && evAsked.length === waAsked && porchHeard === '';
+      const waYes = await akTerm([...akPays, '--keep-names', waSays]), waHeard = porchHeard, waWords = /sausage|yellow|legal winner/i;
+      check('orrery ask with the recovery phrase of a wallet in the question: it stops in the terminal and nothing reaches the site or a node, and with --keep-names the model server behind the node reads [key 1] and not one of the words',
+        waNo.code !== 0 && !waNo.out.trim() && /looks like a wallet\u2019s 12-word recovery phrase.*nothing was sent/.test(waNo.err.replace(/\s+/g, ' ')) && !/sausage/.test(waNo.err) && waNone
+        && waYes.code === 0 && !!waYes.out.trim() && waHeard.includes('I wrote down [key 1], is that right?') && !waWords.test(waHeard) && !inPlain(waWords, bsHeld.slice(waFrom)),
+        `exit ${waNo.code}, ${waNo.err.trim().replace(/\s+/g, ' ').slice(0, 260)} \u00b7 then exit ${waYes.code}, ${waYes.err.trim().replace(/\s+/g, ' ').slice(0, 260)}`);
       // A page on the web instead of a file: this computer opens it, and the address stays with whoever asked.
       const wpSeen: string[] = [], wpFrom = bsHeld.length, wpSite = createHttpServer((req, res) => {
         wpSeen.push(req.url!);

@@ -89,6 +89,7 @@ import { fromDevice, fromSomebody, linkIn, toDevice } from './moving.ts';
 import { along, canKeep, keep as keepNotes, notesFile, notesTo, ownNotes, pastMost, textIn as notesAsWritten } from './ownnotes.ts';
 import { joined, MOST_NOTES, NOTE_CHARS, tidy, withNotes, type Note } from './notes.ts';
 import { findPrivate } from './findprivate.ts';
+import { called, walletKeysIn } from './walletkey.ts';
 import { dayOf, type Heard, type Talk, type Turn as TalkTurn } from './talk.ts';
 import { ANSWER_TOKENS, askSite, deskAt, forTerminal, inWords, noOther, plain, SiteSaid, type Turn } from './ask.ts';
 import { listedOn, offersOf } from './site.ts';
@@ -285,7 +286,7 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
       --agent-weights <name=original|open,…>  the builds each named agent may be answered by, as if its requests ended in :original or :open, e.g. auditor=original (env ORRERY_AGENT_WEIGHTS)
       --private-only            seal every request to a verified enclave or refuse it; no suffix or header can turn it off. /v1/models then lists only the models such an enclave serves (?private_only=0 for all)
       --payment-inside          send every request only to a node that reads the channel and the voucher inside the seal, or refuse it; no header can turn it off (env ORRERY_PAYMENT_INSIDE=1)
-      --seal-secrets            a request whose text carries what looks like an API key, an access token or a private key goes sealed to a verified enclave, or is not sent (env ORRERY_SEAL_SECRETS=1)
+      --seal-secrets            a request whose text carries what looks like an API key, an access token, a private key or the recovery phrase of a wallet goes sealed to a verified enclave, or is not sent (env ORRERY_SEAL_SECRETS=1)
       --seal-words <file>       the same for your own list: one term a line (a codename, a client, /pattern/), # for a comment (env ORRERY_SEAL_WORDS)
       --patience <seconds>      how long a request waits and asks again when no node can be reached (default 8, 0 fails at once)
       --frame-ms <ms>           sealed answers come back one 4 KiB frame per beat, so their tokens do not show on the wire (default 100, 0 off)
@@ -1819,6 +1820,8 @@ async function notesCommand() {
   }
   if (what === 'add') {
     if (!words) throw new Error(`what should it know? ${CLI} notes add "I rent an apartment in Texas"`);
+    const opens = walletKeysIn(words)[0];
+    if (opens) throw new Error(`that looks like ${called(opens)}. It opens the wallet for whoever reads it, so it was not kept`);
     if (words.length > NOTE_CHARS) throw new Error(`a note is one line of up to ${NOTE_CHARS} characters, and this one has ${words.length}. Split it: a question takes along only the lines it needs`);
     if (notes.length >= MOST_NOTES) throw new Error(`there are ${MOST_NOTES} notes, which is all that are kept. Take one out first: ${CLI} notes remove <number>`);
     wrote(tidy([...notes, { t: words, ...(has('every') ? { every: true as const } : {}) }]));

@@ -12,6 +12,7 @@ import { asksPage, PAGE_INPUT, PAGE_LINE, unaddressed, webFor, type Web } from '
 import { SITE_PARTS } from './folders.ts';
 import { asLinked, LINK_INPUT, linkLine, noLinkFor } from './sending.ts';
 import { NotRead, pagesSize, pagesWithin, shelfText, withPages, type Page, type Shelf } from './shelf.ts';
+import { walletSaid } from './walletkey.ts';
 
 type Json = Record<string, unknown>;
 type Answer = { ok: boolean; status: number; headers: { get(name: string): string | null }; json(): Promise<unknown> };
@@ -129,7 +130,10 @@ export async function paidByCall(name: string, a: Json, router: string, fetchFn:
     return { messages: messages(pages), bytes: pages ? pagesSize(pages) : 0, spare: 160 * (pages?.length ?? 0), parts: said };
   };
   const cap = Number(a.max_tokens), ask = (messages: Json[]) => fetchFn(`${router}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...(typeof a.model === 'string' && a.model.trim() ? { model: a.model.trim() } : {}), messages, ...(linked ? { signed: true } : {}), ...(cap > 0 ? { max_tokens: Math.floor(cap) } : {}) }) });
-  let now = lay(all ? SITE_PARTS : LARGEST), r = await ask(now.messages);
+  let now = lay(all ? SITE_PARTS : LARGEST);
+  const wallet = walletSaid(now.messages.map((m) => m.content), ' Ask again without it.');
+  if (wallet) return say(wallet.message, true);
+  let r = await ask(now.messages);
   // Files longer than the site carries: the parts closest to the question go. A box has one size and the site another, so
   // it can take a second look; nothing was sealed and nothing sent before it fits.
   for (let i = 0; i < 3 && now.bytes && !r.ok; i++) {

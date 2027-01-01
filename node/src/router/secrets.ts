@@ -2,9 +2,11 @@
 // a private key) goes sealed to an enclave this router verified, or is not sent. The router reads the request on this
 // computer before anything leaves it; the value itself is never logged, kept or shown, only the kind it looked like.
 
+import { walletKeysIn, type WalletKey } from '../walletkey.ts';
+
 export type Credential = { id: string; name: string };
 
-type Pattern = Credential & { re: RegExp; check?: (m: string) => boolean };
+type Pattern = Credential & ({ re: RegExp; check?: (m: string) => boolean } | { re?: undefined; find: (text: string) => boolean });
 
 const hasDigitAndLetter = (m: string) => /[0-9]/.test(m) && /[A-Za-z]/.test(m.slice(3));
 
@@ -27,6 +29,10 @@ export const PATTERNS: Pattern[] = [
     re: /\[\s*(?:\d{1,3}\s*,\s*){63}\d{1,3}\s*\]/,
     check: (m) => m.slice(1, -1).split(',').every((n) => Number(n) <= 255),
   },
+  // What opens a wallet has no prefix. Words are told by the list they come from and their checksum, a key by the address
+  // it makes (walletkey.ts).
+  { id: 'wallet-phrase', name: 'the recovery phrase of a wallet', find: (t) => walletKeysIn(t).some((k) => k.what === 'phrase') },
+  { id: 'wallet-key', name: 'the secret key of a wallet', find: (t) => walletKeysIn(t).some((k) => k.what === 'key') },
 ];
 
 /** How much text one request is read for, at most; past it the rest is not looked at. */
@@ -45,12 +51,25 @@ function* texts(v: unknown, key: string | null = null, depth = 0): Generator<str
   else for (const [k, x] of Object.entries(v)) yield* texts(x, k, depth + 1);
 }
 
+/** What opens a wallet in the text a request carries, or null. */
+export function walletIn(body: unknown): WalletKey | null {
+  for (const t of texts(body)) {
+    const [k] = walletKeysIn(t);
+    if (k) return k;
+  }
+  return null;
+}
+
 /** The first credential a request seems to carry, or null. */
 export function credentialIn(body: unknown): Credential | null {
   let read = 0;
   for (const t of texts(body)) {
     const s = t.length > READ_AT_MOST - read ? t.slice(0, READ_AT_MOST - read) : t;
     for (const p of PATTERNS) {
+      if (!p.re) {
+        if (p.find(s)) return { id: p.id, name: p.name };
+        continue;
+      }
       const m = p.re.exec(s);
       if (m && (!p.check || p.check(m[0]))) return { id: p.id, name: p.name };
     }
@@ -109,7 +128,7 @@ export const sealedForListedLine = (line: number, model: string) => `sealed to a
 export const refusedForListedLine = (line: number, model: string) => `no provider with a verified enclave serves ${model}, and the request mentions the term on line ${line} of your --seal-words list: such a request goes sealed to an enclave this router verified or not at all, so nothing was sent`;
 
 /** Said when a router started with --seal-secrets starts. */
-export const SEAL_SECRETS_LINE = 'sealing secrets: a request whose text carries what looks like an API key, an access token or a private key goes sealed to an enclave this router verified, or is not sent; the value is never logged';
+export const SEAL_SECRETS_LINE = 'sealing secrets: a request whose text carries what looks like an API key, an access token, a private key or the recovery phrase of a wallet goes sealed to an enclave this router verified, or is not sent; the value is never logged';
 
 /** The router's log line for a request it sealed because of what it carried: the kind, never the value. */
 export const sealedForLine = (c: Credential, model: string) => `sealed to an enclave: a request to ${model} carried what looks like ${c.name} (--seal-secrets); the value is not logged`;

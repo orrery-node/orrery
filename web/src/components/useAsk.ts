@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { Alone, askSealed, Said, type Lines, type Past } from '@/lib/asksealed';
+import { Alone, askSealed, Said, type Lines, type OpensAWallet, type Past } from '@/lib/asksealed';
 import { PassBook, type Kept } from '@/lib/holderpass';
 import { LISTS, type AtHand } from '@/lib/allowance';
 import { KeyBook, THOUGHT } from '@/lib/keyask';
@@ -64,6 +64,8 @@ export function useAsk(start: /** An answer that is there already, to go on from
   const keys = useRef<KeyBook | null>(null);
   /** A question the site turned away because the free ones are over, with no key here to go on with. */
   const [dry, setDry] = useState<Asking | null>(null);
+  /** The question that had a wallet's recovery phrase or key in it, without that. Nothing of it was sent. */
+  const [rest, setRest] = useState<Asking | null>(null);
   const lookKey = () => setKey(keys.current?.held() ?? null);
   const look = () => fetch(about ? `/api/try?about=${encodeURIComponent(about)}` : '/api/try').then((r) => r.json()).then(setStatus);
 
@@ -266,6 +268,8 @@ export function useAsk(start: /** An answer that is there already, to go on from
 
   /** The question that was turned away, now that there is a key to go on with. */
   const goOnWithKey = () => (dry ? send(...dry) : Promise.resolve(false));
+  /** The question that was held back, with a few words where the phrase or the key stood. */
+  const askRest = () => (rest ? send(...rest) : Promise.resolve(false));
   const plain = (url: string, init: { method: string; headers: Record<string, string>; body: string }) => fetch(url, onPage ? { ...init, headers: { ...init.headers, [BOX_HEADER]: '1' } } : init);
 
   /** Whether it was answered. A follow-up that was not leaves the conversation as it stood, and so does a second asking. */
@@ -279,6 +283,7 @@ export function useAsk(start: /** An answer that is there already, to go on from
     setMissed(null);
     setAlone(null);
     setDry(null);
+    setRest(null);
     t0.current = Date.now();
     setElapsed(0);
     let settled = false;
@@ -319,9 +324,11 @@ export function useAsk(start: /** An answer that is there already, to go on from
       setError(e instanceof TypeError ? 'The request did not reach the site. Try again in a moment.' : (e as Error).message);
       setRun((x) => from ?? again ?? (x?.text ? x : null));
       if (from && (over || e instanceof Alone)) setAlone(q.trim());
+      const wallet = (e as Error).name === 'OpensAWallet', bare = wallet ? (e as OpensAWallet).rest(q) : null;
+      if (bare) setRest([bare, model, from, again, over]);
       if (e instanceof Said && e.status === 429 && !onPage && !keys.current?.using) setDry([q, model, from, again, over]);
       // What the site said no to, it says no to again: five questions in ten minutes, say.
-      if (!from && !again && !(e instanceof Said && e.status < 500)) setMissed({ q: q.trim(), model });
+      if (!from && !again && !wallet && !(e instanceof Said && e.status < 500)) setMissed({ q: q.trim(), model });
       return false;
     } finally {
       keys.current?.over();
@@ -337,6 +344,7 @@ export function useAsk(start: /** An answer that is there already, to go on from
     setMissed(null);
     setAlone(null);
     setDry(null);
+    setRest(null);
     look().catch(() => undefined);
   };
 
@@ -346,5 +354,5 @@ export function useAsk(start: /** An answer that is there already, to go on from
     setPass(book.current?.held() ?? null);
   };
 
-  return { run, busy: busy || opening, error, missed, status, elapsed, file, over, addFile, addFiles, bring, onFrom, back, linked, notLinked: () => setLinked(null), addMonths, turnAround, addWords, addTalks, addPasted, removeFile: () => setFile(null), keepBack, paste, ask, follow, other, alone, handOver, clear, pass, hold, key, dry: !!dry, goOnWithKey, lookKey };
+  return { run, busy: busy || opening, error, missed, status, elapsed, file, over, addFile, addFiles, bring, onFrom, back, linked, notLinked: () => setLinked(null), addMonths, turnAround, addWords, addTalks, addPasted, removeFile: () => setFile(null), keepBack, paste, ask, follow, other, alone, handOver, clear, pass, hold, key, dry: !!dry, goOnWithKey, held: !!rest, askRest, lookKey };
 }

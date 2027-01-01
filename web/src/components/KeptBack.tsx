@@ -96,7 +96,7 @@ export default function KeptBack({ file, onChange, onOther, onMonths, onTurn, op
                 {hidden.map((h) => (
                   <li key={h.as} data-go={h.go || undefined}>
                     <span><b>{h.as}</b>{h.show}</span>
-                    <button type="button" onClick={() => flip(h)} aria-label={h.go ? `Keep ${h.show} back` : `Send ${h.show} as it is`}>{h.go ? 'Keep back' : 'Send it'}</button>
+                    {h.never ? <em>Never goes</em> : <button type="button" onClick={() => flip(h)} aria-label={h.go ? `Keep ${h.show} back` : `Send ${h.show} as it is`}>{h.go ? 'Keep back' : 'Send it'}</button>}
                   </li>
                 ))}
               </ul>

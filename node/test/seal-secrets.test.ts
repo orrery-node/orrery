@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { generateKeyPairSync } from 'node:crypto';
 import { test } from 'node:test';
 import { credentialIn, refusedForLine, sealedForLine, PATTERNS, READ_AT_MOST } from '../src/router/secrets.ts';
 
@@ -14,7 +15,15 @@ const SAMPLES: Record<string, string> = {
   'stripe-key': join('sk', '_live_', 'Tz7'.repeat(9)),
   'google-key': join('AI', 'za', 'Sy', 'B'.repeat(10), 'x9_-'.repeat(5), 'q3m'),
   'huggingface-token': join('hf', '_', 'Pw4'.repeat(12)),
-  'solana-keypair': `[${Array.from({ length: 64 }, (_, i) => (i * 37) % 256).join(',')}]`,
+  'solana-keypair': `[${Array.from({ length: 64 }, (_, i) => (i * 37) % 256).join(',')}]`,  // The example the standard prints for a phrase, and a key made here that was never on any chain.
+  'wallet-phrase': 'legal winner thank year wave sausage worth useful legal winner thank yellow',
+  'wallet-key': (() => {
+    const { privateKey, publicKey } = generateKeyPairSync('ed25519'), b58 = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+    const whole = Buffer.concat([privateKey.export({ format: 'der', type: 'pkcs8' }).subarray(-32), publicKey.export({ format: 'der', type: 'spki' }).subarray(-32)]);
+    let s = '';
+    for (let n = BigInt(`0x${whole.toString('hex')}`); n; n /= 58n) s = b58[Number(n % 58n)] + s;
+    return '1'.repeat(whole.findIndex((x) => x > 0)) + s;
+  })(),
 };
 
 test('each kind of credential is found in a message, and named by kind', () => {

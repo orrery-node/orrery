@@ -9,6 +9,8 @@ import { randomBytes } from 'node:crypto';
 import { eachLine, jobOf, throughAll, type Whose } from './each.ts';
 import { modelsOf, scattering } from './scattering.ts';
 import { keeper } from './kept.ts';
+import { called, type WalletKey } from './walletkey.ts';
+import { walletIn } from './router/secrets.ts';
 import { row, type Ink } from './provider/window.ts';
 
 /** The most requests in one file, and what they may ask for: as OpenAI's Batch API has it, less what a router here does not serve. */
@@ -191,6 +193,10 @@ export async function runBatch(o: BatchOptions, say: { row(label: string, text: 
   if (other) throw new Error(`line ${other.line} asks for ${other.url}, and ${o.keepNames ? '--keep-names' : '--check'} goes with ${TAKES[0]}. Nothing was sent`);
   const drawn = o.keepNames ? all.find((r) => (r.body.messages as { content?: unknown }[]).some((m) => Array.isArray(m?.content) && m.content.some((p: { type?: string }) => p?.type !== 'text'))) : undefined;
   if (drawn) throw new Error(`line ${drawn.line} has a picture or a sound in it, and --keep-names finds names in text only. Nothing was sent`);
+  // What opens a wallet goes to nobody. With --keep-names a stand-in goes in its place.
+  let opens: WalletKey | null = null;
+  const opening = o.keepNames ? undefined : all.find((r) => (opens = walletIn(r.body)));
+  if (opening) throw new Error(`line ${opening.line} has what looks like ${called(opens!)} in it. Whoever reads it can empty the wallet, so nothing was sent. Take it out${opening.url === TAKES[0] ? ', or add --keep-names, and [key 1] goes in its place' : ''}`);
   const byId = new Map(all.map((r) => [r.id, r])), placeOf = new Map(all.map((r, i) => [r.id, i])), results = new Results(o.out, new Set(byId.keys()));
   const todo = all.filter((r) => !results.done.has(r.id)).map((r) => r.id), had = all.length - todo.length, longest = Math.max(...all.map((r) => r.id.length));
   const scatter = o.scatter && todo.length ? await scattering(o.router, all.length, basename(o.file)) : null;

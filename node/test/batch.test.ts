@@ -155,6 +155,14 @@ describe('the requests of a batch', () => {
     assert.ok(r.seen.every((a) => a.body.messages.filter((m) => m.role === 'system').length === 1 && /stand-ins such as Person/.test(a.body.messages[0].content)));
     assert.match(r.seen[1].body.messages[0].content, /^Be brief\.\n\n/);
     assert.ok(got.rows.some((l) => /^kept here: \d names and numbers\. The nodes read stand-ins$/.test(l)), got.rows.join('\n'));
+    // What opens a wallet stops the whole file before its first line goes, and a stand-in takes its place.
+    const phrase = 'legal winner thank year wave sausage worth useful legal winner thank yellow', opens = file(lines(chat('a', 'hi'), chat('b', `My wallet says ${phrase}. Is it safe?`)));
+    await assert.rejects(go({ file: opens, router: r.url }), /^Error: line 2 has what looks like a wallet\u2019s 12-word recovery phrase in it\. Whoever reads it can empty the wallet, so nothing was sent\. Take it out, or add --keep-names, and \[key 1\] goes in its place$/);
+    assert.equal(r.seen.length, 2);
+    const beside = await router((a) => (/\[key 1\]/.test(JSON.stringify(a.body)) ? 'Move it.' : 'Hello.'));
+    await go({ file: opens, router: beside.url, keepNames: true });
+    assert.deepEqual(out(`${opens}.out`).map((l) => l.response!.body.choices[0].message.content).sort(), ['Hello.', 'Move it.']);
+    assert.doesNotMatch(JSON.stringify(beside.seen), /sausage|yellow/);
     const drawn = file(lines(chat('p', [{ type: 'text', text: 'who?' }, { type: 'image_url', image_url: { url: 'data:image/png;base64,AAAA' } }])));
     await assert.rejects(go({ file: drawn, router: r.url, keepNames: true }), /line 1 has a picture or a sound in it, and --keep-names finds names in text only\. Nothing was sent/);
     assert.equal(r.seen.length, 2);

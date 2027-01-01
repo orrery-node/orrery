@@ -12,6 +12,9 @@ import type { SealTo } from './passon.ts';
 import type { Signature } from './signed.ts';
 import { TRANSLATES } from './translate.ts';
 import { staying, unveiling, veil, type Hidden } from './veil.ts';
+import type { OpensAWallet } from './walletkey.ts';
+
+export type { OpensAWallet };
 
 type Fetch = (url: string, init: { method: string; headers: Record<string, string>; body: string }) => Promise<Response>;
 /** What was said before this question, and the one computer that heard it. It lives in the visitor's tab and goes back
@@ -116,6 +119,10 @@ const OF_A_KEY = { sealed: 'browser' as const, holderOff: 0, channel: null, spen
 export async function askSealed(question: string, model: string | null, on: (e: LiveEvent) => void, get: Fetch, past?: Past, file?: Attached | null, not: readonly string[] = [], lines?: Lines): Promise<void> {
   const post = (body: unknown) => get('/api/try', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   const said = async (r: Response) => ((await r.json().catch(() => ({}))) as { error?: string }).error ?? `Something went wrong (${r.status}).`;
+  // What opens a wallet is sent to nobody. This is before the first word to the site, which would only hear a model's name.
+  const back = keptBack(past?.turns ?? [], file);
+  // The list of words it knows comes with every question, so that what a browser loads says nothing of this one.
+  (await import('./walletkey.ts')).holdWallet([veil(question, back), ...(file ? [leaving(file).text] : []), ...(past?.turns ?? []).flatMap((t) => [veil(t.q, back), veil(t.a, back), ...(t.file ? [leaving(t.file).text] : [])])]);
   // Both come with every question, whatever it is about, so that what a browser loads says nothing of it.
   const long = !!file || !!past?.turns.some((t) => t.file), [{ sealTo, QUESTION_BYTES, LONG_BYTES }, { factsFor, pagesOf, withFacts }] = await Promise.all([import('./sealbox.ts'), import('./itself.ts')]);
   const facts: Fact[] = long ? [] : (lines?.pick ?? factsFor)(askedOf(question).q, past?.turns.map((t) => askedOf(t.q).q)), about: About | null = facts.length ? (q, most) => withFacts(q, facts, most, lines) : null;
