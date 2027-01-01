@@ -177,6 +177,14 @@ npx -y orrery-node batch requests.jsonl --budget 0.50
 
 Each request goes through your own router, sealed to the node that answers it, and your wallet pays for the answers. They land in `requests.results.jsonl` as they come. Stopped halfway? The same command asks only what has no answer yet, and tries the ones that failed again. One file can mix models, and chat, responses and embeddings; `--model` asks one for everything. `--keep-names` has the nodes read stand-ins for the names, and `--check` names the answers with an amount, a date or a quote in them that is not in what was sent.
 
+**Nobody has all of it.** Every other AI service reads your whole contract, because there is one of it. Here there are many computers with many owners. `--scatter` gives each piece of a job to the owner who was sent the least of it so far:
+
+```bash
+npx -y orrery-node translate contract.pdf --into English --scatter
+```
+
+At the end it says how that went: `to the computers of 4 owners. The most any one of them was sent is 27% of it`. It goes with `ask --each` and with `batch` too, and your own app gets it from your router with one header on every request of the job, its name, how many pieces it has and which one this is: `x-orrery-scatter: my-contract-1/12/3`. Nobody is ever sent more than half of the pieces, rounded up: with one owner nothing goes out, and when the others are away the rest waits. No owner is asked who takes more than three times the lowest price. An owner is a wallet, and nodes at one internet address count as one. Somebody with two wallets and two addresses looks like two owners, and your router can't tell. From 1.25.0.
+
 ## Private AI on your own website
 
 One line puts a question box on a page, with nothing to install and nothing to run:

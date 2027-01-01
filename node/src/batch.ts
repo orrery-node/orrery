@@ -7,6 +7,7 @@ import { request as overHttps } from 'node:https';
 import { basename, resolve } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { eachLine, jobOf, throughAll, type Whose } from './each.ts';
+import { scattering } from './scattering.ts';
 import { keeper } from './kept.ts';
 import { row, type Ink } from './provider/window.ts';
 
@@ -179,7 +180,7 @@ const span = (ms: number): string => (ms < 90_000 ? `${Math.max(1, Math.round(ms
 const units = (cost: unknown): number => Math.round(Number(cost ?? 0) * 1e6) || 0;
 const plural = (n: number, one: string, more = `${one}s`): string => `${n.toLocaleString('en-US')} ${n === 1 ? one : more}`;
 
-export type BatchOptions = { file: string; out: string; router: string; model?: string; budget?: string; atOnce: number; isPrivate?: boolean; keepNames?: boolean; check?: boolean; pauseMs?: number };
+export type BatchOptions = { file: string; out: string; router: string; model?: string; budget?: string; atOnce: number; isPrivate?: boolean; keepNames?: boolean; check?: boolean; /** No node gets all of it. */ scatter?: boolean; pauseMs?: number };
 export type BatchReport = { requests: number; had: number; answered: number; failed: number; left: number; paid: string; nodes: number; out: string; stopped: string | null };
 
 /** Asks everything in the file that has no answer yet. `say` gets what a person at the terminal reads. */
@@ -190,8 +191,9 @@ export async function runBatch(o: BatchOptions, say: { row(label: string, text: 
   if (other) throw new Error(`line ${other.line} asks for ${other.url}, and ${o.keepNames ? '--keep-names' : '--check'} goes with ${TAKES[0]}. Nothing was sent`);
   const drawn = o.keepNames ? all.find((r) => (r.body.messages as { content?: unknown }[]).some((m) => Array.isArray(m?.content) && m.content.some((p: { type?: string }) => p?.type !== 'text'))) : undefined;
   if (drawn) throw new Error(`line ${drawn.line} has a picture or a sound in it, and --keep-names finds names in text only. Nothing was sent`);
-  const byId = new Map(all.map((r) => [r.id, r])), results = new Results(o.out, new Set(byId.keys()));
+  const byId = new Map(all.map((r) => [r.id, r])), placeOf = new Map(all.map((r, i) => [r.id, i])), results = new Results(o.out, new Set(byId.keys()));
   const todo = all.filter((r) => !results.done.has(r.id)).map((r) => r.id), had = all.length - todo.length, longest = Math.max(...all.map((r) => r.id.length));
+  const scatter = o.scatter && todo.length ? await scattering(o.router, all.length, basename(o.file)) : null;
   const headers = { ...jobOf('batch', o.budget, o.isPrivate), ...(o.check ? { 'x-orrery-check': '1' } : {}) };
   const failed = new Map<string, Failed>(), nobody = new Map<string, Failed>(), by = new Map<string, number>(), look: string[] = [];
   let spent = 0, answered = 0, kept = 0, tenth = 0;
@@ -209,7 +211,7 @@ export async function runBatch(o: BatchOptions, say: { row(label: string, text: 
     // A model nobody serves is not asked for a second time.
     if (known) throw known;
     let a: Said;
-    try { a = await send(o.router, q.url, veil?.body ?? q.body, headers); }
+    try { a = await send(o.router, q.url, veil?.body ?? q.body, { ...headers, ...scatter?.on(placeOf.get(id)!) }); }
     catch (e) { if (e instanceof Failed && e.status === 404) nobody.set(model, e); throw e; }
     const body = veil ? veil.back(a.body) : a.body, node = String(a.headers['x-orrery-provider-name'] ?? a.headers['x-orrery-provider'] ?? 'this computer');
     results.add(answerLine(id, { status: 200, body }));
@@ -241,6 +243,8 @@ export async function runBatch(o: BatchOptions, say: { row(label: string, text: 
   for (const [id, e] of failed) results.add(answerLine(id, e.status === null ? { why: e.message } : { status: e.status, body: e.body ?? { error: { message: e.message } } }));
   const left = todo.length - answered - failed.size, most = Math.max(0, ...by.values()), nodes = [...by.keys()].map(named);
   if (answered) say.row('paid', `$${(spent / 1e6).toFixed(6)} from your wallet, ${nodes.length === 1 ? `to ${nodes[0]}` : `to ${nodes.length} computers. None of them read more than ${most.toLocaleString('en-US')} of the ${answered.toLocaleString('en-US')}`}`);
+  const went = await scatter?.went();
+  if (went) say.row('scattered', went.said);
   if (answered && o.keepNames) say.row('kept here', kept ? `${plural(kept, 'name or number', 'names and numbers')}. The nodes read stand-ins` : 'nothing: no names or numbers were found');
   if (look.length) say.row('look at', `${plural(look.length, 'answer')} with something in ${look.length === 1 ? 'it' : 'them'} that is not in what was sent. ${look.slice(0, 5).join('. ')}${look.length > 5 ? `. And ${look.length - 5} more, under orrery.check` : ''}`);
   const whys = new Map<string, string[]>();

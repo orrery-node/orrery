@@ -13522,6 +13522,17 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
     };
     check('orrery batch asks every request in a file through the router and writes each answer down the way OpenAI\u2019s Batch API does; the wallet pays for the answers and for nothing else, a model nobody serves is said once, the same command asks only what has no answer yet, and --check names the answer with an amount that was not sent',
       Object.values(right).every(Boolean), `${Object.entries(right).map(([k, v]) => `${k} ${v ? 'yes' : 'NO'}`).join(' \u00b7 ')} \u00b7 $${cost(one.err)}, then $${cost(two.err)}${Object.values(right).every(Boolean) ? '' : ` \u00b7 ${JSON.stringify([one.err, two.err, checked.err]).slice(0, 1200)}`}`);
+    // A job nobody is to have all of. The router would send all nine to one node; with --scatter several owners are paid, each
+    // for its share, and a model of a single owner is not asked at all.
+    const scFile = join(WORK, 'scatter.jsonl'), scPaid = () => new Map(channels.list().map((c) => [c.provider.toString(), c.cumulative])), scSaid = (err: string) => /scattered\s+to the computers of (\d) owners\. The most any one of them was sent is (\d+)% of it: (\d) of 9 pieces, to (.+)/.exec(err);
+    writeFileSync(scFile, Array.from({ length: 9 }, (_, i) => JSON.stringify(baAsk(`clause-${i + 1}`, 'llama-3.3-70b', `Clause ${i + 1} is about owls.`))).join('\n'));
+    const scBefore = scPaid(), scRun = await baRun([scFile, '--scatter', '--at-once', '3']), scAfter = scPaid(), scTook = [...scAfter].filter(([k, v]) => v > (scBefore.get(k) ?? 0n)).length, scRow = scSaid(scRun.err);
+    writeFileSync(scFile, [1, 2].map((i) => JSON.stringify({ custom_id: `words-${i}`, method: 'POST', url: '/v1/embeddings', body: { model: 'bge-m3', input: [`clause ${i}`] } })).join('\n'));
+    const scAlone = await baRun([scFile, '--scatter', '--out', join(WORK, 'alone.jsonl')]), scStill = [...scPaid()].every(([k, v]) => v === scAfter.get(k)), scLines = baRead(join(WORK, 'alone.jsonl'));
+    check('--scatter gives a job to several owners, each piece to the one who was sent the least of it, and every one of them is paid for its own; where one owner has all the nodes of a model, nothing is sent to it and nothing is paid',
+      scRun.code === 0 && !!scRow && Number(scRow[1]) >= 2 && Number(scRow[1]) === scTook && Number(scRow[2]) <= Math.ceil(100 / scTook) + 12 && Number(scRow[3]) <= Math.ceil(9 / scTook) + 1
+        && scAlone.code === 1 && scStill && scLines.length === 2 && scLines.every((l) => l.response.status_code === 409 && /^only Ironbridge Compute serves bge-m3, who would get every piece of it, so nothing was sent/.test(l.response.body.error?.message ?? '')),
+      `${scRow?.[0].replace(/\s+/g, ' ') ?? scRun.err.replace(/\s+/g, ' ').slice(-500)} \u00b7 wallets paid: ${scTook} \u00b7 alone: ${scLines.map((l) => l.response.status_code).join(' ')} ${scLines[0]?.response.body.error?.message?.slice(0, 120) ?? scAlone.err.slice(0, 300)}`);
   }
 
   // Asking from any Solana wallet with nothing installed: the page's own code, with a wallet that answers the Wallet
