@@ -10045,7 +10045,8 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
     const bsGet = async (_: string, init: { body: string }) => {
       bsHeld.push(init.body);
       const b = JSON.parse(init.body) as { to?: string | null; each?: true; node?: string; not?: string[]; bytes?: number; sealed?: unknown };
-      if (b.each) return Response.json({ nodes: await bsSite!.writers!(bsD, bsTools, { team: [], nowMs: Date.now(), coolingUntil: () => 0, first: 'llama-3.3-70b' }) });
+      // Not Vault Nine: /private quotes what its console lists at the end, and answers this site pays for are not paid inside the seal.
+      if (b.each) return Response.json({ nodes: (await bsSite!.writers!(bsD, bsTools, { team: [], nowMs: Date.now(), coolingUntil: () => 0, first: 'llama-3.3-70b' }) as { name: string }[]).filter((n) => n.name !== 'Vault Nine') });
       if ('to' in b) return Response.json({ nodes: await bsSite!.sealable(bsD, bsTools, b.to ?? null, { team: [], models: [], nowMs: Date.now(), coolingUntil: () => 0, ...(b.node ? { only: b.node } : {}), ...(b.not ? { not: b.not } : {}), ...(b.bytes ? { bytes: b.bytes } : {}) }), longest: bsSite!.LONGEST });
       const sealed = bsSite!.readSealed(b.sealed);
       return new Response(new ReadableStream<Uint8Array>({
