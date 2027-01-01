@@ -1,5 +1,6 @@
 // A picture drawn by a computer that isn't told who asked. What to draw is sealed in this browser, in the same box as any
 // typed question, and the picture comes back sealed and is opened here. This site learns that somebody had one drawn.
+import type { PictureKey } from './keydraw.ts';
 import { eachLine, type LiveEvent } from './live.ts';
 import type { SealTo } from './passon.ts';
 
@@ -51,29 +52,41 @@ export function pictureIn(frame: string): Pick<Drawn, 'bytes' | 'type' | 'ext'> 
   return is ? { bytes, ...is } : null;
 }
 
-/** Has one drawn, by the first computer that does. Throws what the visitor should read. */
-export async function draw(words: string, shape: Shape, on: (e: { by: string; /** All that leaves for this site. */ box: string }) => void, get: Fetch, stop?: AbortSignal): Promise<Drawn> {
+/** What the site said instead of a picture. 429: the free ones are drawn. */
+export class NoPicture extends Error {
+  constructor(message: string, readonly status: number) { super(message); }
+}
+
+/** Has one drawn, by the first computer that does. Throws what the visitor should read. With `key` the picture is paid with
+ * answers of a key, and not by the site. */
+export async function draw(words: string, shape: Shape, on: (e: { by: string; /** All that leaves for this site. */ box: string }) => void, get: Fetch, stop?: AbortSignal, key?: PictureKey): Promise<Drawn> {
   const post = (body: unknown) => (stop?.throwIfAborted(), get('/api/try', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), ...(stop ? { signal: stop } : {}) }));
   const said = async (r: Response) => ((await r.json().catch(() => ({}))) as { error?: string }).error ?? `Something went wrong (${r.status}).`;
   // What opens a wallet is sent to nobody, not as a picture either.
   (await import('./walletkey.ts')).holdWallet([words]);
   const { sealTo } = await import('./sealbox.ts'), t0 = Date.now();
-  const listed = await post({ to: null, draw: true });
-  if (!listed.ok) throw new Error(await said(listed));
-  const nodes = ((await listed.json()) as { nodes: SealTo[] }).nodes;
+  const listed = await post({ to: null, draw: true, ...(key ? { paid: true } : {}) });
+  if (!listed.ok) throw new NoPicture(await said(listed), listed.status);
+  const all = ((await listed.json()) as { nodes: SealTo[] }).nodes, nodes = key ? all.filter((n) => (n.answers ?? 1) <= key.most) : all;
+  if (!nodes.length && all.length) throw new Error(`A picture takes ${Math.min(...all.map((n) => n.answers ?? 1))} answers of a key right now. Nothing was used. Look at this page again before you go on.`);
   let failed = 'No computer that draws is up right now. Try again in a minute.';
   for (const [i, n] of nodes.entries()) {
     const seal = await sealTo(n, { model: n.model, prompt: words, n: 1, aspect_ratio: SHAPES.find((s) => s.k === shape)!.ratio, output_format: 'jpeg', response_format: 'b64_json' });
     on({ by: n.name, box: seal.box });
-    const r = await post({ sealed: { to: n.address, model: n.model, epk: seal.epk, ...(seal.kem ? { kem: seal.kem } : {}), box: seal.box }, ...(i < nodes.length - 1 ? { more: true } : {}) });
-    if (!r.ok || !r.body) throw new Error(await said(r));
-    const it: { got: ReturnType<typeof pictureIn>; cost: string | null; broke: boolean } = { got: null, cost: null, broke: false };
-    await eachLine(r.body, async (line) => {
-      const e = JSON.parse(line) as LiveEvent;
-      if (e.t === 'box') it.got ??= pictureIn(await seal.open(e.d));
-      else if (e.t === 'paid') it.cost = e.cost;
-      else if (e.t === 'error') { failed = e.error; it.broke = true; }
-    });
+    const asked = { sealed: { to: n.address, model: n.model, epk: seal.epk, ...(seal.kem ? { kem: seal.kem } : {}), box: seal.box }, ...(i < nodes.length - 1 ? { more: true } : {}) };
+    const it: { got: ReturnType<typeof pictureIn>; cost: string | null; paid: boolean; broke: boolean } = { got: null, cost: null, paid: false, broke: false };
+    try {
+      const r = key ? await key.send(n.answers ?? 1, asked, post) : await post(asked);
+      if (!r.ok || !r.body) throw new NoPicture(await said(r), r.status);
+      await eachLine(r.body, async (line) => {
+        const e = JSON.parse(line) as LiveEvent;
+        if (e.t === 'box') it.got ??= pictureIn(await seal.open(e.d));
+        else if (e.t === 'paid') { it.cost = e.cost; it.paid = true; }
+        else if (e.t === 'error') { failed = e.error; it.broke = true; }
+      });
+    } finally {
+      key?.over(it.paid);
+    }
     if (it.got) return { ...it.got, by: n.name, address: n.address, outside: n.outside, model: n.model, cost: it.cost, ms: Date.now() - t0 };
     if (!it.broke) failed = `${n.name} sent no picture back. Try again.`;
   }

@@ -244,7 +244,7 @@
   font-weight: 500;
   color: var(--green);
 }
-.kask a {
+.kask a:not(.pill) {
   color: var(--fg);
   text-decoration: underline;
   text-decoration-color: var(--line-2);

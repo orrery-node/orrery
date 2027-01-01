@@ -164,7 +164,7 @@ export const inWords = (text: string, columns: number): string => text.split('\n
 export const deskAt = (typed: string | undefined): URL => payerAt(typed, '/api/try', 'pays for the answer');
 
 /** `context`: how many tokens the model has room for there, null when the site does not say. */
-export type Target = { address: string; name: string; model: string; outside: boolean; key: string; sig: string; mlkem?: string; mlkemSig?: string; node: string; context: number | null; tools?: false };
+export type Target = { address: string; name: string; model: string; outside: boolean; key: string; sig: string; mlkem?: string; mlkemSig?: string; node: string; context: number | null; tools?: false; /** What a picture takes there, in answers of a key. */ answers?: number };
 const isHex = (v: unknown, chars: number): v is string => typeof v === 'string' && v.length === chars && /^[0-9a-f]+$/.test(v);
 
 /** The nodes a site offers to carry a question to, without the entries that are not one. */
@@ -173,7 +173,7 @@ export function readTargets(j: unknown): Target[] {
   return (Array.isArray(nodes) ? nodes : []).slice(0, 5).flatMap((v): Target[] => {
     const n = (v ?? {}) as Partial<Target>;
     if (typeof n.address !== 'string' || !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(n.address) || typeof n.model !== 'string' || !n.model || !isHex(n.key, 64) || !isHex(n.sig, 128) || !isHex(n.node, 64)) return [];
-    return [{ address: n.address, name: oneLine(String(n.name ?? '')) || `${n.address.slice(0, 4)}\u2026`, model: oneLine(n.model), outside: n.outside === true, key: n.key, sig: n.sig, node: n.node, context: Number.isSafeInteger(n.context) && n.context! > 0 ? n.context! : null, ...(n.tools === false ? { tools: false as const } : {}), ...(typeof n.mlkem === 'string' && isHex(n.mlkemSig, 128) ? { mlkem: n.mlkem, mlkemSig: n.mlkemSig } : {}) }];
+    return [{ address: n.address, name: oneLine(String(n.name ?? '')) || `${n.address.slice(0, 4)}\u2026`, model: oneLine(n.model), outside: n.outside === true, key: n.key, sig: n.sig, node: n.node, context: Number.isSafeInteger(n.context) && n.context! > 0 ? n.context! : null, ...(n.tools === false ? { tools: false as const } : {}), ...(Number.isInteger(n.answers) && n.answers! > 0 && n.answers! <= 20 ? { answers: n.answers! } : {}), ...(typeof n.mlkem === 'string' && isHex(n.mlkemSig, 128) ? { mlkem: n.mlkem, mlkemSig: n.mlkemSig } : {}) }];
   });
 }
 
@@ -277,7 +277,8 @@ export type Through = {
 
 /** What a site said instead of taking a question, with the status it gave. */
 export class SiteSaid extends Error {
-  constructor(message: string, readonly status: number) { super(message); }
+  /** `which`: of several answers of a key, those that were used before and those that are out with a question now. */
+  constructor(message: string, readonly status: number, readonly which?: { used: number[]; busy: number[] }) { super(message); }
 }
 
 async function post(o: Through, body: unknown): Promise<Response> {
@@ -298,32 +299,47 @@ async function post(o: Through, body: unknown): Promise<Response> {
     r = await send(payment);
   }
   if (r.ok) return r;
-  const { error: said, holders } = ((await r.json().catch(() => null)) ?? {}) as { error?: unknown; holders?: unknown };
-  throw new SiteSaid(typeof said === 'string' && said ? `${host}: ${plain(said).slice(0, 300)}${tag && !o.pay ? ` ${(o.names ?? TYPED).pay} pays it from your wallet` : ''}${holders === true && !o.names ? ' --holder <keypair.json> does both here' : ''}` : `${host} answered with status ${r.status}, so it may not be a site that takes questions`, r.status);
+  const { error: said, holders, used, busy } = ((await r.json().catch(() => null)) ?? {}) as { error?: unknown; holders?: unknown; used?: unknown; busy?: unknown }, places = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is number => Number.isInteger(x)) : []);
+  throw new SiteSaid(typeof said === 'string' && said ? `${host}: ${plain(said).slice(0, 300)}${tag && !o.pay ? ` ${(o.names ?? TYPED).pay} pays it from your wallet` : ''}${holders === true && !o.names ? ' --holder <keypair.json> does both here' : ''}` : `${host} answered with status ${r.status}, so it may not be a site that takes questions`, r.status, Array.isArray(used) || Array.isArray(busy) ? { used: places(used), busy: places(busy) } : undefined);
 }
 
 /** Sends a sealed question, with a pass beside it as long as there are any. One the site has had already is let go of.
- * `more`: there is another node to seal it to, so the site need not wait long for one that is slow to begin. */
-async function carried(o: Through, sealed: unknown, more: boolean): Promise<{ r: Response; used: SentPass | null }> {
+ * `more`: there is another node to seal it to, so the site need not wait long for one that is slow to begin. `takes`: how
+ * many answers of a key go along. A picture takes several, and all of them go or none. */
+async function carried(o: Through, sealed: unknown, more: boolean, takes = 1): Promise<{ r: Response; used: SentPass[] }> {
   // Another computer with the same key is asking with these: kept aside until this question is on its way.
-  const busy: SentPass[] = [];
+  const aside: SentPass[] = [], back = (all: readonly SentPass[]) => { for (const p of all) o.pass!.back?.(p); };
   try {
     for (;;) {
-      let used = o.pass?.next() ?? null;
-      if (!used && o.pass?.renew) {
-        await o.pass.renew().catch((e: Error) => { throw new SiteSaid(e.message, 403); });
-        used = o.pass.next();
+      const used: SentPass[] = [];
+      while (used.length < takes) {
+        let p = o.pass?.next() ?? null;
+        if (!p && !used.length && o.pass?.renew) {
+          await o.pass.renew().catch((e: Error) => { throw new SiteSaid(e.message, 403); });
+          p = o.pass.next();
+        }
+        if (!p) break;
+        used.push(p);
       }
+      if (takes > 1 && used.length < takes) {
+        back(used);
+        throw new SiteSaid(`a picture takes ${takes} answers of a key there, and this one has ${used.length || 'none'} left`, 403);
+      }
+      const [pass, ...and] = used;
       try {
-        return { r: await post(o, { sealed, ...(more ? { more } : {}), ...(used ? { pass: used } : {}) }), used };
+        return { r: await post(o, { sealed, ...(more ? { more } : {}), ...(pass ? { pass } : {}), ...(and.length ? { and } : {}) }), used };
       } catch (e) {
-        if (used && o.pass!.back && e instanceof SiteSaid && e.status === BUSY && busy.length < MOST_BUSY) { busy.push(used); continue; }
-        if (!used || !(e instanceof SiteSaid) || e.status !== 409) { if (used) o.pass!.back?.(used); throw e; }
-        if (o.pass!.gone) o.pass!.gone(used); else o.pass!.spent(used);
+        const again = e instanceof SiteSaid && (e.status === 409 || (e.status === BUSY && !!o.pass?.back && aside.length < MOST_BUSY));
+        // Of several the site says which ones, by place. Of one there is nothing to say.
+        const which = again ? (e.which ?? (used.length === 1 ? (e.status === BUSY ? { used: [], busy: [0] } : { used: [0], busy: [] }) : null)) : null;
+        if (!which || !(which.used.length + which.busy.length)) { if (used.length) back(used); throw e; }
+        for (const [i, p] of used.entries()) {
+          if (which.used.includes(i)) { if (o.pass!.gone) o.pass!.gone(p); else o.pass!.spent(p); } else if (which.busy.includes(i)) aside.push(p); else back([p]);
+        }
       }
     }
   } finally {
-    for (const p of busy) o.pass!.back!(p);
+    if (aside.length) back(aside);
   }
 }
 
@@ -336,8 +352,8 @@ export async function namedBy(o: Through, want: { model: string | null; size: nu
 }
 
 /** The computers a site names for a picture. One that has no such thing would name some for words, so it has to say so. */
-export async function namesDrawers(o: Through): Promise<Target[]> {
-  const offered = (await (await post(o, { to: null, draw: true })).json().catch(() => null)) as { draws?: unknown } | null;
+export async function namesDrawers(o: Through, paid = false): Promise<Target[]> {
+  const offered = (await (await post(o, { to: null, draw: true, ...(paid ? { paid: true } : {}) })).json().catch(() => null)) as { draws?: unknown } | null;
   if (offered?.draws !== true) throw new SiteSaid(`${o.site.host} pays for answers in words, and not for pictures. Your own router has both`, 404);
   return readTargets(offered);
 }
@@ -356,12 +372,12 @@ export async function keyFor(o: Through, n: Target): Promise<{ key: Buffer; mlke
 
 /** Seals one request to a node, has the site carry it there, and hands on every frame of the answer as it opens. Gives back
  * the bill, and what went wrong when something did. */
-export async function askSealed(o: Through, n: Target, to: { key: Buffer; mlkem?: Buffer | null }, text: Buffer, hear: (opened: string) => void, more = false): Promise<{ paid: Bill | null; broke: string; charged: Charged | null; unsure: boolean; ofKey: boolean }> {
+export async function askSealed(o: Through, n: Target, to: { key: Buffer; mlkem?: Buffer | null }, text: Buffer, hear: (opened: string) => void, more = false, takes = 1): Promise<{ paid: Bill | null; broke: string; charged: Charged | null; unsure: boolean; ofKey: boolean }> {
   const host = o.site.host, sealed = sealRequest(to.key, text, 'wire', to.mlkem), { epk, kem, box } = JSON.parse(sealed.body) as SealedBox;
-  const { r, used } = await carried(o, { to: n.address, model: n.model, epk, ...(kem ? { kem } : {}), box }, more);
+  const { r, used } = await carried(o, { to: n.address, model: n.model, epk, ...(kem ? { kem } : {}), box }, more, takes);
   const charged = chargedIn(r.headers.get(RECEIPT_HEADER));
   // An answer that was paid for and comes without a receipt: the site could not find out whether the transfer is there.
-  const unsure = !charged && !used && !!o.pay?.signed();
+  const unsure = !charged && !used.length && !!o.pay?.signed();
   if (charged || unsure) o.pay?.landed();
   let paid: Bill | null = null, broke = '';
   const events = lines(r.body!);
@@ -376,13 +392,13 @@ export async function askSealed(o: Through, n: Target, to: { key: Buffer; mlkem?
       try { hear(decrypt(sealed.key, Buffer.from(e.d, 'base64')).toString('utf8')); } catch { broke = 'a piece of the answer did not open with this question\u2019s key, so the rest was not read'; void r.body?.cancel().catch(() => undefined); break; }
     } else if (e.t === 'paid') {
       paid = e;
-      if (used) o.pass!.spent(used);
+      for (const p of used) o.pass!.spent(p);
     }
     else if (e.t === 'error') broke = plain(String(e.error ?? '')).slice(0, 200).replace(/\.$/, '') || 'the answer broke off';
   }
-  if (used && !paid) o.pass!.back?.(used);
+  if (!paid) for (const p of used) o.pass!.back?.(p);
   // The node was paid, so one answer of a key that was bought is gone, whatever was in it.
-  return { paid, broke, charged, unsure, ofKey: !!paid && used?.paid === true };
+  return { paid, broke, charged, unsure, ofKey: !!paid && used[0]?.paid === true };
 }
 
 export type Picks = (bytes: number) => string;

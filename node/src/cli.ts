@@ -98,6 +98,7 @@ import { listedOn, offersOf } from './site.ts';
 import { lanReport, byTrust, doctor, newer, peerCheck, peersReport, peersSummary, relayChoices, relayChoicesJson, render, lanJson, watchEvery, watchHead } from './doctor.ts';
 import { traveled, traveledLine, weightsSpend, weightsSpendLine, privateJobsLine, privateJobsSealedLine, tasksReport, noPrivateJobsLine, privateOnlySpendLine, privateSinceLine } from './spend.ts';
 import { DESK_ANSWER_TOKENS, DESK_PORT, PER_PAYER, PER_VISITOR, originFrom, serveDesk, slipIn, startDesk } from './desk/desk.ts';
+import { PAINTERS } from './desk/carry.ts';
 import { Purse } from './x402.ts';
 import { holdingAt } from './desk/holding.ts';
 import { giftOf, KeyBook, KeyShelf, markOf, keyFrom, keyLine, keysAt, newKey, PACKS, signedFor, siteOf, type PaidKey } from './desk/key.ts';
@@ -220,6 +221,7 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
       --paid-by <site> with no wallet: that site pays, for a short paper: ${CLI} translate letter.pdf --into English --paid-by orrerynode.com
   ${CLI} draw "<what it should show>"    a picture, drawn by a node and kept in a file here. The words go there sealed and the picture comes back sealed. It goes through your own router and your wallet pays for that one picture
       --paid-by <site> with no wallet: that site pays, for three a day: ${CLI} draw --paid-by orrerynode.com "a paper boat on a flooded street at dawn"
+      --key [<key>]    paid with answers of a key, and as many as it has: a picture takes several
       --out <file>     the name of the file, or a folder. A name ending in .png or .webp asks for that kind. Nothing is written over
       --shape <wide, square or tall, default wide>  or a ratio such as 3:2. --model <id>, --private (your own router only: seal it to a verified enclave), --router <url>, --json
   ${CLI} batch <requests.jsonl>    asks everything in a file of requests, the kind OpenAI's Batch API takes: one JSON object on each line, with a custom_id, a url and a body. It goes through your own router and your wallet pays for each answer. The answers land in requests.results.jsonl as they come, in the format that API gives back, and the same command goes on where the last one ended
@@ -266,6 +268,7 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
       --deposit <usd, default 0.50 a channel> --wallet <keypair.json> --refresh <seconds, default 60> (how often it reads the list of nodes from Solana again)
       on a server with no disk: put the wallet’s secret key in ORRERY_WALLET_KEY. The desk finds the channels it opened before on Solana, and listens on PORT when the server sets it (add --host 0.0.0.0)
       --prepaid   also sells answers in advance, as a key with 50, 250 or 1,000 of them at the price of --charge. It keeps in ~/.orrery/desk which keys were paid for and which answers were given, so it needs a disk that stays
+      --pictures [<model,…>]   those keys draw too, with --prepaid. A picture takes as many answers of one as pay for it at --per-answer each, so it never costs you more than it brought. Without a list: ${PAINTERS.join(', ')}
   ${CLI} wallet new               makes a wallet file and says what to send it (skip this if you have a Solana keypair file)
   ${CLI} key buy <50, 250 or 1000> --at <site> --pay <keypair.json>   answers paid for in advance, as a key: one line to use like an API key, from a site that sells them. The key is made here and the site never sees it. It can tell that an answer was paid for, and not with which key
       then --key <key>, or ORRERY_KEY with --paid-by, for ${CLI} ask, router and mcp. --key alone takes the one kept on this computer
@@ -1643,7 +1646,7 @@ async function askEach() {
 }
 /** `orrery draw "<words>"`: one picture, sealed on its way there and on its way back, in a file nothing else has the name of. */
 async function drawPicture() {
-  const valued = new Set(['--shape', '--out', '--model', '--router', '--paid-by', '--invite', '--rpc', '--proxy']), typed = argv.slice(1).filter((a, i, all) => !a.startsWith('--') && !valued.has(all[i - 1] ?? ''));
+  const valued = new Set(['--shape', '--out', '--model', '--router', '--paid-by', '--invite', '--key', '--rpc', '--proxy']), typed = argv.slice(1).filter((a, i, all) => !a.startsWith('--') && !valued.has(all[i - 1] ?? ''));
   const how = `${CLI} draw "a paper boat on a flooded street at dawn"`, json = has('json'), priv = has('private'), site = has('paid-by') ? deskAt(flag('paid-by')) : null;
   let from: ReturnType<typeof fstatSync> | null = null;
   try { from = typed.length ? null : fstatSync(0); } catch { /* it was closed */ }
@@ -1659,12 +1662,12 @@ async function drawPicture() {
   if (!ext) throw new Error('--out names a file that ends in .jpg, .png or .webp, or a folder that is there');
   if (!folder && !existsSync(dirname(to))) throw new Error(`the folder for ${flag('out')} is not there`);
   const wide = process.stderr.columns || 80, ink = process.stderr.isTTY ? inkOf(process.env) : PLAIN, said = (label: string, t: string) => { if (!json) process.stderr.write(`${row(label, t, wide, ink)}\n`); };
-  let picture: Picture, by: { name: string; model: string; cost: string | null; paidBy: string | null };
+  let picture: Picture, by: { name: string; model: string; cost: string | null; paidBy: string | null; ofKey?: number; left?: number | null };
   if (site) {
-    const mine = inviteTo(site), d = await drawSite({ site, ...mine.with, listedKey: listedOn(rpcConnection(rpc())), get: fetchPeer, words, ratio, ext, on: (e) => said('drawing', `${e.name} with ${e.model}. Sealed to its key${e.onChain ? ', the one in its listing on Solana' : '. Solana could not be read to look the key up'}`) });
+    const mine = inviteTo(site), book = bookTo(site), d = await drawSite({ site, ...mine.with, ...(book ? { pass: book } : {}), listedKey: listedOn(rpcConnection(rpc())), get: fetchPeer, words, ratio, ext, on: (e) => said('drawing', `${e.name} with ${e.model}. Sealed to its key${e.onChain ? ', the one in its listing on Solana' : '. Solana could not be read to look the key up'}${e.answers ? `. It takes ${answersOf(e.answers)} of your key, once the picture is here` : ''}`) });
     mine.took();
     picture = d.picture;
-    by = { name: d.node.name, model: d.model, cost: d.cost, paidBy: site.host };
+    by = { name: d.node.name, model: d.model, cost: d.cost, paidBy: site.host, ...(book ? { ofKey: d.ofKey, left: book.left() } : {}) };
   } else {
     const at = (flag('router') ?? process.env.ORRERY_ROUTER_URL ?? `http://127.0.0.1:${ROUTER_PORT}`).replace(/\/$/, ''), models = (await routerModels(at)) as { id?: string; kind?: string; private_providers?: number; pricing?: { completion_per_million?: number } }[] | null;
     if (!models) throw new Error(`no router answers at ${at}. Start yours with ${startRouter(!!walletFlag())}, or let a site pay: ${CLI} draw --paid-by orrerynode.com "${words.slice(0, 60)}"`);
@@ -1681,9 +1684,9 @@ async function drawPicture() {
   }
   // What came is named for what it is, whatever was asked for.
   const dir = folder ? to : dirname(to), as = join(dir, keepIn(dir, folder ? nameFor(words, picture.ext) : extOf(to) === picture.ext ? basename(to) : `${basename(to, extname(to))}.${picture.ext}`, picture.bytes)), here = relative(process.cwd(), as), shown = here && !here.startsWith('..') ? here : as;
-  if (json) return console.log(JSON.stringify({ file: as, model: by.model, node: by.name, cost: by.cost, paidBy: by.paidBy, bytes: picture.bytes.length }));
+  if (json) return console.log(JSON.stringify({ file: as, model: by.model, node: by.name, cost: by.cost, paidBy: by.paidBy, ...(by.ofKey ? { ofKey: by.ofKey, left: by.left ?? null } : {}), bytes: picture.bytes.length }));
   said('drawn', `${shown}, ${Math.ceil(picture.bytes.length / 1024).toLocaleString('en-US')} KB`);
-  said('paid', by.paidBy ? `${by.cost ? `$${by.cost} ` : ''}by ${by.paidBy} to ${by.name}` : `$${by.cost ?? '?'} from your wallet to ${by.name}`);
+  said('paid', by.ofKey ? `${answersOf(by.ofKey)} of your key, with ${(by.left ?? 0).toLocaleString('en-US')} left. ${by.paidBy} paid ${by.name}${by.cost ? ` $${by.cost}` : ''}` : by.paidBy ? `${by.cost ? `$${by.cost} ` : ''}by ${by.paidBy} to ${by.name}` : `$${by.cost ?? '?'} from your wallet to ${by.name}`);
   if (by.paidBy) said('sealed', `both ways. ${by.paidBy} carried two boxes it can't open`);
   if (!process.stdout.isTTY) console.log(as);
 }
@@ -2364,7 +2367,7 @@ async function runDesk() {
   if (!Number.isInteger(port) || port < 0 || port > 65_535) throw new Error('--port is a number from 0 to 65535');
   const charge = amount('charge')?.value, perAnswer = amount('per-answer')?.value ?? Math.min(0.01, charge || 0.01), perDay = amount('per-day')?.value ?? 1, perVisitor = amount('per-visitor')?.value ?? (charge === undefined ? PER_VISITOR : PER_PAYER);
   const say = (text: string) => console.log(process.stdout.isTTY ? inWords(text, process.stdout.columns || 80) : text), log = say;
-  const desk = await startDesk({ wallet, home: home('desk'), rpc: rpc(), mint: mint().toBase58(), origins, models, ...(members ? { members } : {}), ...(has('holders') ? { holders: flag('holders') ?? '' } : {}), ...(has('holder-questions') ? { holderQuestions: flag('holder-questions') ?? '' } : {}), ...(charge === undefined ? {} : { charge }), ...(has('prepaid') ? { prepaid: true } : {}), ...(has('burn') ? { burn: Number(flag('burn')) } : {}), ...(has('to-holders') ? { toHolders: Number(flag('to-holders')) } : {}), ...(has('not-to') ? { notTo: listed('not-to') } : {}), perAnswer, perDay, perVisitor, ...(has('deposit') ? { deposit: Number(flag('deposit')) } : {}), ...(has('at-once') ? { atOnce: Number(flag('at-once')) } : {}), ...(has('longest-question') ? { longestQuestion: Number(flag('longest-question')) } : {}), ...(has('longest-answer') ? { longestAnswer: Number(flag('longest-answer')) } : {}), ...(has('refresh') ? { refresh: Number(flag('refresh')) } : {}), log });
+  const desk = await startDesk({ wallet, home: home('desk'), rpc: rpc(), mint: mint().toBase58(), origins, models, ...(members ? { members } : {}), ...(has('holders') ? { holders: flag('holders') ?? '' } : {}), ...(has('holder-questions') ? { holderQuestions: flag('holder-questions') ?? '' } : {}), ...(charge === undefined ? {} : { charge }), ...(has('prepaid') ? { prepaid: true } : {}), ...(has('pictures') ? { pictures: flag('pictures') && !flag('pictures')!.startsWith('--') ? listed('pictures') : true as const } : {}), ...(has('burn') ? { burn: Number(flag('burn')) } : {}), ...(has('to-holders') ? { toHolders: Number(flag('to-holders')) } : {}), ...(has('not-to') ? { notTo: listed('not-to') } : {}), perAnswer, perDay, perVisitor, ...(has('deposit') ? { deposit: Number(flag('deposit')) } : {}), ...(has('at-once') ? { atOnce: Number(flag('at-once')) } : {}), ...(has('longest-question') ? { longestQuestion: Number(flag('longest-question')) } : {}), ...(has('longest-answer') ? { longestAnswer: Number(flag('longest-answer')) } : {}), ...(has('refresh') ? { refresh: Number(flag('refresh')) } : {}), log });
   const server = serveDesk(desk, { behindProxy, log });
   await new Promise<void>((up, no) => server.once('error', no).listen(port, host, up)).catch(async (e: NodeJS.ErrnoException) => {
     await desk.close();
@@ -2396,7 +2399,8 @@ Ask it from a terminal, with another wallet:
 ${desk.keys ? `
 Or buy answers in advance, as a key: ${desk.keys.map((k) => `${k.answers.toLocaleString('en-US')} for $${k.usd}`).join(', ')}
   ${CLI} key buy ${desk.keys[0].answers} --at ${at} --pay <keypair.json>
-` : ''}
+${has('pictures') ? `They draw as well: ${CLI} draw "a paper boat on a flooded street at dawn" --key
+` : ''}` : ''}
 Or from a program, with any x402 client: open ${at} to see how
 `);
   if (desk.holders) return say('');
@@ -2744,7 +2748,7 @@ async function main() {
     return console.log(helpFor(HELP, CLI, about, Math.min(process.stdout.columns ?? 100, 110)) ?? HELP);
   }
   // A key names its site, so --key is enough to ask there.
-  if (['ask', 'router', 'mcp'].includes(cmd) && has('key') && !has('paid-by')) argv.push('--paid-by', siteOf(keyTyped()!));
+  if (['ask', 'router', 'mcp', 'draw'].includes(cmd) && has('key') && !has('paid-by')) argv.push('--paid-by', siteOf(keyTyped()!));
   // The release this command is, one line, for a script or a bug report: what `npm install -g` put here.
   if (cmd === '--version' || cmd === '-v' || cmd === 'version') return console.log(`orrery-node ${PACKAGE_VERSION ?? 'unknown'}`);
   // The root of the files a model is served from: hashed on this computer, nothing read from the network.

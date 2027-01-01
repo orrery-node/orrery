@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { Mark } from '@/components/Mark';
 import Elsewhere from '@/components/Elsewhere';
-import KeyModels from '@/components/KeyModels';
+import KeyModels, { KeyPicture } from '@/components/KeyModels';
 import KeyShop from '@/components/KeyShop';
 import { NAME } from '@/brand';
 import { LONGEST } from '@/lib/passon';
@@ -67,6 +67,7 @@ export default function Key() {
               <dt>Wherever an AI&apos;s address can be typed in</dt>
               <dd>A terminal, your own program with the OpenAI SDK, a chat app that lets you choose where it asks. A coding agent sends whole projects with every step, and those don&apos;t fit in {IN}.</dd>
             </div>
+            <KeyPicture />
             <div>
               <dt>No date on it</dt>
               <dd>Use one today and the next one in summer. A key is good for as long as this site answers.</dd>

@@ -22,6 +22,14 @@ import { brought, draw, MOST_WORDS, pictureIn, SHAPES, toDraw, toTheDrawing, typ
 import { nextDay, Pictures, PICTURES_CAP, PICTURES_EACH } from '../../web/src/lib/free.ts';
 import type { LiveEvent } from '../../web/src/lib/live.ts';
 import { deskAt, type Get } from '../src/ask.ts';
+import { PAINTERS, type Till } from '../src/desk/carry.ts';
+import { createDesk } from '../src/desk/desk.ts';
+import { KeyBook as Book, keyFrom, KeyShelf } from '../src/desk/key.ts';
+import { goesOut, keepSigned, listOfKey } from '../../web/src/lib/allowance.ts';
+import { buy, keepKey, newKey, type OnSale } from '../../web/src/lib/keybuy.ts';
+import { payer, PictureKey } from '../../web/src/lib/keydraw.ts';
+import { drawnWithKeys, handOver } from '../../web/src/lib/paiddesk.ts';
+import { appSite } from './appsite.ts';
 import { drawSite, ratioOf } from '../src/drawing.ts';
 import { capFor, passOn, PICTURE_CAP_UNITS, readSealed, sealable, whoDraws, type Passer, type Tools } from '../../web/src/lib/passon.ts';
 import { QUESTION_BYTES, sealTo } from '../../web/src/lib/sealbox.ts';
@@ -369,5 +377,127 @@ describe('a picture asked for in the box that answers in words', () => {
     const box = readFileSync(new URL('../../web/src/components/TryBox.tsx', import.meta.url), 'utf8');
     assert.match(box, /const picture = !file && status\?\.draws\?\.left \? toDraw\(own\) : null;/, 'only while somebody draws and the day has pictures left');
     assert.match(box, /<Link href="\/draw" onClick=\{\(\) => toTheDrawing\(picture\)\}>/);
+  });
+});
+
+/** The same network with a desk in front of it that sells keys, the site that hands a box over to it, and a key in a browser. */
+async function withKey(o: { model?: Record<string, unknown>; server?: Parameters<typeof models>[0]; free?: number; perAnswer?: bigint; pictures?: readonly string[] } = {}) {
+  const n = await network(o.server ?? {}, { price: { input: 0, output: 24_000_000 }, ...o.model }), shop = await appSite(), lines: string[] = [], trips: unknown[] = [];
+  const stats = { ...n.d.router.stats, get: () => ({ cooldownUntil: 0 }), turned: () => undefined, turnedUntil: () => 0 };
+  const till = { router: { ...n.d.router, trips, stats }, channels: { ...n.d.channels, adopt: () => undefined, remaining: () => 1_000_000n, list: () => [] }, registry: n.d.registry, own: () => true, perAnswer: o.perAnswer ?? 10_000n, perDay: 1_000_000n, longest: { question: 4_096, answer: 400 }, log: (l: string) => void lines.push(l), pictures: o.pictures ?? PAINTERS } as unknown as Till;
+  const desk = createDesk(till, { origins: [], models: ['gpt-oss-120b'], perVisitor: 600, charge: { amount: 20_000n } as never, prepaid: shop.desk });
+  const toDesk = (url: URL | string, init: RequestInit) => desk.handle(new Request(url, init), '203.0.113.9'), at = new URL('http://desk.test/api/try'), heard: string[] = [];
+  let free = o.free ?? 0;
+  const get = async (_url: string, init: { body: string }): Promise<Response> => {
+    heard.push(init.body);
+    const b = JSON.parse(init.body) as { to?: null; paid?: boolean; sealed?: unknown; pass?: unknown; and?: unknown };
+    if ('to' in b) return b.paid ? (await drawnWithKeys(at, toDesk)) ?? Response.json({ error: 'Pictures are not drawn for keys here right now.' }, { status: 503 }) : n.get(_url, init);
+    if (b.pass) return (await handOver(at, b.sealed, { payment: null, visitor: '203.0.113.9', at: 'https://orrerynode.com/api/try', pass: b.pass, and: b.and }, toDesk))!;
+    return free-- > 0 ? n.get(_url, init) : Response.json({ error: '3 pictures a day for one address, and this one has had them.' }, { status: 429 });
+  };
+  const kept = new Map<string, string>(), store = { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) };
+  const key = newKey('orrerynode.com', 50), got = await buy(key, (await (await shop.keys()).json()) as OnSale, (_, i) => shop.sell(i.body, i.headers['payment-signature'] ?? null), shop.wallet(), undefined, shop.mint);
+  keepSigned(store, key.line, got.passes);
+  keepKey(store, { ...key, paid: true });
+  const left = () => listOfKey(store, key.line)!.length, boxes = () => heard.map((h) => JSON.parse(h) as { sealed?: unknown; pass?: { i: string; o: string; paid: boolean }; and?: { i: string }[] }).filter((b) => b.sealed);
+  return { ...n, shop, desk, toDesk, lines, trips, heard, boxes, get, store, key, passes: got.passes, left, paint: (words = WORDS, most = 3) => draw(words, 'wide', () => undefined, get, undefined, new PictureKey(store, most, () => 0)) };
+}
+
+describe('a picture paid with a key', () => {
+  it('takes as many answers as pay for it, and all of them are off the key once it has come', async () => {
+    const n = await withKey(), p = await n.paint();
+    assert.ok(Buffer.from(p.bytes).equals(PNG));
+    assert.deepEqual([p.by, p.cost, n.left(), n.ours.cumulative], ['Atelier', '0.024000', 47, 24_000n]);
+    const [b] = n.boxes();
+    assert.equal(new Set([b.pass!.i, ...b.and!.map((x) => x.i)]).size, 3, 'three answers, each another one');
+    for (const h of n.heard) assert.ok(!h.includes('orrery on a desk') && !h.includes(n.key.line.split('-')[2]!), 'the site hears neither the words nor the key');
+    assert.deepEqual([(n.trips as { kind?: string }[])[0]!.kind, n.server.read.length, n.server.drew.length], ['image', 1, 1]);
+    // The same answers are good for nothing else.
+    const again = await n.toDesk('http://desk.test/api/try', { method: 'POST', body: JSON.stringify(b) });
+    assert.deepEqual([again.status, ((await again.json()) as { used: number[] }).used], [409, [0, 1, 2]]);
+    const state = (await (await n.toDesk('http://desk.test/api/try', { method: 'GET' })).json()) as { pictures: unknown };
+    assert.deepEqual(state.pictures, [{ model: 'krea-2-turbo', answers: 3 }]);
+  });
+
+  it('leaves the key as it was when nothing was drawn', async () => {
+    const n = await withKey();
+    await assert.rejects(n.paint(NO_DRAWING), /^Error: Atelier does not draw that\. It turns down sexual pictures/);
+    assert.deepEqual([n.left(), n.ours.cumulative, n.server.drew.length], [50, 0n, 0]);
+    await n.paint();
+    assert.equal(n.left(), 47, 'and every one of its answers is still good');
+    const down = await withKey({ server: { draws: () => [500, { error: { message: 'no' } }] } });
+    await assert.rejects(down.paint(), /Atelier did not draw it|Atelier did not answer/);
+    assert.equal(down.left(), 50);
+  });
+
+  it('passes over an answer that was used somewhere else, and keeps the two beside it', async () => {
+    const n = await withKey(), [, second] = listOfKey(n.store, n.key.line)!, sent = { ...second!, paid: true };
+    assert.ok(await n.shop.desk.take(sent));
+    n.shop.desk.answered(sent);
+    await n.paint();
+    assert.deepEqual([n.boxes().length, n.left()], [2, 46], 'one was gone, and three went');
+    assert.ok(!JSON.stringify(n.boxes()[1]).includes(second!.i));
+    assert.deepEqual(n.boxes()[1]!.sealed, n.boxes()[0]!.sealed, 'nothing is sealed again');
+  });
+
+  it('asks with others while a question is out with one of them', async () => {
+    const n = await withKey(), [first] = listOfKey(n.store, n.key.line)!;
+    assert.ok(await n.shop.desk.take({ ...first!, paid: true }));
+    await n.paint();
+    assert.equal(n.left(), 47, 'the one that is out stays on the key');
+    assert.ok(listOfKey(n.store, n.key.line)!.some((p) => p.i === first!.i));
+    const two = await withKey(), all = listOfKey(two.store, two.key.line)!;
+    for (const p of all.slice(0, 48)) goesOut(two.store, two.key.line, p, Date.now());
+    await assert.rejects(two.paint(), /are all being asked with right now/);
+  });
+
+  it('takes no more than the person was told', async () => {
+    const n = await withKey();
+    await assert.rejects(n.paint(WORDS, 2), /^Error: A picture takes 3 answers of a key right now\. Nothing was used\./);
+    assert.deepEqual([n.left(), n.boxes().length], [50, 0]);
+    const cheap = await withKey({ model: { price: { input: 100_000, output: 3_000_000 } } });
+    await cheap.paint(WORDS, 3);
+    assert.deepEqual([cheap.left(), cheap.boxes()[0]!.and], [49, undefined], 'one of a computer at home takes one');
+    assert.deepEqual([payer(n.store, 50)?.left, payer(n.store, 51)], [50, null]);
+  });
+
+  it('is not drawn for another number of answers, and a question takes one', async () => {
+    const n = await withKey(), [a, b, c] = n.passes.map((p) => ({ ...p, paid: true })), listed = (await (await drawnWithKeys(new URL('http://desk.test/api/try'), n.toDesk))!.json()) as { nodes: { address: string; model: string; answers: number; key: string }[]; draws: boolean };
+    assert.deepEqual([listed.draws, listed.nodes.map((x) => [x.model, x.answers])], [true, [['krea-2-turbo', 3]]]);
+    const ask = async (body: object) => { const r = await n.toDesk('http://desk.test/api/try', { method: 'POST', body: JSON.stringify(body) }); return [r.status, ((await r.json()) as { error: string }).error]; };
+    const box = await sealTo(listed.nodes[0] as never, { model: 'krea-2-turbo', prompt: WORDS, n: 1 }), sealed = { to: n.address, model: 'krea-2-turbo', epk: box.epk, box: box.box };
+    assert.deepEqual(await ask({ sealed, pass: a, and: [b] }), [400, 'A picture by krea-2-turbo takes 3 answers of a key.']);
+    assert.deepEqual(await ask({ sealed }), [400, 'A picture here is paid with 3 answers of a key.']);
+    assert.deepEqual(await ask({ sealed, pass: a, and: [a, b] }), [423, 'A question with that answer of your key is being answered right now.'], 'the same one twice is not two');
+    assert.deepEqual(await ask({ sealed: { ...sealed, model: 'gpt-oss-120b' }, pass: a, and: [b, c] }), [400, 'A question takes one answer of a key.']);
+    const none = await withKey({ pictures: [] });
+    assert.deepEqual(await none.toDesk('http://desk.test/api/try', { method: 'POST', body: '{"to":null,"draw":true}' }).then(async (r) => [r.status, ((await r.json()) as { error: string }).error]), [400, 'This desk pays for answers in words, and not for pictures.']);
+    await assert.rejects(none.paint(), /Pictures are not drawn for keys here right now/);
+  });
+
+  it('pays for no more than the answers brought, whatever somebody sealed', async () => {
+    const n = await withKey(), [a, b, c] = n.passes.map((p) => ({ ...p, paid: true })), node = ((await (await drawnWithKeys(new URL('http://desk.test/api/try'), n.toDesk))!.json()) as { nodes: never[] }).nodes[0]!;
+    const box = await sealTo(node, { model: 'krea-2-turbo', prompt: WORDS, n: 4 }), r = await n.toDesk('http://desk.test/api/try', { method: 'POST', body: JSON.stringify({ sealed: { to: n.address, model: 'krea-2-turbo', epk: box.epk, kem: box.kem, box: box.box }, pass: a, and: [b, c] }) });
+    await r.text();
+    assert.ok(n.ours.cumulative <= 30_000n, `${n.ours.cumulative}`);
+    assert.equal(await n.shop.desk.take(a), false, 'and they are used');
+  });
+
+  it('is drawn in a terminal too, with the free ones first where a tool asks', async () => {
+    const n = await withKey({ free: 1 }), site = deskAt('orrerynode.com'), shelf = new KeyShelf(null), key = keyFrom(n.key.line);
+    shelf.keep(key, { line: n.key.line, at: '2027-01-01T00:00:00Z', passes: n.passes.map((p) => ({ ...p, paid: true as const })) });
+    const book = new Book(key, site, n.get as unknown as Get, shelf), way = { site, get: ((u: string, i: { body: string }) => n.get(u, i)) as unknown as Get, listedKey: async () => null as never, words: WORDS, ratio: '16:9', chainMs: 1 };
+    const listedKey = async () => n.entry.account.nodeKey.toBytes(), said: number[] = [];
+    const go = (o: object) => drawSite({ ...way, listedKey, on: (e) => void said.push(e.answers ?? 0), ...o });
+    assert.deepEqual([(await go({ pass: book, freeFirst: true })).ofKey, book.left()], [0, 50], 'the site paid');
+    const p = await go({ pass: book, freeFirst: true });
+    assert.deepEqual([p.ofKey, p.cost, book.left(), said], [3, '0.024000', 47, [0, 0, 3]]);
+    assert.ok(p.picture.bytes.equals(PNG));
+    assert.deepEqual([(await go({ pass: book })).ofKey, book.left()], [3, 44]);
+    await assert.rejects(go({}), /this one has had them/);
+    await assert.rejects(go({ pass: book, words: NO_DRAWING }), /does not draw that/);
+    assert.equal(book.left(), 44);
+    shelf.keep(key, { line: n.key.line, at: '', passes: n.passes.slice(-2).map((x) => ({ ...x, paid: true as const })) });
+    await assert.rejects(go({ pass: new Book(key, site, n.get as unknown as Get, shelf) }), /a picture takes 3 answers of a key there, and this one has 2 left/);
   });
 });

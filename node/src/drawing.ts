@@ -65,22 +65,36 @@ export function wordsToDraw(words: string): string {
 /** Which kind a file name asks for, or null for a name that is not one of a picture. */
 export const extOf = (name: string): Kind['ext'] | null => { const e = extname(name).toLowerCase(); return e === '.jpg' || e === '.jpeg' ? 'jpg' : e === '.png' ? 'png' : e === '.webp' ? 'webp' : null; };
 
-export type Drawn = { picture: Picture; model: string; node: { name: string; address: string }; outside: boolean; onChain: boolean; cost: string | null };
+export type Drawn = { picture: Picture; model: string; node: { name: string; address: string }; outside: boolean; onChain: boolean; cost: string | null; /** How many answers of a key it took. */ ofKey: number };
+type SiteDraw = Omit<Through, 'pay'> & { words: string; ratio: string; ext?: Kind['ext']; /** The site's free ones go first, and the key after them. */ freeFirst?: boolean; on?: (e: { name: string; model: string; onChain: boolean; /** Of a key, when one pays. */ answers?: number }) => void };
 
-/** Has one drawn through a site that pays. When a computer does not draw it, the next one is asked. Throws what the person
- * should read when none did. */
-export async function drawSite(o: Omit<Through, 'pass' | 'pay'> & { words: string; ratio: string; ext?: Kind['ext']; on?: (e: { name: string; model: string; onChain: boolean }) => void }): Promise<Drawn> {
-  const words = wordsToDraw(o.words), host = o.site.host, targets = await namesDrawers(o);
+/** Has one drawn through a site that pays, or paid with the answers of a key that was bought there. When a computer does not
+ * draw it, the next one is asked. Throws what the person should read when none did. */
+export async function drawSite(o: SiteDraw): Promise<Drawn> {
+  const words = wordsToDraw(o.words), { pass, ...free } = o;
+  if (!pass) return through(free, words, false);
+  if (!o.freeFirst) return through(o, words, true);
+  try { return await through(free, words, false); } catch (e) {
+    if (!(e instanceof SiteSaid) || e.status !== 429) throw e;
+    return through(o, words, true);
+  }
+}
+
+async function through(o: SiteDraw, words: string, paid: boolean): Promise<Drawn> {
+  const host = o.site.host, targets = await namesDrawers(o, paid);
   let failed = `no computer that draws is up for ${host} right now. Try again in a minute`;
   for (const [i, n] of targets.entries()) {
+    // A desk that sells keys has no free ones, and says so by what a picture takes.
+    if (n.answers && !paid) throw new SiteSaid(`a picture at ${host} takes ${n.answers} answer${n.answers === 1 ? '' : 's'} of a key. orrery key buy 50 --at ${host} --pay <keypair.json> makes one, and --key draws with it`, 402);
     const to = await keyFor(o, n);
     if (typeof to === 'string') { failed = to; continue; }
     const text = Buffer.from(JSON.stringify(drawingOf(n.model, words, o.ratio, o.ext)));
     if (text.length > BOX_BYTES) throw new Error(`that is ${count(text.length - BOX_BYTES)} bytes more than the box holds. Say it in fewer words`);
-    o.on?.({ name: n.name, model: n.model, onChain: to.onChain });
+    const answers = paid ? n.answers ?? 1 : 0;
+    o.on?.({ name: n.name, model: n.model, onChain: to.onChain, ...(answers ? { answers } : {}) });
     let picture: Picture | null = null;
-    const { paid, broke } = await askSealed({ ...o, silentMs: o.silentMs ?? DRAWING_MS }, n, to, Buffer.concat([text, Buffer.alloc(BOX_BYTES - text.length, 0x20)]), (opened) => { picture ??= pictureIn(JSON.parse(opened)); }, i < targets.length - 1);
-    if (picture) return { picture, model: n.model, node: { name: n.name, address: n.address }, outside: n.outside, onChain: to.onChain, cost: paid && costOfBill(paid) };
+    const { paid: bill, broke } = await askSealed({ ...o, silentMs: o.silentMs ?? DRAWING_MS }, n, to, Buffer.concat([text, Buffer.alloc(BOX_BYTES - text.length, 0x20)]), (opened) => { picture ??= pictureIn(JSON.parse(opened)); }, i < targets.length - 1, answers || 1);
+    if (picture) return { picture, model: n.model, node: { name: n.name, address: n.address }, outside: n.outside, onChain: to.onChain, cost: bill && costOfBill(bill), ofKey: bill ? answers : 0 };
     failed = broke || `${n.name} sent no picture back`;
   }
   throw new SiteSaid(failed, 502);

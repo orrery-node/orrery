@@ -9,6 +9,7 @@
 // Nothing asked or answered is written down here.
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { APART, askSealed, BOXES, BOX_BYTES, costOfBill, count, keyFor, namedBy, plain, roomIn, SiteSaid, tokensOf, type Get, type Target, type Through } from '../ask.ts';
+import { KeyBook } from '../desk/key.ts';
 import { drawSite, MOST_WORDS, ratioOf, ratioOfSize } from '../drawing.ts';
 import { estimateInputTokens } from '../pricing.ts';
 import { apiPath } from './api-path.ts';
@@ -309,9 +310,9 @@ export function paidHandler(o: PaidBy): (req: IncomingMessage, res: ServerRespon
     if ([...body.prompt.trim()].length > MOST_WORDS) throw new No(400, 'context_length_exceeded', `a description has ${count(MOST_WORDS)} characters at the most`);
     let ratio: string;
     try { ratio = typeof body.aspect_ratio === 'string' ? ratioOf(body.aspect_ratio) : ratioOfSize(body.size) ?? ratioOf('square'); } catch (e) { throw new No(400, 'invalid_request', (e as Error).message); }
-    // Answers of a key are for questions, and a picture uses none.
-    const { pass: _pass, ...way } = o, d = await drawSite({ ...way, words: body.prompt, ratio });
-    o.log(`${d.node.name} drew with ${d.model}: ${d.cost ? `$${d.cost} ` : ''}paid by ${host}`, ['paid', `${d.cost ? `$${d.cost} ` : ''}to ${d.node.name}, a picture with ${d.model}`]);
+    // The site's free ones go first. Past them a picture takes several answers of a key, when there is one.
+    const { pass, ...way } = o, d = await drawSite({ ...way, ...(pass instanceof KeyBook ? { pass } : {}), words: body.prompt, ratio, freeFirst: true }), by = d.ofKey ? `${d.ofKey} answer${d.ofKey === 1 ? '' : 's'} of your key` : '';
+    o.log(`${d.node.name} drew with ${d.model}: ${d.cost ? `$${d.cost} ` : ''}paid by ${host}${by ? ` for ${by}` : ''}`, ['paid', `${d.cost ? `$${d.cost} ` : ''}to ${d.node.name}, a picture with ${d.model}${by ? `, for ${by}` : ''}`]);
     res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store', 'x-orrery-provider': d.node.address, 'x-orrery-provider-name': nameHeader(d.node.name), 'x-orrery-privacy': 'sealed to the node\'s key', 'x-orrery-paid-by': host, ...(d.cost ? { 'x-orrery-cost': d.cost } : {}) })
       .end(JSON.stringify({ created: Math.floor(Date.now() / 1000), model: d.model, output_format: d.picture.ext === 'jpg' ? 'jpeg' : d.picture.ext, data: [{ b64_json: d.picture.bytes.toString('base64') }] }));
   }

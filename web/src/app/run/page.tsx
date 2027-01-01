@@ -82,6 +82,13 @@ const TAKE_OUT: (typeof STEPS)[number] = {
   body: 'Any Solana address you choose: the wallet on your phone, for one. All of it or an amount, whenever you like, and nothing is held back. When the node\u2019s wallet has no SOL, the node\u2019s own key pays for the transfer.',
 };
 
+const DRAWS_FROM = '1.25.0';
+const DRAWS: (typeof STEPS)[number] = {
+  cmd: `${INIT} --pictures`,
+  head: 'Let it draw',
+  body: 'Is there ComfyUI or Stable Diffusion WebUI on that computer? Then it sells pictures as well, on a node you have or a new one. The words come sealed, your graphics card draws, and USDC comes for each picture, $0.003 until you change it. A chat model of yours reads each request first and turns down what must not be drawn.',
+};
+
 // Said only once the release that can do it is on npm, and only while places are left.
 const PAID_FROM = '1.16.0';
 const PAID_BY = '--paid-by orrerynode.com';
@@ -108,7 +115,7 @@ export default async function Run() {
   const free = RELEASES.some((r) => r.version === PAID_FROM) ? g.free ?? 0 : 0;
   const init = free > 0 ? PAID_INIT : INIT;
   const has = (v: string) => RELEASES.some((r) => r.version === v), oneLine = has(ONE_LINE_FROM), last = STEPS[STEPS.length - 1];
-  const known = [...STEPS.slice(0, -1), ...(has(TAKE_OUT_FROM) ? [TAKE_OUT] : []), has(LEAVE_FROM) ? { ...last, body: last.body + LEAVE } : last];
+  const known = [...STEPS.slice(0, -1), ...(has(TAKE_OUT_FROM) ? [TAKE_OUT] : []), ...(has(DRAWS_FROM) ? [DRAWS] : []), has(LEAVE_FROM) ? { ...last, body: last.body + LEAVE } : last];
   const steps = free > 0 ? known.map((s) => (s.head.startsWith('Send it about') ? PAID : s.cmd === INIT ? { ...s, cmd: PAID_INIT } : s)) : known;
   return (
     <div className="docs runp">
@@ -476,7 +483,7 @@ export default async function Run() {
                 A node that has just joined has nobody who knows it yet, so the demo on this site goes to it first. Of the new nodes that serve the model a visitor picks and answer the network&apos;s health checks, each gets its turn, and one that begins to answer sooner gets more of them. Each answer is paid into a channel to that node, and once a day the demo sends what has built up there to the node&apos;s wallet and pays the fee. When a node does not answer, the rest of the network does.
               </p>
               <p className="runp__note">
-                The models new nodes serve are added to the list on <Link href="/try">the demo</Link>, so a small model on a Mac is asked too, by whoever picks it and by the demo itself every six hours. A question for no model in particular goes to one with seven billion parameters or more. The demo asks for chat models at up to ${usd(BigInt(ANSWER_CAP_UNITS), 3)} an answer, which any price under $0.75 per million tokens stays within. Its own question to each new node is shorter, so there any price under ${OWN_PRICE_UNDER} will do.
+                The models new nodes serve are added to the list on <Link href="/try">the demo</Link>, so a small model on a Mac is asked too, by whoever picks it and by the demo itself every six hours. A question for no model in particular goes to one with seven billion parameters or more, as its makers left it: one whose name says that its refusals were taken out answers whoever picks it. The demo asks for chat models at up to ${usd(BigInt(ANSWER_CAP_UNITS), 3)} an answer, which any price under $0.75 per million tokens stays within. Its own question to each new node is shorter, so there any price under ${OWN_PRICE_UNDER} will do.
               </p>
               {fresh.length > 0 && (
                 <ul className="runp__fresh">

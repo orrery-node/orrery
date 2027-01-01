@@ -9,6 +9,7 @@
 //   agent. The list says the longest question this site carries and the longest answer it pays for.
 //   A program whose free questions are used up is told a price instead (402, x402), and asks on by paying it (lib/paiddesk).
 //   With a "pass" that says it was paid for in advance (/api/key), a question goes to the same desk, and is not one of the five.
+//   A picture takes several of them: the others come as `and`, and `to: null, draw, paid` says how many.
 //   An app on another website asks that way too (public/app.js), and only that way.
 //   `draw` lists the computers that draw: what is to be drawn goes in the box of a typed question
 //   `sound` beside the longest `bytes` lists the computers that listen: a question said out loud, to be written down
@@ -40,7 +41,7 @@ import { askNewcomerFirst, cappedHeaders, pickNewcomer } from '@/lib/newcomers';
 import { MOST, Sets } from '@/lib/sets';
 import { shortestLine, Turns, type Away } from '@/lib/turns';
 import { visitorOf } from '@/lib/visitor';
-import { forSale, handOver, inAdvance, paidDesk, paymentIn, priceFor } from '@/lib/paiddesk';
+import { drawnWithKeys, forSale, handOver, inAdvance, paidDesk, paymentIn, priceFor } from '@/lib/paiddesk';
 import { SITE_URL } from '@/brand';
 
 export const runtime = 'nodejs';
@@ -177,12 +178,12 @@ const PICTURES_AT_ONCE = 3;
 const allowDrawn = (ip: string): string | null => full() ?? (pictures.take(ip) ? null : `${PICTURES_EACH} pictures a day for one address, and this one has had them. It starts again at 00:00 UTC. Your own router draws whenever you like: npx -y orrery-node router.`);
 
 /** Carries one sealed question to its node and the boxes of its answer back. */
-async function sealed(req: Request, given: unknown, pass: unknown, more: unknown, set: unknown, visitor: string = visitorOf(req.headers)): Promise<Response> {
+async function sealed(req: Request, given: unknown, pass: unknown, more: unknown, set: unknown, visitor: string = visitorOf(req.headers), and?: unknown): Promise<Response> {
   const s = readSealed(given);
   if (!s) return json(400, { error: 'That is not a sealed question.' });
   if (inAdvance(pass)) {
     const at = paidDesk();
-    return (at && await handOver(at, given, { payment: null, visitor, at: ASKED_AT, pass, more: more === true })) ?? json(503, { error: 'Keys are not taken here right now. None of its answers was used.' });
+    return (at && await handOver(at, given, { payment: null, visitor, at: ASKED_AT, pass, and, more: more === true })) ?? json(503, { error: 'Keys are not taken here right now. None of its answers was used.' });
   }
   // Nobody pays for a picture here, so the paid desk has none to hand over.
   const drawn = draws(s.model), desk = page(req) || drawn ? null : paidDesk(), payment = desk && paymentIn(req.headers), who = { visitor: visitorOf(req.headers), at: ASKED_AT };
@@ -410,10 +411,10 @@ export async function GET(req: Request) {
     const about = asked.get('about')?.split(',').slice(0, MOST), known = about ? askableModels(d, Date.now()) : [];
     for (const n of about ? about.filter((m) => known.includes(m)).map((m) => due(d, m)) : [next]) ready(d, n);
   }
-  const desk = paidDesk(), { charge, keys } = desk ? await forSale(desk) : { charge: null, keys: [] };
+  const desk = paidDesk(), { charge, keys, picture } = desk ? await forSale(desk) : { charge: null, keys: [], picture: null };
   const hears = spoken.spent() + OURS_CAP_UNITS > SPOKEN_CAP ? null : whoListens({ ...d, registry: { usable: () => offered(d) } } as unknown as Passer, { team: TEAM_NODES, nowMs: Date.now(), coolingUntil: cooling(d), blind: (a, m) => d.notNow.deaf(a, m) });
   const artist = whoDraws({ ...d, registry: { usable: () => offered(d) } } as unknown as Passer, { team: TEAM_NODES, nowMs: Date.now(), coolingUntil: cooling(d) }), each = artist && d.registry.entries.get(artist.address)?.manifest?.models.find((m) => m.id === artist.model)?.price.output;
-  const artists = artist && each ? { ...artist, price: usd(BigInt(each) / 1_000n), left: pictures.left(BigInt(each) / 1_000n, { spent: () => d.channels.todaySpent(), cap: DAY_CAP, over: '', paid: () => undefined }), each: PICTURES_EACH } : null;
+  const artists = artist && each ? { ...artist, price: usd(BigInt(each) / 1_000n), left: pictures.left(BigInt(each) / 1_000n, { spent: () => d.channels.todaySpent(), cap: DAY_CAP, over: '', paid: () => undefined }), each: PICTURES_EACH, ...(picture ? { takes: picture } : {}) } : null;
   return json(200, { online: true, next, ...(hears ? { hears } : {}), ...(artists ? { draws: artists } : {}), providers: d.registry.usable().length, newModels, models: [...DEMO_MODELS, ...newModels], waits: waitsOf(d.router.trips, [...DEMO_MODELS, ...newModels]), wallet: d.wallet, spentToday: usd(d.channels.todaySpent()), cap: '0.500000', limits: limitsAt(Date.now(), programs.spent()), recent, ...(charge ? { charge } : {}), ...(keys.length ? { keys } : {}) });
 }
 
@@ -436,10 +437,11 @@ export async function POST(req: Request) {
   if (fromElsewhere(req)) return readable(await fromAnApp(req));
   const words = await readUpTo(req, MOST_BODY);
   if (words === null) return json(413, { error: 'That is more than one question holds.' });
-  const body = parsed(words) as { prompt?: unknown; model?: unknown; live?: unknown; to?: unknown; node?: unknown; not?: unknown; bytes?: unknown; each?: unknown; sound?: unknown; draw?: unknown; sealed?: unknown; pass?: unknown; more?: unknown; set?: unknown } | null;
+  const body = parsed(words) as { prompt?: unknown; model?: unknown; live?: unknown; to?: unknown; node?: unknown; not?: unknown; bytes?: unknown; each?: unknown; sound?: unknown; draw?: unknown; paid?: unknown; sealed?: unknown; pass?: unknown; and?: unknown; more?: unknown; set?: unknown } | null;
   if (body && 'to' in body && body.each === true) return eachOwner();
+  if (body && 'to' in body && body.draw === true && body.paid === true) { const at = paidDesk(); return (at && await drawnWithKeys(at)) ?? json(503, { error: 'Pictures are not drawn for keys here right now. None of its answers was used.' }); }
   if (body && 'to' in body) return sealTargets(typeof body.to === 'string' ? body.to : null, typeof body.node === 'string' ? body.node : null, typeof body.bytes === 'number' ? body.bytes : 0, body.not, req.headers.has(BOX_HEADER), body.sound === true, body.draw === true);
-  if (body && 'sealed' in body) return sealed(req, body.sealed, body.pass, body.more, body.set);
+  if (body && 'sealed' in body) return sealed(req, body.sealed, body.pass, body.more, body.set, undefined, body.and);
   const prompt = typeof body?.prompt === 'string' ? body.prompt.trim() : '';
   if (!prompt) return (await priceFor(paidDesk(), body, { payment: paymentIn(req.headers), visitor: visitorOf(req.headers), at: ASKED_AT })) ?? json(400, { error: 'Ask something first.' });
   if (prompt.length > MAX_PROMPT) return json(400, { error: `Keep it under ${MAX_PROMPT} characters.` });

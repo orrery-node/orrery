@@ -16,9 +16,9 @@ export const PASSED_OVER = 20;
 export const MOSTLY_USED = `${PASSED_OVER} answers of your key in a row were used somewhere else already. Ask again to try others.`;
 
 /** What the site says when a question with that number is being answered right now (BUSY in node/src/ask.ts). */
-const BUSY = 423;
+export const BUSY = 423;
 /** How long a number another tab asked with is left to it. No answer takes longer. */
-const THEIRS_MS = 10 * 60_000;
+export const THEIRS_MS = 10 * 60_000;
 export const ALL_OUT = 'The answers left on your key are all being asked with right now. Try again in a moment.';
 /** The model thought until its answer was full. */
 export const THOUGHT = 'The model spent the whole answer thinking and wrote nothing, and that used one answer of your key. Ask again, or pick another model.';

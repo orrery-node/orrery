@@ -41,12 +41,12 @@ export const inAdvance = (pass: unknown): boolean => (pass as { paid?: unknown }
  * null when the desk names no price right now. With one, or with an answer that was paid for in advance, it brings back the
  * answer, or in words why there is none.
  */
-export async function handOver(desk: URL, sealed: unknown, o: { payment: string | null; visitor: string; at: string; first?: string; pass?: unknown; more?: boolean }, get: Get = fetch): Promise<Response | null> {
+export async function handOver(desk: URL, sealed: unknown, o: { payment: string | null; visitor: string; at: string; first?: string; pass?: unknown; /** The other answers of a key that go with a picture. */ and?: unknown; more?: boolean }, get: Get = fetch): Promise<Response | null> {
   const bought = o.payment !== null || inAdvance(o.pass);
   const headers = { 'content-type': 'application/json', 'x-forwarded-for': o.visitor, ...(o.payment ? { [PAYMENT]: o.payment } : {}) };
   let r: Response;
   try {
-    r = await get(desk, { method: 'POST', headers, body: JSON.stringify({ sealed, ...(inAdvance(o.pass) ? { pass: o.pass, ...(o.more ? { more: true } : {}) } : {}) }), redirect: 'error', cache: 'no-store', ...(bought ? {} : { signal: AbortSignal.timeout(8_000) }) });
+    r = await get(desk, { method: 'POST', headers, body: JSON.stringify({ sealed, ...(inAdvance(o.pass) ? { pass: o.pass, ...(Array.isArray(o.and) ? { and: o.and } : {}), ...(o.more ? { more: true } : {}) } : {}) }), redirect: 'error', cache: 'no-store', ...(bought ? {} : { signal: AbortSignal.timeout(8_000) }) });
   } catch {
     if (!o.payment && bought) return Response.json({ error: 'The desk that takes keys could not be reached. Ask again in a minute: an answer that never came can still be asked for.' }, { status: 503 });
     // Whether a payment that was on its way went through is on Solana. Saying that nothing was charged would be a guess.
@@ -70,6 +70,13 @@ export async function handOver(desk: URL, sealed: unknown, o: { payment: string 
 /** What an answer costs, for a request with nothing in it: a list of paid services looks at a price that way. Null when there
  * is something in it, or when the desk names no price right now. */
 export const priceFor = async (desk: URL | null, body: object | null, o: { payment: string | null; visitor: string; at: string }, get: Get = fetch): Promise<Response | null> => (desk && !Object.keys(body ?? {}).length ? handOver(desk, undefined, o, get) : null);
+
+/** The computers the desk has pictures drawn by, each with what a picture takes in answers of a key, as the desk says it. Null
+ * when it draws none. */
+export async function drawnWithKeys(desk: URL, get: Get = fetch): Promise<Response | null> {
+  const r = await get(desk, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ to: null, draw: true }), redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(8_000) }).catch(() => null);
+  return r?.ok ? asSaid(r, new Headers({ 'cache-control': 'no-store' })) : null;
+}
 
 type Pack = { answers: number; usd: string };
 const packsIn = (said: unknown): Pack[] => (Array.isArray(said) ? (said as Partial<Pack>[]) : []).flatMap((p) => (Number.isInteger(p?.answers) && typeof p.usd === 'string' && /^\d+(\.\d+)?$/.test(p.usd) ? [{ answers: p.answers!, usd: p.usd }] : []));
@@ -103,14 +110,16 @@ export async function sellKey(desk: URL, list: { answers?: unknown; list?: unkno
   return asSaid(r, out);
 }
 
-let seen: { at: number; charge: string | null; keys: Pack[] } | null = null;
-/** Dollars an answer costs once the free ones are used, or null, and the keys there are. Asked of the desk at most once a
+let seen: { at: number; charge: string | null; keys: Pack[]; picture: number | null } | null = null;
+/** Dollars an answer costs once the free ones are used, or null, the keys there are, and how many answers of one a picture
+ * takes, or null when none is drawn for them. Asked of the desk at most once a
  * minute. */
-export async function forSale(desk: URL, get: Get = fetch, now: number = Date.now()): Promise<{ charge: string | null; keys: Pack[] }> {
+export async function forSale(desk: URL, get: Get = fetch, now: number = Date.now()): Promise<{ charge: string | null; keys: Pack[]; picture: number | null }> {
   if (seen && now - seen.at < 60_000) return seen;
-  const said = await get(desk, { cache: 'no-store', signal: AbortSignal.timeout(3_000) }).then((r) => r.json(), () => null).catch(() => null) as { online?: unknown; charge?: unknown; keys?: unknown } | null;
+  const said = await get(desk, { cache: 'no-store', signal: AbortSignal.timeout(3_000) }).then((r) => r.json(), () => null).catch(() => null) as { online?: unknown; charge?: unknown; keys?: unknown; pictures?: unknown } | null;
+  const takes = (Array.isArray(said?.pictures) ? (said.pictures as { answers?: unknown }[]) : []).flatMap((p) => (Number.isInteger(p?.answers) && Number(p.answers) > 0 ? [Number(p.answers)] : []));
   const charge = said?.online === true && typeof said.charge === 'string' && /^\d+(\.\d+)?$/.test(said.charge) ? said.charge : null;
-  seen = { at: now, charge, keys: charge === null ? [] : packsIn(said?.keys) };
+  seen = { at: now, charge, keys: charge === null ? [] : packsIn(said?.keys), picture: charge === null || !takes.length ? null : Math.min(...takes) };
   return seen;
 }
 export const priceNow = async (desk: URL, get: Get = fetch, now: number = Date.now()): Promise<string | null> => (await forSale(desk, get, now)).charge;
