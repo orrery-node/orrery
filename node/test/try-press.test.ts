@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { readFileSync } from 'node:fs';
-import { inSeconds, pickOutside, PRESS_CAP_UNITS, PRESS_OUT, pressHeaders, turnsOf, waitsOf } from '../../web/src/lib/newcomers.ts';
+import { inSeconds, small, pickOutside, PRESS_CAP_UNITS, PRESS_OUT, pressHeaders, turnsOf, waitsOf } from '../../web/src/lib/newcomers.ts';
 import { eachLine, wordsIn } from '../../web/src/lib/live.ts';
 import { attachWords, questionsFor } from '../../web/src/lib/attach.ts';
 import { FILE_QUESTIONS, MAIL_QUESTIONS, QUESTIONS } from '../../web/src/lib/questions.ts';
@@ -19,6 +19,14 @@ describe('one press on /try', () => {
     const nodes = [node('Team', 60, [chat]), node('Early', 18, [muse, { id: 'draw', price: { input: 1, output: 1 }, kind: 'image' }, { id: 'held', price: { input: 1, output: 1 }, holdersOnly: true }])];
     assert.deepEqual(pickOutside(nodes, [], now, ['Team']), { address: 'Early', name: 'Early name', model: 'muse' });
     assert.deepEqual(pickOutside([node('Two', 2, [muse, chat])], [], now, ['Team'])?.model, 'small');
+  });
+
+  it('goes to no small model, which whoever wants one picks by name', () => {
+    const tiny = { ...chat, id: 'qwen2.5-0.5b-instruct' }, three = { ...chat, id: 'llama3.2-3b' }, eight = { ...muse, id: 'llama3.1-8b' };
+    assert.equal(pickOutside([node('A', 1, [tiny]), node('B', 2, [three])], [], now, []), null, 'the rest of the network answers');
+    assert.deepEqual(pickOutside([node('A', 1, [tiny]), node('B', 2, [three, eight])], [], now, []), { address: 'B', name: 'B name', model: 'llama3.1-8b' });
+    assert.deepEqual(['qwen2.5-0.5b-instruct', 'llama3.2-3b', 'gemma-3-4b-it', 'gemma-4-e4b', 'smollm2-135m', 'qwen/qwen3-1.7b'].filter((m) => !small(m)), []);
+    assert.deepEqual(['llama3.1-8b', 'qwen3.6-35b-a3b', 'qwen3-14b', 'mistral-7b', 'n3uronik-muse', 'glm-5.3-flash', 'gpt-oss-120b', 'minimax-m4', 'deepseek-v4.1-flash', 'mimo-v2.6-flash'].filter(small), []);
   });
 
   it('takes turns: the node asked least first, then the newest', () => {

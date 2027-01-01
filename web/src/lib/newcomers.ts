@@ -145,17 +145,26 @@ export const SOUND_OUT = 700;
 /** Models that think at length unless they are told not to. An answer here has room for so many words, and thinking takes them. */
 export const thinksLong = (model: string): boolean => /^(glm-5|kimi-k3|minimax-m|deepseek-v4|qwen4)/.test(model);
 
+/** A model with fewer parameters than this, in billions, is asked by whoever picks it, and not for a question that names
+ * none: that one is often the first somebody asks here, and its answer is what they take the network for. */
+export const ENOUGH_B = 7;
+/** Whether a model says in its name that it is smaller than that. One that says nothing about its size is not. */
+export function small(model: string): boolean {
+  const b = /(?:^|[^a-z0-9.])e?(\d+(?:\.\d+)?)b(?![a-z0-9])/i.exec(model);
+  return b ? Number(b[1]) < ENOUGH_B : /(?:^|[^a-z0-9])\d+m(?![a-z0-9])/i.test(model);
+}
+
 type Named = Omit<Listed, 'manifest'> & { manifest: { name?: string; models: readonly Model[] } | null };
 export type Outside = { address: string; name: string; model: string };
 
 /** The node one press on /try asks first: of the nodes other people run (`team` names ours) that are up, not cooling down
  * and priced within the press, the one whose turn it is (turnsOf), then the newest, with the cheapest model it can be
- * asked for. Null when there is none, and the rest of the network answers. */
+ * asked for that is not a small one. Null when there is none, and the rest of the network answers. */
 export function pickOutside(nodes: readonly Named[], trips: readonly Asked[], nowMs: number, team: readonly string[], coolingUntil: (address: string) => number = () => 0): Outside | null {
   const turn = turnsOf(trips);
   const ready = nodes.flatMap((e) => {
     if (team.includes(e.address) || !up(e) || coolingUntil(e.address) > nowMs) return [];
-    const [m] = (e.manifest?.models ?? []).filter((o) => askable(o, PRESS_IN, PRESS_OUT, PRESS_CAP_UNITS)).sort((x, y) => Number(x.price.output) - Number(y.price.output) || Number(x.price.input) - Number(y.price.input));
+    const [m] = (e.manifest?.models ?? []).filter((o) => askable(o, PRESS_IN, PRESS_OUT, PRESS_CAP_UNITS) && !small(o.id)).sort((x, y) => Number(x.price.output) - Number(y.price.output) || Number(x.price.input) - Number(y.price.input));
     return m ? [{ address: e.address, name: e.manifest?.name || e.address.slice(0, 6), model: m.id, at: Number(e.account.registeredAt) }] : [];
   });
   ready.sort((x, y) => turn(x.address) - turn(y.address) || y.at - x.at || (x.address < y.address ? -1 : 1));

@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Everyone** · The first answer somebody gets on orrerynode.com comes from a model that is up to it. A question for no model in particular goes to one with seven billion parameters or more, on a computer other people run when one is up, and a smaller one is asked by whoever picks it and by the site itself every six hours.
 - **Node** · A node keeps its name on orrerynode.com while it is off, and on orrerynode.com/run the lights that answer have their names written first. One that is there while its model turns every question away is no light, and says so.
 - **Node** · A node that was off is used again within two minutes of coming back. A router that reads the list from Solana seldom, as the one behind orrerynode.com does, asks the nodes that were off again in between, without another reading, and a new one gets its first paid question within the minute after. A node’s page says what that router saw last, twice a minute: on, off and since when, or on with a model server that doesn’t answer. `orrery providers` and `orrery doctor` name what the address of a node that is gone answered in its place.
 - **Everyone** · What an API key says about you has a row of its own on orrerynode.com/compare, next to Venice, AntSeed, Surplus and Chutes. Every cell about them was read again in their own documentation on December 31.
