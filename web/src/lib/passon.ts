@@ -47,8 +47,9 @@ export const SEALED_CAP_UNITS = 10_000n;
 export const OURS_CAP_UNITS = 20_000n;
 /** And for a picture ($0.025), whoever draws it: a node lists one price for each, whatever its size. */
 export const PICTURE_CAP_UNITS = 25_000n;
-/** The models that draw, of the ones looked at. */
-const DRAW: readonly string[] = ['krea-2-turbo'];
+/** The models that draw, of the ones looked at: the one on this site's own node, and the two a computer at home lists by
+ * itself (KNOWN_PAINTERS in node/src/provider/pictures.ts). */
+const DRAW: readonly string[] = ['krea-2-turbo', 'flux.1-schnell', 'sdxl-1.0'];
 export const draws = (model: string): boolean => DRAW.includes(model);
 /** The most one answer from this node may cost here. */
 export const capFor = (address: string, team: readonly string[], model?: string): bigint => (model !== undefined && draws(model) ? PICTURE_CAP_UNITS : team.includes(address) ? OURS_CAP_UNITS : SEALED_CAP_UNITS);

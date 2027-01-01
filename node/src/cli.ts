@@ -34,6 +34,7 @@ import { holderFirstLine, holderHoursNodeText, holderSlotsNote, holdersFirstNode
 import { estimateInputTokens, perMillion, usd } from './pricing.ts';
 import { frameMsFrom } from './provider/pace.ts';
 import { readProviderConfig } from './provider/config-file.ts';
+import { addPictures, APP_NAME, findPictureApp, painterOffers, picturesAdded, readerAmong } from './provider/pictures.ts';
 import { elsewhereLine, elsewhereLog, runsElsewhere } from './provider/elsewhere.ts';
 import { announceLine, LAN_PORT, lanAnsweredLine, lanFlag, lanLastAskedLine, lanLeaningLine, listensOnlyStatusLine } from './lan.ts';
 import { knowsSentence } from './known.ts';
@@ -184,6 +185,7 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
       --name <name> --upstream <url> --public-url <https address, if it has one> --through <node that carries it> --wallet <keypair.json> --config <file, default ~/.orrery/provider.json>
       --paid-by <site>: that site pays for the listing, if it offers to (orrerynode.com/run says whether one does now)
       --carry: lend this node’s address to nodes that have none, kept in its settings; --carry off ends that
+      --pictures [<url>]: ComfyUI or Stable Diffusion WebUI on this computer draws for the network too, paid by the picture. A chat model of yours reads each request first and turns down what must not be drawn
       --always-on: your computer keeps the node on by itself, after you close the window and after a restart (launchd on a Mac, systemd on Linux, Task Scheduler on Windows); --always-on off ends that
       --verbose: whole sentences in the window too, the way a log has them
   ${CLI} ask "<question>"         asks a model on the network and prints the answer: through your own router, or with no router, wallet or account when a site pays. Without a question it is a conversation, where /another asks another computer the same question
@@ -374,7 +376,7 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
   ${CLI} close <channel> --wallet <keypair.json>            start closing (the provider keeps a grace period)
   ${CLI} close <channel> --wallet <keypair.json> --finish   after the grace period: the rest comes back to you
   ${CLI} provider init [--notify <webhook url>|--notify-env <VAR>] [--no-holder-prices] [--slots <n> [--holder-slots <m>] [--keep-place <secs>]] [--holders-first <hours>] [--holders-only <model,...>] [--payment-inside-only]   find a local model server (Ollama, vLLM, llama.cpp, LM Studio, SGLang) and write provider.json; a webhook gets each payout as it lands
-      --upstream <url> --name <name> --public-url <url> --port <port, default ${PROVIDER_PORT}> --out <file> --force
+      --upstream <url> --name <name> --public-url <url> --port <port, default ${PROVIDER_PORT}> --pictures [<url>] --out <file> --force
   ${CLI} provider weights <folder> [--root <root>] [--json]   one root for all the files a model is served from, for "root" in its weights; anyone with the same files gets the same root
   ${CLI} provider burn    --config provider.json [--yes]   what your burn pledge owes now; with --yes, buy the network token with it and burn it
   ${CLI} provider check   --config provider.json [--json]   is this node ready to earn: model server, public address, listing, fee money, enclave, pledge
@@ -2553,6 +2555,12 @@ async function joinNetwork() {
     argv.splice(0, 2, 'provider', 'start');
   } else {
     sayOr(`this computer is set up as a node already: ${at}`, null);
+    if (has('pictures')) {
+      const where = flag('pictures'), cfg = JSON.parse(readFileSync(at, 'utf8')) as ProviderConfig, found = await findUpstream(cfg.upstream.baseUrl);
+      await addPictures(cfg, found, { at: where && !where.startsWith('--') ? where : undefined, pull: found.name === 'Ollama' });
+      writeFileSync(at, `${JSON.stringify(cfg, null, 2)}\n`);
+      console.log(folded(picturesAdded(cfg)));
+    }
     argv.splice(0, 1, 'provider', 'start');
     if (has('config')) argv.splice(argv.indexOf('--config'), 2);
   }
@@ -2788,13 +2796,18 @@ async function main() {
     // And --holders-only: models the server serves, by its name for them or their id on the network.
     const initHoldersOnly = has('holders-only') ? holdersOnlyModels(flag('holders-only'), found, !has('no-holder-prices')) : undefined;
     const through = flag('through') === undefined ? undefined : carrierUrl(flag('through')!);
-    const cfg = draftConfig(found, { listen: Number(flag('port')) || undefined, settleMint: mint().toBase58(), keepAwake: !has('no-keep-awake'), keepLoaded: !has('no-keep-loaded'), name: flag('name'), publicUrl: flag('public-url'), through, throughFixed: !carrierFound, rpcUrl: flag('rpc', process.env.ORRERY_RPC_URL), wallet: draftWallet({ asked: flag('wallet'), home: homeWallet, homeExists: existsSync(homeWallet), solanaExists: existsSync(expand(SOLANA_WALLET)) }), notify, holderPrices: !has('no-holder-prices'), slots: initSlots, holderSlots: initHolderSlots, holdersFirstUntil: initHoldersFirst, keepPlaceSecs: initKeepPlace, holdersOnly: initHoldersOnly, paymentInsideOnly: has('payment-inside-only') });
+    const cfg: ReturnType<typeof draftConfig> & Pick<ProviderConfig, 'pictures'> = draftConfig(found, { listen: Number(flag('port')) || undefined, settleMint: mint().toBase58(), keepAwake: !has('no-keep-awake'), keepLoaded: !has('no-keep-loaded'), name: flag('name'), publicUrl: flag('public-url'), through, throughFixed: !carrierFound, rpcUrl: flag('rpc', process.env.ORRERY_RPC_URL), wallet: draftWallet({ asked: flag('wallet'), home: homeWallet, homeExists: existsSync(homeWallet), solanaExists: existsSync(expand(SOLANA_WALLET)) }), notify, holderPrices: !has('no-holder-prices'), slots: initSlots, holderSlots: initHolderSlots, holdersFirstUntil: initHoldersFirst, keepPlaceSecs: initKeepPlace, holdersOnly: initHoldersOnly, paymentInsideOnly: has('payment-inside-only') });
+    // A program that draws on this computer too, when its owner said so: each of its requests is read by a chat model first.
+    const where = flag('pictures'), at = where && !where.startsWith('--') ? where : undefined;
+    const draws = has('pictures') ? await addPictures(cfg, found, { at, pull: found.name === 'Ollama' }) : await findPictureApp();
     writeFileSync(out, `${JSON.stringify(cfg, null, 2)}\n`);
     if (!inWindow()) console.log(`found ${found.name} at ${found.baseUrl} with ${found.models.length} model${found.models.length === 1 ? '' : 's'}: ${found.models.slice(0, 6).join(', ')}${found.models.length > 6 ? ', …' : ''}`);
     const emb = found.models.filter(isEmbeddingModel);
     if (emb.length) console.log(`${emb.join(', ')} ${emb.length === 1 ? 'is an embedding model' : 'are embedding models'}: listed for /v1/embeddings, priced on input tokens only ($0.02 per million to start)`);
     const rer = found.models.filter(isRerankModel);
     if (rer.length) console.log(`${rer.join(', ')} ${rer.length === 1 ? 'is a reranker' : 'are rerankers'}: listed for /v1/rerank, priced on input tokens only ($0.02 per million to start); your model server answers /rerank`);
+    if (cfg.pictures) console.log(picturesAdded(cfg));
+    else if (draws && readerAmong(found.models) && painterOffers(draws, '').length) console.log(`${APP_NAME[draws.app]} is running on this computer as well. With --pictures it draws for the network too, paid by the picture`);
     const painters = found.models.filter(isImageModel);
     if (painters.length) console.log(`${painters.join(', ')} ${painters.length === 1 ? 'is an image model' : 'are image models'}: listed for /v1/images/generations, each image billed as 1,000 output tokens ($0.003 an image to start); your model server answers /images/generations`);
     const voices = found.models.filter(isSpeechModel);
