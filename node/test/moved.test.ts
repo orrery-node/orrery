@@ -189,7 +189,10 @@ describe('the page a link opens', () => {
     assert.match(ask, /if \(secret && !sure && taken\.current\) return setLinked\(secret\), null;/);
     assert.match(ask, /taken\.current = !!run \|\| busy \|\| !!file \|\| opening;/, 'a file that is being read is something too');
     assert.ok(ask.indexOf("finder()]);\n      const text = await fetched(secret)") > 0);
-    assert.match(ask, /if \(e\.t === 'paid'\) \{ settled = true; if \(keys\.current\?\.using\) off = keys\.current\.answered\(\); else book\.current\?\.answered\(\); \}\n        if \(!here\(\)\) return;/, 'an answer that is still coming does not land in the talk that was opened');
+    const coming = ask.slice(ask.indexOf("if (e.t === 'paid')"));
+    assert.match(coming, /^if \(e\.t === 'paid'\) \{ settled = true; if \(keys\.current\?\.using\) off = keys\.current\.answered\(\); else book\.current\?\.answered\(\); \}\n/, 'what was paid for is counted whether or not it is still on the page');
+    const left = coming.indexOf('\n        if (!here()) return;\n'), shown = coming.search(/\bset[A-Z]\w*\(/);
+    assert.ok(left > 0 && left < shown, 'an answer that is still coming does not land in the talk that was opened');
     assert.match(src('components/TryBox.tsx'), /A talk that comes with it takes the place of what is on this page/);
     const had = globalThis.DecompressionStream, asked: string[] = [], get = (async (u: string) => (asked.push(u), new Response('{"box":"AAA'))) as unknown as typeof fetch;
     try {
