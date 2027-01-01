@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import type { AtHand } from '@/lib/allowance';
+import { DREW } from '@/lib/gallery';
 import { brought, draw, MOST_WORDS, SHAPES, type Drawn, type Shape } from '@/lib/draw';
 import { payer, PictureKey } from '@/lib/keydraw';
 import type { OpensAWallet } from '@/lib/walletkey';
@@ -63,6 +64,7 @@ export default function DrawBox() {
       setMade((m) => [{ ...d, url, words: w, shape, box: sealed, ...(takes ? { paid: takes } : {}) }, ...m]);
       setAt(0);
       look();
+      window.dispatchEvent(new CustomEvent(DREW, { detail: d.mark }));
     } catch (e) {
       if ((e as { status?: number }).status === 429 && !takes) setDry(true);
       setError((e as Error).message);

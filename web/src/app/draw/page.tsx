@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import DrawBox from '@/components/DrawBox';
 import Elsewhere from '@/components/Elsewhere';
+import Gallery from '@/components/Gallery';
 import { Mark } from '@/components/Mark';
 import { CopyButton } from '@/components/parts';
 import { NAME } from '@/brand';
@@ -61,6 +62,8 @@ export default function DrawPage() {
         <p className="d-lead">Say what the picture should show. Your browser seals the words to the computer that draws, the picture comes back sealed, and it opens here. No account, no wallet, nothing to install.</p>
 
         <DrawBox />
+
+        <Gallery />
 
         <section className="scam__looks" aria-label="Who learns what">
           <h2><span className="lead">Who asked, and what for.</span> Two halves, kept apart.</h2>

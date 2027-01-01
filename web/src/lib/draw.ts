@@ -1,5 +1,6 @@
 // A picture drawn by a computer that isn't told who asked. What to draw is sealed in this browser, in the same box as any
 // typed question, and the picture comes back sealed and is opened here. This site learns that somebody had one drawn.
+import { fingerprint } from './gallery.ts';
 import type { PictureKey } from './keydraw.ts';
 import { eachLine, type LiveEvent } from './live.ts';
 import type { SealTo } from './passon.ts';
@@ -31,7 +32,7 @@ let along = '';
 /** Taken from one page to the other in this tab’s memory: an address would put it into the browser’s history. */
 export const toTheDrawing = (words: string): void => { along = words; };
 export const brought = (): string => { const w = along; along = ''; return w; };
-export type Drawn = { bytes: Uint8Array<ArrayBuffer>; type: string; /** Of the file. */ ext: string; by: string; address: string; outside: boolean; model: string; cost: string | null; ms: number };
+export type Drawn = { bytes: Uint8Array<ArrayBuffer>; type: string; /** Of the file. */ ext: string; by: string; address: string; outside: boolean; model: string; cost: string | null; ms: number; /** The fingerprint of the sealed picture, by which its tile is found on the wall (lib/gallery). */ mark: string };
 
 type Fetch = (url: string, init: { method: string; headers: Record<string, string>; body: string; signal?: AbortSignal }) => Promise<Response>;
 
@@ -74,20 +75,20 @@ export async function draw(words: string, shape: Shape, on: (e: { by: string; /*
     const seal = await sealTo(n, { model: n.model, prompt: words, n: 1, aspect_ratio: SHAPES.find((s) => s.k === shape)!.ratio, output_format: 'jpeg', response_format: 'b64_json' });
     on({ by: n.name, box: seal.box });
     const asked = { sealed: { to: n.address, model: n.model, epk: seal.epk, ...(seal.kem ? { kem: seal.kem } : {}), box: seal.box }, ...(i < nodes.length - 1 ? { more: true } : {}) };
-    const it: { got: ReturnType<typeof pictureIn>; cost: string | null; paid: boolean; broke: boolean } = { got: null, cost: null, paid: false, broke: false };
+    const it: { got: ReturnType<typeof pictureIn>; line: string; cost: string | null; paid: boolean; broke: boolean } = { got: null, line: '', cost: null, paid: false, broke: false };
     try {
       const r = key ? await key.send(n.answers ?? 1, asked, post) : await post(asked);
       if (!r.ok || !r.body) throw new NoPicture(await said(r), r.status);
       await eachLine(r.body, async (line) => {
         const e = JSON.parse(line) as LiveEvent;
-        if (e.t === 'box') it.got ??= pictureIn(await seal.open(e.d));
+        if (e.t === 'box') { if (!it.got && (it.got = pictureIn(await seal.open(e.d)))) it.line = e.d; }
         else if (e.t === 'paid') { it.cost = e.cost; it.paid = true; }
         else if (e.t === 'error') { failed = e.error; it.broke = true; }
       });
     } finally {
       key?.over(it.paid);
     }
-    if (it.got) return { ...it.got, by: n.name, address: n.address, outside: n.outside, model: n.model, cost: it.cost, ms: Date.now() - t0 };
+    if (it.got) return { ...it.got, by: n.name, address: n.address, outside: n.outside, model: n.model, cost: it.cost, ms: Date.now() - t0, mark: await fingerprint(it.line) };
     if (!it.broke) failed = `${n.name} sent no picture back. Try again.`;
   }
   throw new Error(failed);

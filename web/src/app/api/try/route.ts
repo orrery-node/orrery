@@ -32,6 +32,7 @@ import { TEAM_NODES } from '@/lib/genesis-rows';
 import { ORRERY_FACTS } from '@/lib/facts';
 import { eachLine, wordsIn, type LiveEvent } from '@/lib/live';
 import { BOX_HEADER, inTheBox } from '@/lib/onpage';
+import { goingBy, Wall } from '@/lib/gallery';
 import { newcomerHeaders, pickOutside, PRESS_OUT, pressHeaders, thinksLong, waitsOf } from '@/lib/newcomers';
 import { signCard } from '@/lib/card';
 import { capFor, DAY_CAP, draws, dueFor, isFile, isLarge, isPicture, listens, LONGEST, OURS_CAP_UNITS, passOn, readSealed, sealable, whoDraws, whoListens, writers, type Passer, type Tools } from '@/lib/passon';
@@ -171,6 +172,8 @@ const FILES_AT_ONCE = 2;
 /** Whose recordings are being written down. Somebody who stopped one and began again has two of them. */
 const tapes: string[] = [];
 const TAPES_AT_ONCE = 4;
+/** The fingerprints of the last pictures that came through, for the page that had them drawn (lib/gallery). */
+const wall = new Wall();
 /** Pictures that are being drawn right now. */
 let drawing = 0;
 const PICTURES_AT_ONCE = 3;
@@ -239,7 +242,9 @@ async function sealed(req: Request, given: unknown, pass: unknown, more: unknown
       let how: Away | Awaited<ReturnType<typeof passOn>> = typeof place === 'string' ? place : 'missed';
       try {
         if (how !== 'left' && typeof place === 'string') say({ t: 'error', error: how === 'busy' ? `${nameOf(d, s.to, '')} has other questions to answer first.` : `${nameOf(d, s.to, '')} did not answer.` });
-        if (typeof place !== 'string') how = await passOn(d as unknown as Passer, tools, s, say, { team: TEAM_NODES, turnedAway: (address, m) => d.notNow.turnedAway(address, m, file, isPicture(s) && !voice, voice), from: page(req) ? 'browser' : 'terminal', more: more === true, purse: pass === undefined ? purse : club!.purse() });
+        const by = drawn ? goingBy(say) : null;
+        if (typeof place !== 'string') how = await passOn(d as unknown as Passer, tools, s, by?.say ?? say, { team: TEAM_NODES, turnedAway: (address, m) => d.notNow.turnedAway(address, m, file, isPicture(s) && !voice, voice), from: page(req) ? 'browser' : 'terminal', more: more === true, purse: pass === undefined ? purse : club!.purse() });
+        if (by && how === 'answered') { const mark = await by.mark(); if (mark) wall.hang(mark); }
         // It cost as much as ten, so it is counted as ten.
         if (how === 'long') { said.set(ip, Array.from({ length: ASKS.said }, () => Date.now())); how = 'answered'; }
         const again = together ? sets.done(ip, set, s.model, how === 'answered' || how === 'over') : 1;
@@ -397,6 +402,7 @@ function cardOf(d: Demo, prompt: string, answer: string, trip: Demo['router']['t
 }
 
 export async function GET(req: Request) {
+  if (new URL(req.url).searchParams.has('hung')) return json(200, { hung: wall.hung });
   const d = await demo();
   if (!d) return json(200, { online: false });
   sweepIfDue();
