@@ -34,7 +34,7 @@ export const CHANGED: Record<string, string> = {
   '/integrations': '2026-12-27T11:54Z',
   '/bill': '2026-12-26T13:36Z',
   '/burn': '2026-12-26T13:36Z',
-  '/docs': '2027-01-01T02:27Z',
+  '/docs': '2027-01-01T02:36Z',
   '/roadmap': '2027-01-01T02:08Z',
-  '/changelog': '2027-01-01T02:27Z',
+  '/changelog': '2027-01-01T02:36Z',
 };
