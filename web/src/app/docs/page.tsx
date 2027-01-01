@@ -7,6 +7,7 @@ import { ASKS, BOXES_USD, DAY_USD, LARGEST_USD, PAID_USD, PROGRAMS_USD, SPOKEN_U
 import { MOST_SECONDS } from '@/lib/hear';
 import { ONE_TAG } from '@/lib/onpage';
 import { FOR_CLAUDE, FOR_JSON } from '@/lib/agents';
+import { IN_CURSOR, IN_VSCODE } from '@/lib/install';
 import { AGENT_PY, ASK_LINE, DESK_HTML, FREE_ROUTER, PY_SWAP } from '@/lib/askline';
 import Elsewhere from '@/components/Elsewhere';
 import AskDocs from '@/components/AskDocs';
@@ -560,6 +561,7 @@ export default function Docs() {
           <Code lang="bash" copy>{FOR_CLAUDE}</Code>
           <p>Cursor, Claude Desktop and other MCP clients take the same as JSON:</p>
           <Code lang="json" copy>{FOR_JSON}</Code>
+          <p>Cursor and VS Code also add it in one click, without a folder: <a href={IN_CURSOR}>add to Cursor</a>, <a href={IN_VSCODE}>add to VS Code</a>. The editor shows you the command first.</p>
           <p>The agent gets three tools. <code>ask</code> seals a question on your computer to the node that answers, and the site named with <code>--paid-by</code> carries the box and pays. <code>models</code> lists what that site pays for. <code>files</code> lists the folder you named, names and sizes only. When the agent puts a name into <code>ask</code>, your computer reads that file and seals it into the question. The agent gets the answer and never sees the file. <Link href="/agents">See it through everybody&apos;s eyes</Link></p>
           <p>Nothing outside the folder is read, and nothing whose name starts with a dot. A text file is read as it is. The words of a PDF and of a Word file are too, on your computer, and an email saved as an <code>.eml</code> file, with what the addresses in it give away. A question with its file can be as long as the site carries, which is 16,384 bytes on this one and 4,096 on a desk unless its owner raised that. The parts of a longer file closest to the question go, and the agent is told how much of it that was; it can also name a part itself with <code>lines</code>. It can ask about a contract that came back changed: it names the version before in <code>was</code>, and your computer finds the words that were taken out and put in, and the model reads them on top of the newer version. Leave <code>--files</code> out and the agent just asks. In front of your own router, <code>orrery mcp --files &lt;folder&gt;</code> does the same with a file of up to 1 MB, and with <code>--private</code> only an enclave your router verified can read it.</p>
           <p>The agent can ask about everything in that folder at once, without knowing which file says it: it puts <code>.</code> in <code>folder</code>, or the name of a folder inside it. Your computer reads and searches every paper in there, up to two thousand, and only the parts closest to the question are sealed and sent, each file under a number. The answer names the files each thing is from, so the agent can go on with one of them, and under it stands what was searched, what went and what could not be read. What was read stays in the memory of the server while it runs and is written nowhere.</p>

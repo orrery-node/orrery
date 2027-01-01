@@ -5,6 +5,7 @@ import { BOX_BYTES } from '../src/ask.ts';
 import { MOST_ASKED, MOST_BYTES } from '../src/shelf.ts';
 import { BOX, CLAUSE, EYES, FILE, FOR_CLAUDE, FOR_CODEX, FOR_JSON, RUN, SEES } from '../../web/src/lib/agents.ts';
 import { eyesAt, lay } from '../../web/src/lib/eyes.ts';
+import { ADDS, IN_CURSOR, IN_VSCODE } from '../../web/src/lib/install.ts';
 
 const read = (path: string) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
 const page = read('web/src/app/agents/page.tsx').replace(/\s+/g, ' ');
@@ -48,6 +49,20 @@ describe('/agents shows one file as each party sees it', () => {
     for (const flag of FOR_CLAUDE.match(/ --[a-z-]+/g)!) assert.ok(help.includes(flag.trim()), `${flag.trim()} is an option of orrery`);
     const docs = read('web/src/app/docs/page.tsx');
     assert.match(docs, /import \{ FOR_CLAUDE, FOR_JSON \} from '@\/lib\/agents'/);
+  });
+
+  it('adds the same command in one click, in the form each editor reads', () => {
+    const cursor = new URL(IN_CURSOR), inside = cursor.searchParams.get('config')!;
+    assert.deepEqual([cursor.protocol, cursor.host, cursor.pathname, cursor.searchParams.get('name')], ['cursor:', 'anysphere.cursor-deeplink', '/mcp/install', 'orrery']);
+    // Nothing in it needs escaping, so a link that is escaped once more on its way still says the same.
+    assert.match(inside, /^[A-Za-z0-9]+$/);
+    assert.ok(IN_CURSOR.endsWith(inside));
+    const given = JSON.parse(Buffer.from(inside, 'base64').toString('utf8')), code = JSON.parse(decodeURIComponent(IN_VSCODE.slice('vscode:mcp/install?'.length)));
+    assert.deepEqual(code, { name: 'orrery', ...given });
+    assert.equal([given.command, ...given.args].join(' '), ADDS);
+    const args = JSON.parse(FOR_JSON).mcpServers.orrery;
+    assert.deepEqual([given.command, ...given.args], [args.command, ...args.args.slice(0, args.args.indexOf('--files'))]);
+    for (const at of ['IN_CURSOR', 'IN_VSCODE']) for (const p of ['agents', 'docs']) assert.ok(read(`web/src/app/${p}/page.tsx`).includes(`href={${at}}`), `${at} on /${p}`);
   });
 
   it('never says the file stays unread: the node that answers reads it', () => {

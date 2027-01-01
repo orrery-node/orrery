@@ -6,6 +6,7 @@ import { Mark } from '@/components/Mark';
 import { Arrow, CopyButton, NavGround } from '@/components/parts';
 import { NAME, NPM_URL, REPO_URL, X_URL } from '@/brand';
 import { BOX, FILE, FILE_NAME, FOR_CLAUDE, FOR_CODEX, FOR_JSON, RUN, SEES } from '@/lib/agents';
+import { ADDS, IN_CURSOR, IN_VSCODE } from '@/lib/install';
 import { LONGEST } from '@/lib/passon';
 import '../onchain/onchain.css';
 import './agents.css';
@@ -92,8 +93,16 @@ export default function Agents() {
 
         <section className="onc__part" id="connect">
           <h2><span className="lead">One line connects it.</span> Then ask your agent about a file by name.</h2>
-          <p className="onc__note">Put your own folder at the end.</p>
+          <p className="onc__note">The first needs no folder. In the others, put your own at the end.</p>
           <div className="agt__clients">
+            <div>
+              <h3>Cursor and VS&nbsp;Code, in one click</h3>
+              <div className="agt__one">
+                <p className="agt__press"><a href={IN_CURSOR} className="pill pill--gray">Add to Cursor</a><a href={IN_VSCODE} className="pill pill--gray">Add to VS Code</a></p>
+                <p>Your agent gets a private model to ask. The editor shows you the command before it adds it: <code>{ADDS}</code></p>
+                <p>It needs Node.js 22 or newer. If nothing opens, Cursor takes the JSON at the bottom, and VS&nbsp;Code takes this command under <code>MCP: Add Server</code>.</p>
+              </div>
+            </div>
             {CLIENTS.map((c) => (
               <div key={c.name}>
                 <h3>{c.name}</h3>
