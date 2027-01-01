@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { readFileSync } from 'node:fs';
-import { inSeconds, small, pickOutside, PRESS_CAP_UNITS, PRESS_OUT, pressHeaders, turnsOf, waitsOf } from '../../web/src/lib/newcomers.ts';
+import { inSeconds, newcomersToAsk, small, pickOutside, PRESS_CAP_UNITS, PRESS_OUT, pressHeaders, turnsOf, unfiltered, waitsOf } from '../../web/src/lib/newcomers.ts';
 import { eachLine, wordsIn } from '../../web/src/lib/live.ts';
 import { attachWords, questionsFor } from '../../web/src/lib/attach.ts';
 import { FILE_QUESTIONS, MAIL_QUESTIONS, QUESTIONS } from '../../web/src/lib/questions.ts';
@@ -27,6 +27,18 @@ describe('one press on /try', () => {
     assert.deepEqual(pickOutside([node('A', 1, [tiny]), node('B', 2, [three, eight])], [], now, []), { address: 'B', name: 'B name', model: 'llama3.1-8b' });
     assert.deepEqual(['qwen2.5-0.5b-instruct', 'llama3.2-3b', 'gemma-3-4b-it', 'gemma-4-e4b', 'smollm2-135m', 'qwen/qwen3-1.7b'].filter((m) => !small(m)), []);
     assert.deepEqual(['llama3.1-8b', 'qwen3.6-35b-a3b', 'qwen3-14b', 'mistral-7b', 'n3uronik-muse', 'glm-5.3-flash', 'gpt-oss-120b', 'minimax-m4', 'deepseek-v4.1-flash', 'mimo-v2.6-flash'].filter(small), []);
+  });
+
+  it('goes to a model as its makers left it, and to one without its refusals when somebody picks that', () => {
+    const plain = { ...muse, id: 'qwen3.8-27b' }, bare = { ...chat, id: 'qwen3.8-27b-abliterated' };
+    assert.deepEqual(pickOutside([node('A', 1, [bare, plain])], [], now, []), { address: 'A', name: 'A name', model: 'qwen3.8-27b' }, 'the cheaper one is passed over');
+    assert.equal(pickOutside([node('A', 1, [bare])], [], now, []), null, 'the rest of the network answers');
+    // This site\u2019s own question goes to the plain one too, and a node that has no other still gets it.
+    const own = (models: typeof plain[]) => newcomersToAsk([node('A', 1, models)], [], now, now - 60_000).map((n) => n.model);
+    assert.deepEqual([own([bare, plain]), own([bare])], [['qwen3.8-27b'], ['qwen3.8-27b-abliterated']]);
+    assert.deepEqual(['Qwen3-8B-Uncensored', 'llama-3.3-70b-instruct-abliterated', 'gemma-4-27b-heretic', 'mistral-7b-unfiltered'].filter((m) => !unfiltered(m)), []);
+    assert.deepEqual(['llama3.1-8b', 'qwen3.8-27b', 'gpt-oss-120b', 'glm-5.4', 'kimi-k3.1-pro', 'minimax-m4', 'hermes-4-70b', 'mimo-v2.6-flash'].filter(unfiltered), []);
+    assert.match(src('lib/passon.ts'), /model === null \? !unfiltered\(x\.id\) : x\.id === model/, 'nor does a photo or a file nobody named a model for');
   });
 
   it('takes turns: the node asked least first, then the newest', () => {

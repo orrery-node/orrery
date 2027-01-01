@@ -4,7 +4,7 @@
 // for: which node, which model, how many tokens. It never holds a key that opens a question or an answer.
 //   `D` is the router the site runs (lib/demo). Its functions come in from the caller, so the rehearsal can hand over its own.
 import type { LiveEvent } from './live.ts';
-import { askable, billions, ENOUGH_B, PHOTO_OUT, pickOutside, PRESS_CAP_UNITS, PRESS_IN, PRESS_OUT, SOUND_OUT, turnsOf } from './newcomers.ts';
+import { askable, billions, ENOUGH_B, PHOTO_OUT, pickOutside, PRESS_CAP_UNITS, PRESS_IN, PRESS_OUT, SOUND_OUT, turnsOf, unfiltered } from './newcomers.ts';
 import { FROM_HEADER, markIn, placeOf } from './place.ts';
 import type { Purse } from './holderday.ts';
 import { charsOf, LONG_BYTES, PHOTO_BYTES, QUESTION_BYTES, type SealKey } from './sealbox.ts';
@@ -115,7 +115,7 @@ export async function writers(d: Passer, t: Tools, o: Pick<Asking, 'team' | 'now
   const size = (m: Offer): number => (m.id === o.first ? Infinity : billions(m.id) ?? ENOUGH_B), wrote = new Set((d.router.trips as Timed[]).filter((x) => x.ttftMs != null && x.kind !== 'image').map((x) => x.provider));
   const last = (e: Entry) => Number(o.team.includes(e.address)), idle = (e: Entry) => Number(!wrote.has(e.address));
   const picks = d.registry.usable().filter((e) => answers(e, o)).sort((x, y) => last(x) - last(y) || idle(x) - idle(y)).flatMap((e): Picked[] => {
-    const [m] = (e.manifest?.models ?? []).filter((x) => [QUESTION_BYTES, LONG_BYTES].every((n) => fits(x, o.team.includes(e.address), n)) && hasRoom(x, QUESTION_BYTES) && size(x) >= WRITES_B).sort((x, y) => size(y) - size(x));
+    const [m] = (e.manifest?.models ?? []).filter((x) => [QUESTION_BYTES, LONG_BYTES].every((n) => fits(x, o.team.includes(e.address), n)) && hasRoom(x, QUESTION_BYTES) && size(x) >= WRITES_B && (x.id === o.first || !unfiltered(x.id))).sort((x, y) => size(y) - size(x));
     return m ? [{ e, model: m.id }] : [];
   });
   const places = new Set<string>();
@@ -184,7 +184,7 @@ type Timed = { provider: string; ttftMs?: number; kind?: string };
 function forFile(d: Passer, nodes: readonly Entry[], model: string | null, bytes: number, { team, blind, small, sound = false }: Asking): Picked[] {
   const turn = turnsOf(d.router.trips as Timed[]), tight = (m: Offer) => Number(!hasRoom(m, bytes)), photo = bytes === PHOTO_BYTES;
   const picks = nodes.flatMap((e) => (e.manifest?.models ?? [])
-    .filter((x) => (model === null || x.id === model) && fits(x, team.includes(e.address), bytes, sound) && !(small && isLarge(x)) && !(photo && blind?.(e.address, x.id)))
+    .filter((x) => (model === null ? !unfiltered(x.id) : x.id === model) && fits(x, team.includes(e.address), bytes, sound) && !(small && isLarge(x)) && !(photo && blind?.(e.address, x.id)))
     .sort((x, y) => tight(x) - tight(y) || Number(x.price.output) - Number(y.price.output)).slice(0, photo ? 2 : 1)
     .map((m) => ({ e, model: m.id, tight: tight(m) })));
   return picks.sort((x, y) => x.tight - y.tight || Number(team.includes(x.e.address)) - Number(team.includes(y.e.address)) || turn(x.e.address) - turn(y.e.address));
