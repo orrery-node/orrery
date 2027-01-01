@@ -27,6 +27,10 @@ export const ANSWER_TOKENS = 400;
 /** The longest question a site carries, in bytes, and the longest answer it pays for, in tokens. */
 export type Longest = { question: number; answer: number };
 export const USUAL: Longest = { question: BOX_BYTES, answer: ANSWER_TOKENS };
+/** What a site answers when a question with the same answer of a key is being answered right now: that one may still be good. */
+export const BUSY = 423;
+/** As many of those as one question goes past. */
+const MOST_BUSY = 20;
 /** How long a site may stay silent in the middle of an answer. */
 const SILENT_MS = 75_000;
 /** How long Solana may take to say whose key it is. */
@@ -300,18 +304,25 @@ async function post(o: Through, body: unknown): Promise<Response> {
 /** Sends a sealed question, with a pass beside it as long as there are any. One the site has had already is let go of.
  * `more`: there is another node to seal it to, so the site need not wait long for one that is slow to begin. */
 async function carried(o: Through, sealed: unknown, more: boolean): Promise<{ r: Response; used: SentPass | null }> {
-  for (;;) {
-    let used = o.pass?.next() ?? null;
-    if (!used && o.pass?.renew) {
-      await o.pass.renew().catch((e: Error) => { throw new SiteSaid(e.message, 403); });
-      used = o.pass.next();
+  // Another computer with the same key is asking with these: kept aside until this question is on its way.
+  const busy: SentPass[] = [];
+  try {
+    for (;;) {
+      let used = o.pass?.next() ?? null;
+      if (!used && o.pass?.renew) {
+        await o.pass.renew().catch((e: Error) => { throw new SiteSaid(e.message, 403); });
+        used = o.pass.next();
+      }
+      try {
+        return { r: await post(o, { sealed, ...(more ? { more } : {}), ...(used ? { pass: used } : {}) }), used };
+      } catch (e) {
+        if (used && o.pass!.back && e instanceof SiteSaid && e.status === BUSY && busy.length < MOST_BUSY) { busy.push(used); continue; }
+        if (!used || !(e instanceof SiteSaid) || e.status !== 409) { if (used) o.pass!.back?.(used); throw e; }
+        if (o.pass!.gone) o.pass!.gone(used); else o.pass!.spent(used);
+      }
     }
-    try {
-      return { r: await post(o, { sealed, ...(more ? { more } : {}), ...(used ? { pass: used } : {}) }), used };
-    } catch (e) {
-      if (!used || !(e instanceof SiteSaid) || e.status !== 409) { if (used) o.pass!.back?.(used); throw e; }
-      if (o.pass!.gone) o.pass!.gone(used); else o.pass!.spent(used);
-    }
+  } finally {
+    for (const p of busy) o.pass!.back!(p);
   }
 }
 

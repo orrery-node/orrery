@@ -14,7 +14,7 @@ import type { SentPass } from './holderday.ts';
 import { base58, fromBase58, SOLANA_MAINNET, type StandardWallet, type WalletAccount } from './walletpay.ts';
 
 export type Pack = { answers: number; usd: string };
-export type OnSale = { key: string; charge: string; packs: Pack[] };
+export type OnSale = { key: string; charge: string; packs: Pack[]; /** What its answers can come from right now. */ models?: string[] };
 export type NewKey = { line: string; answers: number };
 
 const AT_A_TIME = 50, ORDER = 2n ** 252n + 27742317777372353535851937790883648493n;

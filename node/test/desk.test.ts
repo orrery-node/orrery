@@ -883,13 +883,54 @@ describe('a desk that charges for an answer', () => {
     assert.deepEqual([book.left(), asked()], [48, 2]);
   });
 
+  it('goes past an answer of a key another computer is asking with right now, and keeps it', async () => {
+    const n = await node('Attic Mac'), b = bank(), prepaid = new Prepaid({ secret: new Uint8Array(32).fill(3), dir: mkdtempSync(join(tmpdir(), 'orrery-keys-')), charge: b.charge, log: () => undefined });
+    const d = await open([n], { charge: b.charge, prepaid }), site = deskAt(d.at), get: Get = (u, i) => fetch(u, i), key = newKey(site.host, 50), shelf = new KeyShelf(null);
+    const { passes } = await signedFor(key, site, (await keysAt(site, get))!, get, purseOf(Keypair.generate(), { most: 500_000n }).forOne()), used = () => d.held.filter(Boolean).map((h) => (JSON.parse(h) as { pass?: { i: string } }).pass?.i).filter(Boolean);
+    shelf.keep(key, { line: keyLine(key), at: '2026-12-28T00:00:00.000Z', passes });
+    const book = new KeyBook(key, site, get, shelf), once = () => askSite({ site, question: QUESTION, listedKey: chain([n]), get, pass: book });
+    for (const p of passes.slice(0, 2)) assert.equal(await prepaid.take({ ...p, paid: true } as never), true);
+    assert.equal((await once()).answer, WORDS.join(''));
+    assert.deepEqual([used(), book.left()], [passes.slice(0, 3).map((p) => p.i), 49]);
+    for (const p of passes.slice(0, 2)) prepaid.back({ ...p, paid: true });
+    await once();
+    assert.deepEqual([used().at(-1), book.left()], [passes[0].i, 48], 'nobody answered with that one, so it is good again');
+    // With nothing else left it says so, and lets go of none.
+    shelf.keep(key, { line: keyLine(key), at: '2026-12-28T00:00:00.000Z', passes: [passes[1]] });
+    await prepaid.take({ ...passes[1], paid: true } as never);
+    await assert.rejects(once(), /all being asked for right now\. Try again in a moment/);
+    assert.equal(book.left(), 1);
+  });
+
+  it('sells no key for a while to who sent payments that failed on Solana, since the desk paid their fee', async () => {
+    const n = await node('Attic Mac'), b = bank({ fails: true }), prepaid = new Prepaid({ secret: new Uint8Array(32).fill(3), dir: mkdtempSync(join(tmpdir(), 'orrery-keys-')), charge: b.charge, log: () => undefined });
+    const d = await open([n], { charge: b.charge, prepaid }), site = deskAt(d.at), get: Get = (u, i) => fetch(u, i), buys = async () => signedFor(newKey(site.host, 50), site, (await keysAt(site, get))!, get, purseOf(Keypair.generate(), { most: 500_000n }).forOne());
+    for (let i = 0; i < 2; i++) await assert.rejects(buys(), /The payment failed on Solana\. Buy it again with a new payment/);
+    const looked = b.looked;
+    await assert.rejects(buys(), /Payments from this address did not go through/);
+    assert.equal(b.looked, looked);
+    assert.equal(d.logged.filter((l) => /a payment for a key failed on Solana/.test(l)).length, 2);
+  });
+
+  it('names the models a key can be used with, and says it plainly of one that costs more', async () => {
+    const n = await node('Attic Mac'), dear = await node('Cellar Box', { models: ['huge'], price: { input: 3_000_000, output: 90_000_000 } }), b = bank(), prepaid = new Prepaid({ secret: new Uint8Array(32).fill(3), dir: mkdtempSync(join(tmpdir(), 'orrery-keys-')), charge: b.charge, log: () => undefined });
+    const d = await open([n, dear], { charge: b.charge, prepaid }), site = deskAt(d.at), get: Get = (u, i) => fetch(u, i), key = newKey(site.host, 50);
+    assert.deepEqual(((await (await fetch(`${d.at}/api/key`)).json()) as { models: string[] }).models, ['muse']);
+    const { passes } = await signedFor(key, site, (await keysAt(site, get))!, get, purseOf(Keypair.generate(), { most: 500_000n }).forOne()), pass = { ...passes[0], paid: true };
+    const r = await post(d.at, { sealed: { to: dear.address, model: 'huge', ...(await sealedTo(dear, 'huge')) }, pass });
+    assert.match(await r.text(), /A long answer of this model costs more than is paid for one here\. Pick another model\./);
+    assert.deepEqual([dear.asked.length, await prepaid.take(pass as never)], [0, true], 'and that answer is still on the key');
+  });
+
   it('stops looking at numbers from one visitor who keeps sending used ones', async () => {
     const n = await node('Attic Mac'), b = bank(), prepaid = new Prepaid({ secret: new Uint8Array(32).fill(3), dir: mkdtempSync(join(tmpdir(), 'orrery-keys-')), charge: b.charge, log: () => undefined });
     const d = await open([n], { charge: b.charge, prepaid }), site = deskAt(d.at), get: Get = (u, i) => fetch(u, i), key = newKey(site.host, 50);
     const { passes } = await signedFor(key, site, (await keysAt(site, get))!, get, purseOf(Keypair.generate(), { most: 500_000n }).forOne()), sealed = { to: n.address, model: 'muse', ...(await sealedTo(n)) };
     const looked: unknown[] = [], take = prepaid.take.bind(prepaid);
     prepaid.take = async (v) => { looked.push(v); return take(v); };
-    assert.equal((await post(d.at, { sealed, pass: { ...passes[0], paid: true } })).status, 200);
+    const first = await post(d.at, { sealed, pass: { ...passes[0], paid: true } });
+    assert.match(await first.text(), /"t":"paid"/);
+    assert.equal(first.status, 200);
     const again = async (k: number) => (await Promise.all(Array.from({ length: k }, () => post(d.at, { sealed, pass: { ...passes[0], paid: true } })))).map((r) => r.status);
     const all: number[] = [];
     for (let i = 0; i < 20; i++) all.push(...(await again(10)));

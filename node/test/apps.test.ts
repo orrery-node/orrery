@@ -103,6 +103,18 @@ describe('an app that asks with its user’s answers', () => {
     await assert.rejects(ai.ask('One more?'), (e: Error & { code?: string }) => e.code === 'empty' && /none of your answers left/.test(e.message));
   });
 
+  it('keeps one that a terminal is asking with right now, and asks with another', async () => {
+    const site = await appSite(), me = await person(site), { app, store } = await page(site, { allow: me.yes() }), ai = await app.connect({ answers: 2 }), held = () => (JSON.parse(store.m.get('orrery.answers/1') ?? '[]') as { i: string; o: string }[]);
+    const [one] = held();
+    await site.desk.take({ ...one, paid: true });
+    assert.equal((await ai.ask('Who pays?')).answer, 'A payment channel.');
+    assert.deepEqual(held().map((p) => p.i), [one!.i]);
+    await assert.rejects(ai.ask('And now?'), (e: Error & { code?: string }) => e.code === 'empty');
+    site.desk.back({ ...one, paid: true });
+    await ai.ask('And now?');
+    assert.equal(ai.left(), 0);
+  });
+
   it('uses a number of its own for each of several questions at once', async () => {
     const site = await appSite(), me = await person(site), { app } = await page(site, { allow: me.yes() }), ai = await app.connect({ answers: 5 });
     await Promise.all(['a', 'b', 'c', 'd'].map((q) => ai.ask(q)));

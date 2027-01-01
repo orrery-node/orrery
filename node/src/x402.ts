@@ -5,6 +5,7 @@
 // nobody answers costs nothing, and whoever pays needs USDC and no SOL.
 //
 // It adds one thing to the standard and changes nothing in it: what is paid for is a box the seller cannot open.
+import { createHash } from 'node:crypto';
 import { Keypair, PublicKey, TransactionInstruction, TransactionMessage, VersionedTransaction, type Connection } from '@solana/web3.js';
 import bs58 from 'bs58';
 import { pda, TOKEN_PROGRAM } from './chain/program.ts';
@@ -158,7 +159,8 @@ export type Payment = {
   tx: VersionedTransaction;
   payer: PublicKey;
   units: bigint;
-  /** The payer's own signature: the same payment always has the same one. */
+  /** What was signed, in short. Solana takes a payment once whatever the signature under it looks like, and a payer can write
+   * as many under the same one as they like. */
   mark: string;
   /** A check of the payer's wallet names this desk's own key, which signs. */
   named: boolean;
@@ -215,14 +217,14 @@ export function readPayment(header: string | null, want: { amount: bigint; mint:
   if (!at[3].equals(payer)) return 'the transfer is not signed by the payer';
   const units = d.readBigUInt64LE(1);
   if (units < want.amount) return `the transfer is of $${usdOf(units)}, less than ${want.costs ?? 'an answer costs'}`;
-  return { tx, payer, units, mark: bs58.encode(tx.signatures[by]), named, alone };
+  return { tx, payer, units, mark: createHash('sha256').update(m.serialize()).digest('base64url'), named, alone };
 }
 
 /** How much of a coin is in an account of the token program. */
 const unitsIn = (d: Uint8Array | undefined): bigint => (d && d.length >= 72 ? Buffer.from(d).readBigUInt64LE(64) : 0n);
 type Chain = Pick<Connection, 'getLatestBlockhash' | 'getGenesisHash' | 'getMultipleAccountsInfo' | 'simulateTransaction' | 'sendRawTransaction' | 'getSignatureStatuses' | 'isBlockhashValid'>;
 /** `unknown`: the transfer was sent and Solana could not be asked about it, so whoever paid may well have paid. */
-export type Settled = { signature: string } | { why: string } | { unknown: string };
+export type Settled = { signature: string } | { why: string; /** It is on Solana as one that failed, so its fee was paid. */ failed?: true } | { unknown: string };
 /** The desk pays the fee of each transfer, 0.00001 SOL, and cannot. */
 export const NO_SOL = 'this desk has no SOL left for the network fee, so it takes no payment right now';
 /** How often Solana is asked once more after a payment is too old to land. */
@@ -342,7 +344,7 @@ export class Charge {
         await conn.sendRawTransaction(raw, { skipPreflight: true, maxRetries: 0 }).catch(() => undefined);
       }
       const st = (await conn.getSignatureStatuses([signature]).catch(() => null))?.value[0];
-      if (st?.err) return { why: 'the payment failed on Solana' };
+      if (st?.err) return { why: 'the payment failed on Solana', failed: true };
       if (st?.confirmationStatus === 'confirmed' || st?.confirmationStatus === 'finalized') return { signature };
       if (this.now() - asked >= 10_000) {
         asked = this.now();
@@ -352,8 +354,9 @@ export class Charge {
           let heard = false;
           for (let i = 0; i < LAST_LOOKS; i++) {
             const end = await conn.getSignatureStatuses([signature]).catch(() => null), seen = end?.value[0];
-            if (seen) return seen.err ? { why: 'the payment failed on Solana' } : { signature };
-            heard ||= !!end;
+            if (seen) return seen.err ? { why: 'the payment failed on Solana', failed: true } : { signature };
+            // Only from a server that has got as far as the one that called the payment too old.
+            heard ||= !!end && (end.context?.slot ?? 0) >= (alive.context?.slot ?? 0);
             await new Promise((go) => setTimeout(go, 2 * every));
           }
           return heard ? { why: 'the payment did not reach Solana in time' } : { unknown: signature };

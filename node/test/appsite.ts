@@ -27,7 +27,7 @@ export async function appSite(says: (asked: Asked) => string[] | null = () => ['
   const node = { address, name: 'Orrery One', model: 'gpt-oss-120b', outside: false, context: 131_072, key: hex(wire.publicKey), sig: hex(signerOf(nodeKey)(seal.wireMessage(wire.publicKey))), node: hex(nodeKey.publicKey.toBytes()) };
   const json = (status: number, body: unknown) => Response.json(body, { status }), asked: Asked[] = [], carried: string[] = [];
   const it = {
-    /** How many more computers could answer, and what happens while the list is on its way. */
+    /** How many more computers could answer, and what happens while the list is on its way. No words: the model only thinks. */
     others: 0, listed: (): void => undefined,
     /** What the computer that answers read, and everything the site was sent. */
     asked, carried, desk, mint: mint.toBase58(),
@@ -35,7 +35,7 @@ export async function appSite(says: (asked: Asked) => string[] | null = () => ['
     /** One sealed question with an answer that was paid for. */
     async take(body: { sealed: Record<string, unknown>; pass: unknown }): Promise<Response> {
       carried.push(JSON.stringify(body));
-      if (!(await desk.take(body.pass))) return json(409, { error: 'That answer was given already.' });
+      if (!(await desk.take(body.pass))) return desk.busy(body.pass) ? json(423, { error: 'A question with that answer of your key is being answered right now.' }) : json(409, { error: 'That answer was given already.' });
       const o = seal.openRequest(wire, { wire: 1, ...body.sealed } as never), q = JSON.parse(o.plaintext.toString('utf8')) as Asked;
       asked.push(q);
       const words = says(q), line = (v: unknown) => `${JSON.stringify(v)}\n`, box = (v: unknown) => line({ t: 'box', d: seal.encrypt(o.key, seal.padFrame(JSON.stringify(v))).toString('base64') });

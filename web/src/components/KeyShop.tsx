@@ -79,8 +79,8 @@ export default function KeyShop({ onHave }: { onHave?: () => void }) {
       if (w && !account) return;
       // Written down before the wallet signs, so a page that closes right then loses nothing.
       if (!k) { k = { ...newKey(location.host, size), paid: false }; hold(k); }
-      // In an app's window the key is never on the screen, so a browser that writes nothing down would lose it.
-      if (onHave && !keptKeys(store()).some((x) => x.line === k!.line)) throw new Error('This browser keeps nothing for this site, so a key bought here would be lost. Nothing was paid. Open the app in an ordinary window.');
+      // A browser that writes nothing down would lose the key with the page, and in an app's window it is never on the screen.
+      if ((w || onHave) && !keptKeys(store()).some((x) => x.line === k!.line)) throw new Error(`This browser keeps nothing for this site, so a key bought here would be lost. Nothing was paid. Open ${onHave ? 'the app' : 'this page'} in an ordinary window.`);
       const bought = k, got = await buy(k, sale, (u, i) => fetch(u, i), w && account ? { address: account.address, sign: async (tx) => { const t = await signOnly(w, account, tx); signed = true; keepKey(store(), bought); return t; } } : null, setStep);
       keepSigned(store(), k.line, got.passes);
       hold({ ...k, paid: true, ...(got.transaction ? { transaction: got.transaction } : {}) });

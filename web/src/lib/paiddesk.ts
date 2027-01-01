@@ -78,8 +78,8 @@ let shelf: { at: number; body: unknown } | null = null;
 /** The keys the desk sells and what it signs them with, or null. Asked of it at most once a minute. */
 export async function keysNow(desk: URL, get: Get = fetch, now: number = Date.now()): Promise<unknown> {
   if (shelf && now - shelf.at < 60_000) return shelf.body;
-  const said = await get(new URL('key', desk), { cache: 'no-store', signal: AbortSignal.timeout(3_000) }).then((r) => (r.ok ? r.json() : null), () => null).catch(() => null) as { key?: unknown; charge?: unknown; packs?: unknown } | null;
-  const packs = packsIn(said?.packs), body = typeof said?.key === 'string' && typeof said.charge === 'string' && packs.length ? { key: said.key, charge: said.charge, packs } : null;
+  const said = await get(new URL('key', desk), { cache: 'no-store', signal: AbortSignal.timeout(3_000) }).then((r) => (r.ok ? r.json() : null), () => null).catch(() => null) as { key?: unknown; charge?: unknown; packs?: unknown; models?: unknown } | null;
+  const packs = packsIn(said?.packs), models = Array.isArray(said?.models) ? said.models.filter((m): m is string => typeof m === 'string' && /^[\w.:/-]{1,80}$/.test(m)).slice(0, 60) : [], body = typeof said?.key === 'string' && typeof said.charge === 'string' && packs.length ? { key: said.key, charge: said.charge, packs, ...(models.length ? { models } : {}) } : null;
   shelf = { at: now, body };
   return body;
 }

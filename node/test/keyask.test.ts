@@ -3,9 +3,9 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
-import { keepList, keepSigned, keyAtHand, LISTS, listOfKey, takeFrom } from '../../web/src/lib/allowance.ts';
+import { dropList, givable, goesOut, isOut, keepList, keepSigned, keyAtHand, LISTS, listOfKey, OUT, takeFrom } from '../../web/src/lib/allowance.ts';
 import { askSealed, Said } from '../../web/src/lib/asksealed.ts';
-import { KeyBook, LARGEST_BOX, MOSTLY_USED, PASSED_OVER } from '../../web/src/lib/keyask.ts';
+import { ALL_OUT, KeyBook, LARGEST_BOX, MOSTLY_USED, PASSED_OVER } from '../../web/src/lib/keyask.ts';
 import { buy, keepKey, newKey, type OnSale } from '../../web/src/lib/keybuy.ts';
 import type { LiveEvent } from '../../web/src/lib/live.ts';
 import { charsOf, LONG_BYTES, PHOTO_BYTES } from '../../web/src/lib/sealbox.ts';
@@ -88,6 +88,65 @@ describe('a key on the question page', () => {
     s.sent.length = 0;
     await assert.rejects(s.ask(), new RegExp(MOSTLY_USED.slice(0, 30)));
     assert.deepEqual([s.sent.filter((b) => b.pass).length, s.left(), s.book.using], [PASSED_OVER, 46 - PASSED_OVER, false]);
+  });
+
+  it('goes past one a terminal is asking with right now, and keeps it', async () => {
+    const s = await spent(), [first] = listOfKey(s.store, s.key.line)!;
+    assert.equal(await s.site.desk.take(first), true);
+    await s.ask();
+    assert.deepEqual([s.sent.filter((b) => b.pass).length, s.book.answered()!.left], [2, 49]);
+    assert.ok(listOfKey(s.store, s.key.line)!.some((p) => p.i === first.i), 'nobody answered with that one yet');
+    s.site.desk.back(first);
+    await s.ask();
+    assert.equal(s.sent.filter((b) => b.pass).at(-1)!.pass!.i, first.i, 'and it is good again');
+  });
+
+  it('gives away none a question is out with, and lets another tab ask with others', async () => {
+    const s = await spent(), line = s.key.line, all = listOfKey(s.store, line)!, during: unknown[] = [];
+    let at = 1_000_000;
+    const tab = (say?: () => void) => { const b = new KeyBook(s.store, () => 0, () => at); return { b, ask: () => askSealed('Who pays?', null, () => undefined, b.through(async (u, i) => { if ((JSON.parse(i.body) as Body).pass) say?.(); return s.plain(u, i); })) }; };
+    const one = tab(() => { during.push(isOut(s.store, line, all[0]), givable(s.store, line), takeFrom(s.store, line, 50).length); });
+    await one.ask();
+    assert.deepEqual(during, [1_000_000, 49, 0], 'there are 50 on the key and 49 to give');
+    one.b.answered();
+    assert.deepEqual([givable(s.store, line), s.store.m.has(OUT)], [49, false]);
+    // A tab that was closed with its question out: nobody knows whether that one is used up.
+    goesOut(s.store, line, all[1], at);
+    const two = tab();
+    await two.ask();
+    assert.equal(s.sent.at(-1)!.pass!.i, all[2].i);
+    two.b.over();
+    at += 10 * 60_000;
+    assert.equal(givable(s.store, line), 48, 'it is never given away');
+    await two.ask();
+    assert.equal(s.sent.at(-1)!.pass!.i, all[1].i, 'but asked with again after a while, and then the desk says what it is worth');
+    two.b.answered();
+    assert.deepEqual([givable(s.store, line), s.store.m.has(OUT)], [listOfKey(s.store, line)!.length, false]);
+    goesOut(s.store, line, all[5], at);
+    dropList(s.store, line);
+    assert.equal(s.store.m.has(OUT), false);
+  });
+
+  it('says so when every one that is left is out, and goes on with the next key when there is one', async () => {
+    const s = await spent(), line = s.key.line, two = listOfKey(s.store, line)!.slice(0, 2);
+    keepList(s.store, line, two);
+    for (const p of two) goesOut(s.store, line, p, Date.now());
+    await assert.rejects(s.ask(), (e: Error) => e.message === ALL_OUT);
+    assert.equal(s.sent.filter((b) => b.pass).length, 0);
+    const more = newKey('orrerynode.com', 250).line;
+    keepList(s.store, more, [pass(1), pass(2), pass(3)]);
+    await s.ask().catch(() => undefined);
+    assert.equal(s.sent.find((b) => b.pass)!.pass!.i, pass(1).i);
+  });
+
+  it('asks nobody else with a second answer when the model only thought', async () => {
+    const s = await spent({ says: () => [''] }), ask = (on: (e: LiveEvent) => void) => askSealed('Why?', null, on, s.book.through(s.plain));
+    s.site.others = 2;
+    await assert.rejects(ask((e) => { if (e.t === 'thought' && s.book.using) { s.book.answered(); throw new Error('stop'); } }), /^Error: stop$/);
+    assert.deepEqual([s.sent.filter((b) => b.pass).length, s.left()], [1, 49]);
+    const page = readFileSync(new URL('../../web/src/components/useAsk.ts', import.meta.url), 'utf8');
+    assert.match(page, /if \(e\.t === 'thought'\) \{\n\s+if \(keys\.current\?\.using\) \{ keys\.current\.answered\(\); throw new Error\(THOUGHT\); \}/);
+    assert.match(page, /finally \{\n\s+keys\.current\?\.over\(\);/);
   });
 
   it('never hands an app a number that a question here used', async () => {

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Alone, askSealed, Said, type Lines, type Past } from '@/lib/asksealed';
 import { PassBook, type Kept } from '@/lib/holderpass';
 import { LISTS, type AtHand } from '@/lib/allowance';
-import { KeyBook } from '@/lib/keyask';
+import { KeyBook, THOUGHT } from '@/lib/keyask';
 import { attachWords, isAll, PASTE_CHARS, PASTED, type Attached } from '@/lib/attach';
 import type { Carried } from '@/lib/carry';
 import type { Page } from '@/lib/itself';
@@ -293,6 +293,11 @@ export function useAsk(start: /** An answer that is there already, to go on from
         let off: AtHand | null = null;
         // One question uses one of the two: a holder's pass that was no good today is not spent on what a key paid for.
         if (e.t === 'paid') { settled = true; if (keys.current?.using) off = keys.current.answered(); else book.current?.answered(); }
+        // That answer was paid for too. A second one for the same question is for whoever asks to say.
+        if (e.t === 'thought') {
+          if (keys.current?.using) { keys.current.answered(); throw new Error(THOUGHT); }
+          book.current?.answered();
+        }
         if (!here()) return;
         if (e.t === 'about') setRun((x) => x && { ...x, pages: e.pages });
         else if (e.t === 'asking') setRun((x) => x && { ...x, asking: { name: e.name, address: e.address, outside: e.outside }, reading: false, both: false, node: null, text: '', signed: null });
@@ -319,6 +324,7 @@ export function useAsk(start: /** An answer that is there already, to go on from
       if (!from && !again && !(e instanceof Said && e.status < 500)) setMissed({ q: q.trim(), model });
       return false;
     } finally {
+      keys.current?.over();
       setPass(book.current?.held() ?? null);
       lookKey();
       if (here()) setBusy(false);

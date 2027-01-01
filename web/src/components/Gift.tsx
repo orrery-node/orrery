@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
-import { keyAtHand, type AtHand } from '@/lib/allowance';
+import { givable, keyAtHand, type AtHand } from '@/lib/allowance';
 import { forgetMade, madeHere, makeGift, takeGift, type Made } from '@/lib/gift';
 import { GIFT, GIFTS, giftIn } from '@/lib/giftlink';
 import type { SentPass } from '@/lib/holderday';
@@ -26,7 +26,7 @@ function Opened({ passes }: { passes: SentPass[] }) {
   return (
     <>
       <h1><span className="lead">Somebody gave you</span> {said(n)} private AI answer{s(n)}.</h1>
-      <p className="d-lead">Ask any open model of this network. Your browser seals the question, this site passes it on without being able to read it, and nobody asks who you are.</p>
+      <p className="d-lead">Ask the open models of this network. Your browser seals the question, this site passes it on without being able to read it, and nobody asks who you are.</p>
       <section className="gift" aria-label="Your gift">
         <div className="gift__all">{passes.map((p) => <span key={p.i}>{hex(p)}</span>)}</div>
         <div className="keys__go">
@@ -58,14 +58,18 @@ function OneMade({ m, onForget }: { m: Made; onForget(): void }) {
 
 /** Takes some answers off the key in this browser and puts them into a link. */
 function Maker() {
-  const [key, setKey] = useState<AtHand | null | undefined>(undefined), [made, setMade] = useState<Made[]>([]), [n, setN] = useState<number>(GIFTS[0]);
-  const look = useCallback(() => { setKey(keyAtHand(store(), 'ork')); setMade(madeHere(store())); }, []);
+  const [key, setKey] = useState<(AtHand & { free: number }) | null | undefined>(undefined), [made, setMade] = useState<Made[]>([]), [n, setN] = useState<number>(GIFTS[0]);
+  const look = useCallback(() => {
+    const k = keyAtHand(store(), 'ork', (line) => givable(store(), line) >= GIFTS[0]) ?? keyAtHand(store(), 'ork');
+    setKey(k && { ...k, free: givable(store(), k.line) });
+    setMade(madeHere(store()));
+  }, []);
   useEffect(() => {
     look();
     window.addEventListener('storage', look);
     return () => window.removeEventListener('storage', look);
   }, [look]);
-  const fit = key ? GIFTS.filter((g) => g <= key.left) : [], size = fit.includes(n as (typeof GIFTS)[number]) ? n : fit[0];
+  const fit = key ? GIFTS.filter((g) => g <= key.free) : [], size = fit.includes(n as (typeof GIFTS)[number]) ? n : fit[0];
   const make = () => {
     if (!key || !size) return;
     // It is on the page even in a browser that wrote nothing down.
@@ -86,7 +90,7 @@ function Maker() {
           <div className="keys__go"><button type="button" className={made.length ? 'pill pill--gray' : 'pill'} onClick={make}>Make the link</button></div>
           <p className="gift__fine"><span className="num">{(key.left - size).toLocaleString('en-US')}</span> of {key.total.toLocaleString('en-US')} then stay on your key.</p>
         </>
-      ) : key ? <p>Your key has {key.left} left, and a gift is {GIFTS[0]} or more. <Link href="/key">Get another key</Link></p> : key === null && (
+      ) : key ? <p>Your key has {key.free} left to give, and a gift is {GIFTS[0]} or more. <Link href="/key">Get another key</Link></p> : key === null && (
         <>
           <p>A gift comes off a key, and there is none in this browser. 50 private answers cost $1, paid once in USDC on Solana.</p>
           <div className="keys__go"><Link href="/key" className="pill">Get a key</Link></div>

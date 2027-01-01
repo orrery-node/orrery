@@ -15,7 +15,7 @@ import { GIFTS } from '../src/giftlink.ts';
 // Answers paid for in advance. What matters: nobody who paid is left without them, no answer is given twice, and nothing the
 // site ever holds says which key an answer came with.
 const SITE = deskAt('desk.example.com'), room = () => mkdtempSync(join(tmpdir(), 'orrery-key-')), SECRET = new Uint8Array(32).fill(7);
-type Bank = { settled: number; freed: number; short: string | null; ends: Settled; fate: 'landed' | 'lost' | null; before?: () => void };
+type Bank = { settled: number; /** What the transfer of a payment is called, when it is not the one every sale here has. */ tx?: (header: string) => string; freed: number; short: string | null; ends: Settled; fate: 'landed' | 'lost' | null; before?: () => void };
 /** A desk's shelf of keys with a stand-in for Solana, and the way a buyer's computer reaches it. */
 function shop(o: { dir?: string; now?: () => number } = {}) {
   const dir = o.dir ?? room(), logged: string[] = [], took: bigint[] = [], held: string[] = [], bank: Bank = { settled: 0, freed: 0, short: null, ends: { signature: 'TX' }, fate: 'landed' };
@@ -25,7 +25,7 @@ function shop(o: { dir?: string; now?: () => number } = {}) {
     free: () => void (bank.freed += 1),
     able: async () => null,
     trouble: async () => bank.short,
-    settle: async (_: unknown, before?: (s: string) => void) => { before?.('TX'); bank.before?.(); bank.settled += 1; return bank.ends; },
+    settle: async (p: unknown, before?: (s: string) => void) => { before?.(bank.tx?.((p as { mark: string }).mark) ?? (bank.settled ? `TX${bank.settled}` : 'TX')); bank.before?.(); bank.settled += 1; return bank.ends; },
     fate: async () => bank.fate,
   };
   const desk = new Prepaid({ secret: SECRET, dir, charge, log: (l) => void logged.push(l), took: (u) => void took.push(u), ...(o.now ? { now: o.now } : {}) });
@@ -161,6 +161,34 @@ describe('a key that is paid for in advance', () => {
     const lost = shop({ dir: gone });
     lost.bank.fate = 'lost';
     await assert.rejects(signedFor(other, SITE, said, lost.get), /has not been paid for this key/);
+  });
+
+  it('is one key for one payment, also when the desk started again in between', async () => {
+    const s = shop(), said = (await keysAt(SITE, s.get))!, tx = (h: string) => `TX of ${h}`;
+    Object.assign(s.bank, { tx, ends: { signature: tx('one') } });
+    const first = newKey(SITE.host, 50), second = newKey(SITE.host, 50);
+    await signedFor(first, SITE, said, s.get, payment('one'));
+    for (const at of [s, shop({ dir: s.dir })]) {
+      Object.assign(at.bank, { tx, ends: { signature: tx('one') } });
+      const settled = at.bank.settled;
+      await assert.rejects(signedFor(second, SITE, said, at.get, payment('one')), /That payment bought another key already/);
+      assert.deepEqual([at.bank.settled, at.took.length], [settled, settled], 'nothing is sent, and nothing is counted as taken');
+      assert.equal((await signedFor(first, SITE, said, at.get)).passes.length, 50, 'the key it did buy is as good as before');
+    }
+    // One that was sent and not heard of since is somebody's too.
+    const t = shop(), waits = newKey(SITE.host, 50);
+    Object.assign(t.bank, { tx, ends: { unknown: tx('two') }, fate: null });
+    await assert.rejects(signedFor(waits, SITE, said, t.get, payment('two')), /Solana does not say yet/);
+    await assert.rejects(signedFor(newKey(SITE.host, 50), SITE, said, t.get, payment('two')), /bought another key already/);
+    Object.assign(t.bank, { tx, ends: { signature: tx('three') } });
+    assert.equal((await signedFor(newKey(SITE.host, 50), SITE, said, t.get, payment('three'))).passes.length, 50, 'and another payment buys another key');
+  });
+
+  it('tells an answer that is being given from one that was given', async () => {
+    const s = shop(), { passes: [a, b] } = await bought(s);
+    assert.deepEqual([await s.desk.take(a), await s.desk.take(a), s.desk.busy(a), s.desk.busy(b), s.desk.busy('text')], [true, false, true, false, false]);
+    s.desk.answered(a);
+    assert.deepEqual([await s.desk.take(a), s.desk.busy(a)], [false, false]);
   });
 
   it('is one sale when the same key is asked for twice at once', async () => {

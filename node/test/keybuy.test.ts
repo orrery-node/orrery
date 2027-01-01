@@ -209,6 +209,11 @@ describe('a key bought in the browser', () => {
     assert.deepEqual(keptKeys(store), [{ ...a, paid: true }]);
     const shop = readFileSync(new URL('../../web/src/components/KeyShop.tsx', import.meta.url), 'utf8');
     assert.match(shop, /signed = true; keepKey\(store\(\), bought\)/, 'and is written down again before the payment is sent');
+    // Asked before the wallet is, wherever the key is bought: a browser that keeps nothing would lose it with the page.
+    const keeps = shop.indexOf('if ((w || onHave) && !keptKeys(store()).some((x) => x.line === k!.line)) throw new Error(`This browser keeps nothing'), signs = shop.indexOf('await signOnly(w, account, tx)');
+    assert.ok(keeps > 0 && keeps < signs);
+    const page = readFileSync(new URL('../../web/src/app/key/page.tsx', import.meta.url), 'utf8');
+    assert.ok(page.includes('<KeyModels />') && !/Any model|Kimi|MiniMax/.test(page), 'the page promises no model the desk may not pay for');
   });
 
   it('shows what it was signed with the way a terminal does', async () => {

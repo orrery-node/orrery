@@ -37,6 +37,6 @@ export function makeGift(store: Store | null, line: string, n: number, site: str
   const passes = takeFrom(store, line, n, chance);
   if (!passes.length) return null;
   const made = { link: linkOf(passes, site), answers: n, when: now.toISOString() };
-  write(store, [made, ...madeHere(store)].slice(0, 20));
+  write(store, [made, ...madeHere(store)]);
   return made;
 }

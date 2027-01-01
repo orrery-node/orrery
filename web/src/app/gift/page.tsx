@@ -11,7 +11,7 @@ import '../key/key.css';
 import './gift.css';
 
 const TITLE = 'Private AI, as a gift';
-const ABOUT = 'Open the link and ask any open model in private: no account, no wallet, nothing to install. The site that passes the question on can\u2019t read it.';
+const ABOUT = 'Open the link and ask open models in private: no account, no wallet, nothing to install. The site that passes the question on can\u2019t read it.';
 
 /** What a chat shows of a gift before anybody opens it. The numbers in the link aren't sent to this site, so the picture is
  * the same for every one. */
@@ -46,7 +46,7 @@ export default function GiftPage() {
       <main className="tryp__main">
         <Gift>
           <h1><span className="lead">Private AI answers,</span> as a gift.</h1>
-          <p className="d-lead">Take some answers off your key and send them as a link. Whoever opens it asks any open model in private, with no account, no wallet and nothing to install.</p>
+          <p className="d-lead">Take some answers off your key and send them as a link. Whoever opens it asks open models in private, with no account, no wallet and nothing to install.</p>
         </Gift>
 
         <section className="scam__looks" aria-label="What is in the link">

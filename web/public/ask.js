@@ -236,7 +236,11 @@ export async function ask(question, { desk = HOME, model = null, instructions = 
   const carried = async (sealed, more) => {
     for (;;) {
       const mine = pass?.next() ?? null;
-      try { return [await post({ sealed, ...(more ? { more } : {}), ...(mine ? { pass: mine } : {}) }), mine]; } catch (e) { if (!mine || e.status !== 409) throw e; pass.spent(mine); }
+      try { return [await post({ sealed, ...(more ? { more } : {}), ...(mine ? { pass: mine } : {}) }), mine]; } catch (e) {
+        if (!mine || (e.status !== 409 && !(e.status === 423 && pass.busy))) throw e;
+        // 423: a question with this one is being answered right now, so it is kept and another one goes.
+        if (e.status === 423) pass.busy(mine); else pass.spent(mine);
+      }
     }
   };
   question = String(question).trim();

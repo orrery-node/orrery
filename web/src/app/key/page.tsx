@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { Mark } from '@/components/Mark';
 import Elsewhere from '@/components/Elsewhere';
+import KeyModels from '@/components/KeyModels';
 import KeyShop from '@/components/KeyShop';
 import { NAME } from '@/brand';
 import { LONGEST } from '@/lib/passon';
@@ -55,8 +56,8 @@ export default function Key() {
           <h2><span className="lead">What one answer is.</span> All of it, before you pay.</h2>
           <dl>
             <div>
-              <dt>Any model of the network</dt>
-              <dd>GLM-5.4, Kimi K3.1 Pro, MiniMax M4, DeepSeek and <Link href="/models">the rest of them</Link>. An answer counts one, whichever model gives it.</dd>
+              <dt>Open models, one price</dt>
+              <dd><KeyModels /> An answer counts one, whichever of them gives it. A model whose long answers cost more than that is not among them.</dd>
             </div>
             <div>
               <dt>{IN} in, {OUT} out</dt>

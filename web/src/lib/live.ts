@@ -29,6 +29,8 @@ export type LiveEvent =
   | { t: 'reading'; /** Sealed to both keys the node showed. */ both?: boolean }
   | { t: 'node'; name: string; address: string; outside: boolean; sealed: Sealing; ms: number }
   | { t: 'text'; d: string }
+  /** Said in the browser alone: the model spent the whole answer thinking and wrote nothing, and its computer was paid. */
+  | { t: 'thought' }
   /** Said in the browser alone: the question is about this site, and these pages say more (lib/itself). */
   | { t: 'about'; pages: Page[] }
   /** Said in the browser alone: the computer that answered signed its words, and the signature fits (lib/signed). */

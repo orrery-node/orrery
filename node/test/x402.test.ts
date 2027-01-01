@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { createHash, randomBytes } from 'node:crypto';
+import { createRequire } from 'node:module';
 import { describe, it } from 'node:test';
 import { Keypair, PublicKey, SystemProgram, TransactionInstruction, TransactionMessage, VersionedTransaction } from '@solana/web3.js';
 import bs58 from 'bs58';
@@ -29,6 +31,16 @@ const written = (ixs: TransactionInstruction[], o: { fee?: PublicKey; by?: Keypa
   const signs = tx.message.staticAccountKeys.slice(0, tx.message.header.numRequiredSignatures);
   tx.sign((o.by ?? [PAYER]).filter((k) => signs.some((s) => s.equals(k.publicKey))));
   return paymentOf(TERMS, Buffer.from(tx.serialize()).toString('base64'), URL_);
+};
+/** The same payment with another signature of the same payer under it: whoever holds a key can write as many as they like. */
+const signedAgain = (header: string, by = PAYER, slot = 1): string => {
+  const { ed25519 } = createRequire(createRequire(import.meta.url).resolve('@solana/web3.js'))('@noble/curves/ed25519') as { ed25519: { CURVE: { n: bigint }; ExtendedPoint: { BASE: { multiply(k: bigint): { toRawBytes(): Uint8Array } } } } };
+  const p = fromHeader(header) as { payload: { transaction: string } }, tx = VersionedTransaction.deserialize(Buffer.from(p.payload.transaction, 'base64')), L = ed25519.CURVE.n, sha = (...b: Uint8Array[]) => createHash('sha512').update(Buffer.concat(b)).digest(), le = (b: Uint8Array) => BigInt(`0x${Buffer.from(b).reverse().toString('hex')}`);
+  const h = sha(by.secretKey.slice(0, 32)).subarray(0, 32), m = tx.message.serialize(), r = le(randomBytes(64)) % L, R = ed25519.ExtendedPoint.BASE.multiply(r).toRawBytes();
+  h[0] &= 248; h[31] = (h[31] & 127) | 64;
+  const s = (r + (le(sha(R, by.publicKey.toBytes(), m)) % L) * le(h)) % L;
+  tx.signatures[slot] = Buffer.concat([R, Buffer.from(s.toString(16).padStart(64, '0'), 'hex').reverse()]);
+  return toHeader({ ...p, payload: { ...p.payload, transaction: Buffer.from(tx.serialize()).toString('base64') } });
 };
 const usual = () => [limit(20_000), price(1n), move(), memo()];
 const no = (header: string | null, why: RegExp, want = WANT) => { const r = readPayment(header, want); assert.equal(typeof r, 'string', 'it was taken'); assert.match(r as string, why); };
@@ -92,7 +104,9 @@ describe('one payment for one answer, with x402 on Solana', () => {
     const own = { fee: PAYER.publicKey }, p = readPayment(written(usual(), own), WANT);
     assert.ok(typeof p !== 'string', p as string);
     assert.deepEqual([p.alone, p.named, p.payer.toBase58(), p.units, p.tx.signatures.length], [true, false, PAYER.publicKey.toBase58(), 10_000n, 1]);
-    assert.equal(p.mark, bs58.encode(p.tx.signatures[0]));
+    const other = readPayment(signedAgain(written(usual(), own), PAYER, 0), WANT);
+    assert.ok(typeof other !== 'string', other as string);
+    assert.ok(p.mark === other.mark && bs58.encode(p.tx.signatures[0]) !== bs58.encode(other.tx.signatures[0]), 'another signature under the same payment is the same payment');
     // Its own fee may be as high as it likes, and its checks may look at whom they like: nothing of the desk's is in reach.
     assert.ok(typeof readPayment(written([limit(1_400_000), price(5_000_000n), move(), only(LIGHTHOUSE, Buffer.from([5]), [{ pubkey: SELLER.publicKey, isSigner: false, isWritable: false }])], own), WANT) !== 'string');
     // Everything else holds the way it does for the others.
@@ -318,6 +332,32 @@ describe('what a desk does with a payment', () => {
     assert.ok(typeof at.take(h) !== 'string');
   });
 
+  it('takes one payment once, however many signatures its payer writes under it', async () => {
+    const c = chain(), at = await charge(c), h = good(), all = [h, ...Array.from({ length: 4 }, () => signedAgain(h))];
+    assert.equal(new Set(all).size, 5);
+    for (const x of all) assert.ok(typeof readPayment(x, WANT) !== 'string', 'each of them is good by itself');
+    const taken = all.map((x) => at.take(x));
+    assert.deepEqual(taken.map((t) => typeof t === 'string'), [false, true, true, true, true]);
+    assert.match(taken[3] as string, /for another question already/);
+    at.free(taken[0] as never);
+    assert.ok(typeof at.take(all[4]) !== 'string', 'nothing was charged, so it is good once more');
+  });
+
+  it('doesn\u2019t call a payment lost on the word of a server that is behind', async () => {
+    const slots = { dead: 900, seen: [880, 880, 880, 880, 880] }, c = chain({ statuses: [null] }), conn = c.conn as unknown as Record<string, unknown>;
+    let t = 0;
+    conn.isBlockhashValid = async () => ({ context: { slot: slots.dead }, value: false });
+    let asked = 0;
+    conn.getSignatureStatuses = async () => ({ context: { slot: slots.seen[asked++ % slots.seen.length] }, value: [null] });
+    const at = await charge(c, () => (t += 4_000)), one = at.take(good());
+    assert.ok(typeof one !== 'string');
+    assert.ok('unknown' in (await at.settle(one)), 'it may be in a block that server has not read yet');
+    slots.seen = [880, 900, 901];
+    const two = at.take(good());
+    assert.ok(typeof two !== 'string');
+    assert.deepEqual(await at.settle(two), { why: 'the payment did not reach Solana in time' });
+  });
+
   it('looks before any node works whether the payment would go through, and says in words why not', async () => {
     const said = async (o: Parameters<typeof chain>[0]) => { const at = await charge(chain(o)), p = at.take(good()); assert.ok(typeof p !== 'string'); return at.trouble(p); };
     assert.equal(await said({}), null);
@@ -332,7 +372,7 @@ describe('what a desk does with a payment', () => {
     assert.equal(await own.trouble(theirs), 'that wallet has no SOL for the network fee');
     const c = chain({}), sells = await charge(c), paid = sells.take(written(usual(), { fee: PAYER.publicKey })); assert.ok(typeof paid !== 'string');
     assert.equal(await sells.trouble(paid), null);
-    assert.deepEqual([await sells.settle(paid), paid.tx.signatures.length], [{ signature: paid.mark }, 1]);
+    assert.deepEqual([await sells.settle(paid), paid.tx.signatures.length], [{ signature: bs58.encode(paid.tx.signatures[0]) }, 1]);
   });
 
   it('looks what a wallet holds before its owner is asked to sign, and who can pay the network fee', async () => {
