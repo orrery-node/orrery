@@ -15069,6 +15069,19 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
   check('orrery ask --link makes a link of a talk that was kept without asking anybody, and orrery ask --talk with that link goes on from it at the computer that answered, in a new file',
     lkMade.code === 0 && lkAsked === lkWas && lkHeld.code === 0 && sgKept(lkHeld.out) === 2 && lkOn.code === 0 && !!lkOn.out.trim() && /not a word of it was changed/.test(lkOn.err.replace(/\s+/g, ' ')) && anHeld.length === lkWas + 1 && lkKept?.turns.length === 3 && lkKept.turns.every((t) => !!t.signed),
     `made: ${lkMade.err.replace(/\s+/g, ' ').slice(0, 160)} \u00b7 held ${lkHeld.code} \u00b7 went on ${lkOn.code}: ${(lkOn.code === 0 ? lkOn.out : lkOn.err.slice(-300)).slice(0, 200)} \u00b7 kept ${lkNew.join(', ')}`);
+  // And one an agent asks for, through the tool it has with nothing else set up.
+  const lkAgent = await new Promise<string>((done) => {
+    const q = spawn(process.execPath, ['--import', import.meta.resolve('tsx'), join(ROOT, 'node/src/cli.ts'), 'mcp', '--paid-by', ntSite, '--rpc', RPC], { stdio: ['pipe', 'pipe', 'ignore'], env: { ...process.env, ORRERY_HOME: join(WORK, 'ask-home') } });
+    let out = '';
+    const late = setTimeout(() => q.kill('SIGKILL'), 60_000);
+    q.stdout.on('data', (d) => { out += String(d); if (/"id":2[,}][^\n]*\n/.test(out)) q.stdin.end(); });
+    q.on('close', () => { clearTimeout(late); const l = out.split('\n').find((x) => x.includes('"id":2')); done(String((l ? JSON.parse(l) as { result?: { content?: { text: string }[] } } : null)?.result?.content?.[0]?.text ?? out.slice(0, 300))); });
+    for (const m of [{ id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'rehearsal', version: '1' } } }, { id: 2, method: 'tools/call', params: { name: 'ask', arguments: { prompt: 'Who trims the lamp at Tarrow Point?', link: true, max_tokens: 200 } } }]) q.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', ...m })}\n`);
+  });
+  const lkGiven = /https:\/\/orrerynode\.com\/answer#answer=[A-Za-z0-9_-]+/.exec(lkAgent)?.[0] ?? '', lkRead = lkGiven ? await sgRun(lkGiven) : { out: '', err: 'no link', code: null };
+  check('an agent that asks with link: true gets a link it can pass on, and orrery verify finds the computer listed on Solana under every word of it',
+    lkRead.code === 0 && sgKept(lkRead.out) === 1 && /1\. Who trims the lamp at Tarrow Point\?/.test(lkRead.out) && /asked exactly the question above/.test(lkRead.out),
+    `${lkAgent.replace(/\s+/g, ' ').slice(0, 260)} \u00b7 ${(lkRead.code === 0 ? lkRead.out : lkRead.err).slice(0, 200)}`);
   // The first question decides what the second one gets, and somebody cuts it out before they hand the file on.
   sgPut(sgText.replace(/=== You ===[\s\S]+?(?==== You ===)/, ''));
   const sgCut = await sgRun();

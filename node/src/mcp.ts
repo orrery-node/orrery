@@ -14,6 +14,7 @@ import { fetchNode } from './proxy.ts';
 import { checkedAgo, parseReceipt, receiptSentence } from './privacy.ts';
 import { TICKER } from './brand.ts';
 import { cardLine } from './card.ts';
+import { LINK_INPUT, linkLine, noLinkFor } from './sending.ts';
 import { bookText, type BookAnswer } from './router/book.ts';
 import { agentAnswersLine, agentBlockedText, agentRouteText, agentWeightsText } from './router/agents.ts';
 import { createInterface } from 'node:readline';
@@ -52,6 +53,7 @@ const TOOLS = [
         patience: { type: 'number', description: 'optional: seconds to wait for a node that is away, restarting say, before giving up, 0 to 30; 30 when not given, 0 to fail at once' },
         lan_only: { type: 'boolean', description: 'optional: keep this one request on the router\'s own network: only a node reached there is asked, and when none serves the model the call is refused rather than sent elsewhere (the models tool says how many serve each model there)' },
         holder_only: { type: 'boolean', description: 'optional: send this one request only to nodes that give this wallet its $OREY holder price; when none serving the model does, the call is refused instead of paying the list price' },
+        ...LINK_INPUT,
         card: { type: 'boolean', description: 'optional: also make this answer a card to share: a link to orrerynode.com/a/ that opens on X with the question, the answer, the GPU that gave it, the model and the USDC paid on Solana, signed by the wallet that paid' },
         keep_place: { type: 'boolean', description: 'optional: more steps of this job follow: a busy node that keeps $OREY holders\' places holds this wallet\'s slot for a few seconds after the answer, and the router sends the next step for the same model back to it' },
       },
@@ -607,10 +609,12 @@ async function call(name: string, a: Json, router: string, fetchFn: Fetch, agent
     }
     if (name === 'ask') {
       if (typeof a.model !== 'string' || typeof a.prompt !== 'string') return text('ask needs a model and a prompt', true);
+      const linked = a.link === true, none = noLinkFor(a, !!opts.kept);
+      if (none) return text(none, true);
       const all = asksFolder(a) ? await aboutFolder(a, shelfFor(opts.shelf), opts.kept) : null;
       const read = all ? null : await beside(a, opts.shelf, opts.web);
       if (asksPage(a)) a = unaddressed(a);
-      const own = ownLines(a, !all && !read, opts.notes);
+      const own = ownLines(a, !all && !read && !linked, opts.notes);
       const veiled = all ? undefined : opts.kept?.ask([String(a.prompt), typeof a.system === 'string' ? a.system : ''], read, own.under);
       // A web page can be of any length, so of a long one the parts closest to the question go.
       const pages = veiled ? veiled.pages : read, fits = pages?.map((p) => (p.web ? pagesWithin(String(a.prompt), [p], LARGEST) : { pages: [p], said: [] })), system = veiled && typeof a.system === 'string' ? veiled.words[1] : a.system, prompt = veiled ? [veiled.words[0] + veiled.under, veiled.note].filter(Boolean).join('\n\n') : `${a.prompt}${own.under}`;
@@ -618,8 +622,8 @@ async function call(name: string, a: Json, router: string, fetchFn: Fetch, agent
       const headers = callHeaders(a, agent, opts);
       const noSuchNode = await pinNode(a, headers, router, fetchFn);
       if (noSuchNode) return text(noSuchNode, true);
-      const send = () => fetchFn(`${router}/v1/chat/completions`, { method: 'POST', headers, body: JSON.stringify({ model: a.model, messages, max_tokens: Number(a.max_tokens ?? 1024) }) });
-      const { r, j } = await sendPatiently<{ choices?: { message?: { content?: string }; finish_reason?: string }[]; error?: { code?: string; message?: string } }>(send, headers);
+      const send = () => fetchFn(`${router}/v1/chat/completions`, { method: 'POST', headers, body: JSON.stringify({ model: a.model, messages, max_tokens: Number(a.max_tokens ?? 1024), ...(linked ? { signed: true } : {}) }) });
+      const { r, j } = await sendPatiently<{ model?: string; signed?: unknown; choices?: { message?: { content?: string }; finish_reason?: string }[]; error?: { code?: string; message?: string } }>(send, headers);
       const task = taskLine(a, r) + agentLine(agent, r);
       if (!r.ok) {
         const rootHint = j.error?.code === 'weights_not_stated' && /:root-[0-9a-f]{8,64}(:|$)/i.test(String(a.model))
@@ -632,7 +636,7 @@ async function call(name: string, a: Json, router: string, fetchFn: Fetch, agent
       // go before a word of the answer: the agent is told which, instead of handed an empty or half answer in silence.
       const cap = Number(a.max_tokens ?? 1024), ranOut = j.choices?.[0]?.finish_reason === 'length';
       const shown = answer.trim() ? answer : ranOut ? `(no answer: the model used all ${cap} output tokens before it wrote one. A reasoning model thinks first and that counts. Ask again with a larger max_tokens.)` : '(the model returned an empty answer)';
-      const cutOff = `${all ? all.under(said) : `${foundIn(read)}${sumsIn(answer, read, String(a.prompt))}${veiled ? veiled.back(quotesIn(said, pages, veiled.words[0])) : quotesIn(said, pages, String(a.prompt))}${(fits ?? []).flatMap((f) => f.said).map((l) => `\n— ${l}`).join('')}`}${answer.trim() && ranOut ? `\n— stopped at max_tokens ${cap}, so the answer is cut off: ask with a larger max_tokens for all of it` : ''}${own.line}${opts.kept ? opts.kept.line(!!opts.shelf) : ''}`;
+      const cutOff = `${all ? all.under(said) : `${foundIn(read)}${sumsIn(answer, read, String(a.prompt))}${veiled ? veiled.back(quotesIn(said, pages, veiled.words[0])) : quotesIn(said, pages, String(a.prompt))}${(fits ?? []).flatMap((f) => f.said).map((l) => `\n— ${l}`).join('')}`}${answer.trim() && ranOut ? `\n— stopped at max_tokens ${cap}, so the answer is cut off: ask with a larger max_tokens for all of it` : ''}${linked && answer.trim() ? await linkLine(r.headers, [j.model, String(a.model)], String(a.prompt), said, j.signed, messages) : ''}${own.line}${opts.kept ? opts.kept.line(!!opts.shelf) : ''}`;
       // A router with no wallet: a site carried the question and paid.
       const carrier = r.headers.get('x-orrery-paid-by');
       if (carrier) return text(`${shown}\n\n${carriedLines(r, (j as { model?: string }).model, carrier)}${cutOff}`);
