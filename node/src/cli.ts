@@ -58,7 +58,7 @@ import { lookedLine, lookUp } from './amounts.ts';
 import { datedLine, lookUpDays, lookUpDaysOf } from './days.ts';
 import { lookUpQuotes, quotedLine, VERSIONS } from './quotes.ts';
 import { batchRows, MOST_AT_ONCE, runBatch } from './batch.ts';
-import { scattering } from './scattering.ts';
+import { modelsOf, scattering } from './scattering.ts';
 import { asksFor, cellsIn, columnsIn, eachLine, filesIn, jobOf, lookedUp, orderIn, pathIn, saidOf, Sheet, throughAll, type Order, type TwoWays, type Whose } from './each.ts';
 import { kindOf, papersIn, Shelf, statementsIn, wordsIn, type Papers } from './shelf.ts';
 import { isAddress, pageAt, wordsOf } from './webpage.ts';
@@ -211,7 +211,7 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
   ${CLI} translate <file> --into <language>    a whole paper in another language: a PDF, a Word file, an email or text. The names, addresses and account numbers it finds stay on this computer, the parts of the paper go to the nodes side by side, each sealed, and when they are back every number, date and name is looked up again here, with no AI. What doesn't match is named by its paragraph
       --out letter.html  writes a page with the original and the translation beside each other. Any other name gets the translation as text
       --look           prints the words as they would go, and sends nothing
-      --scatter        no computer's owner gets all of it: each part goes to the one who was sent the least of it so far, nobody gets more than half of the parts, and it says at the end who was sent the most
+      --scatter        no computer's owner gets all of it: each part goes to the one who was sent the least of it so far, nobody gets more than half of the parts, and it says at the end who was sent the most. One model often has one owner: --model glm-5.4,qwen3.6-35b-a3b names two
       --budget <usd>   the most all of it may cost. --model <id>, --private (only to a verified enclave), --effort <low, medium or high, default low>
       --paid-by <site> with no wallet: that site pays, for a short paper: ${CLI} translate letter.pdf --into English --paid-by orrerynode.com
   ${CLI} batch <requests.jsonl>    asks everything in a file of requests, the kind OpenAI's Batch API takes: one JSON object on each line, with a custom_id, a url and a body. It goes through your own router and your wallet pays for each answer. The answers land in requests.results.jsonl as they come, in the format that API gives back, and the same command goes on where the last one ended
@@ -1553,7 +1553,7 @@ async function askEach() {
   const mine = site ? inviteTo(site) : null, at = (flag('router') ?? process.env.ORRERY_ROUTER_URL ?? `http://127.0.0.1:${ROUTER_PORT}`).replace(/\/$/, '');
   const models = site ? null : await routerModels(at);
   if (!site && !models) throw new Error(`no router answers at ${at}. Start yours with ${startRouter(!!walletFlag())}, or let a site pay for a few files: ${CLI} ask --paid-by orrerynode.com --each ${flag('each')}`);
-  const model = flag('model') ?? (models ? pickModel(models) : null);
+  const wanted = flag('model') ?? (models ? pickModel(models) : null), model = has('scatter') && wanted ? modelsOf(wanted) : wanted;
   if (!site && !model) throw new Error(`the router lists no model yet; see ${CLI} models`);
   const conn = rpcConnection(rpc()), listedKey = listedOn(conn), purse = purseOf(conn), book = site ? bookTo(site) : null, holding = site && !book ? await holdingTo(site) : null;
   const scatter = has('scatter') && todo.length ? await scattering(at, files.length, `${flag('each')} has one file in it, which`) : null, task = jobOf('each', budget), asks = asksFor(question, columns);
@@ -1666,10 +1666,10 @@ async function translatePaper() {
   const wide = process.stderr.columns || 80, ink = process.stderr.isTTY ? inkOf(process.env) : PLAIN, said = (label: string, t: string) => { if (!json) process.stderr.write(`${row(label, t, wide, ink)}\n`); };
   const mine = site ? inviteTo(site) : null, at = (flag('router') ?? process.env.ORRERY_ROUTER_URL ?? `http://127.0.0.1:${ROUTER_PORT}`).replace(/\/$/, ''), models = site ? null : await routerModels(at);
   if (!site && !models) throw new Error(`no router answers at ${at}. Start yours with ${startRouter(!!walletFlag())}, or let a site pay for a short one: ${how} --paid-by orrerynode.com`);
-  const named = flag('model') ?? (models ? pickModel(models, { private: priv }) : null), refused = priv && models ? privateRefusal(models, named ?? undefined) : null;
+  const named = flag('model') ?? (models ? pickModel(models, { private: priv }) : null), refused = priv && models ? privateRefusal(models, has('scatter') ? named?.split(/[,|]/)[0] : named ?? undefined) : null;
   if (refused) throw new Error(refused);
   if (!site && !named) throw new Error(`the router lists no model yet; see ${CLI} models`);
-  const model = priv && !/:/.test(named!) ? `${named}:private` : named, conn = rpcConnection(rpc()), listedKey = listedOn(conn), purse = purseOf(conn), holding = site ? await holdingTo(site) : null, scatter = has('scatter') ? await scattering(at, paper.parts.length, name) : null, task = jobOf('translate', budget, priv);
+  const model = has('scatter') && named ? modelsOf(named, priv) : priv && !/:/.test(named!) ? `${named}:private` : named, conn = rpcConnection(rpc()), listedKey = listedOn(conn), purse = purseOf(conn), holding = site ? await holdingTo(site) : null, scatter = has('scatter') ? await scattering(at, paper.parts.length, name) : null, task = jobOf('translate', budget, priv);
   const whole = new Map<number, string>(), bare = new Set<number>(), read = new Map<string, number>(), at0 = Date.now();
   let units = 0, asked = 0, first = site && !named ? WRITES_WELL : undefined, tells: Record<string, unknown> = { reasoning_effort: effort };
   said('paper', `${name}, ${n(paper.paragraphs.length, 'paragraph')} into ${into.name}`);
@@ -1724,7 +1724,7 @@ async function askBatch() {
   if (!Number.isInteger(atOnce) || atOnce < 1 || atOnce > MOST_AT_ONCE) throw new Error(`--at-once takes a number from 1 to ${MOST_AT_ONCE}`);
   const at = (flag('router') ?? process.env.ORRERY_ROUTER_URL ?? `http://127.0.0.1:${ROUTER_PORT}`).replace(/\/$/, ''), models = await routerModels(at);
   if (!models) throw new Error(`no router answers at ${at}. Start yours with ${startRouter(!!walletFlag())}`);
-  const refused = has('private') ? privateRefusal(models, flag('model')) : null;
+  const refused = has('private') ? privateRefusal(models, has('scatter') ? flag('model')?.split(/[,|]/)[0] : flag('model')) : null;
   if (refused) throw new Error(refused);
   const json = has('json'), tty = !!process.stderr.isTTY, say = json ? { row() {}, line() {} } : batchRows(tty ? inkOf(process.env) : PLAIN, process.stderr.columns || 80, tty);
   const r = await runBatch({ file, out, router: at, model: flag('model'), budget, atOnce, isPrivate: has('private'), keepNames: has('keep-names'), check: has('check'), scatter: has('scatter') }, say);

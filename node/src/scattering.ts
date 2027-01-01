@@ -5,6 +5,10 @@ import { jobName, scatterHeader, scatteredLine, type Went } from './router/scatt
 const at = (router: string, job: string): string => `${router.replace(/\/$/, '')}/orrery/scattered?job=${encodeURIComponent(job)}`;
 export type Scattering = { /** What goes on the piece at this place, counted from 0. */ on(piece: number): Record<string, string>; /** Who was sent how much, in words, or null when nothing was sent. */ went(): Promise<{ said: string; went: Went } | null> };
 
+/** The models a job is for, as typed after --model: with --scatter several with commas between them, any of which will do. A
+ * word such as :private goes behind each. */
+export const modelsOf = (typed: string, isPrivate = false): string => typed.split(/[,|]/).map((m) => m.trim()).filter(Boolean).map((m) => (isPrivate && !m.includes(':') ? `${m}:private` : m)).join(',');
+
 /** A router that is older than this would take the pieces and give them all to one node, without a word. So it is asked
  * first, and nothing is sent through one that does not know. */
 export async function scattering(router: string, pieces: number, what: string, get: typeof fetch = fetch): Promise<Scattering> {

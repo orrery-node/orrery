@@ -89,9 +89,11 @@ describe('a job nobody is to have all of', () => {
     assert.equal(new Set(of(['n1', 'w1', 'http://127.0.0.1:1'], ['n2', 'w2', 'http://127.0.0.1:2']).values()).size, 2, 'this computer itself is no address on the internet');
   });
   it('asks nobody who takes more than three times the lowest price', () => {
-    assert.deepEqual(within([{ expected: 10n }, { expected: 30n }, { expected: 31n }]), [{ expected: 10n }, { expected: 30n }]);
+    const at = (expected: bigint, id = 'm') => ({ expected, offer: { id } });
+    assert.deepEqual(within([at(10n), at(30n), at(31n)]), [at(10n), at(30n)]);
     assert.deepEqual(within([]), []);
-    assert.deepEqual(within([{ expected: 0n }, { expected: 0n }]).length, 2);
+    assert.equal(within([at(0n), at(0n)]).length, 2);
+    assert.deepEqual(within([at(10n), at(500n, 'big'), at(1501n, 'big')]), [at(10n), at(500n, 'big')], 'a large model costs more than a small one, and whoever named both knows');
   });
   it('is named in a header with how many pieces it has', () => {
     const name = jobName();
@@ -105,8 +107,8 @@ describe('a job nobody is to have all of', () => {
   it('says at the end who was sent the most', () => {
     assert.equal(scatteredLine({ pieces: 12, owners: [{ names: ['Porch Node'], pieces: 4, share: 0.341 }, { names: ['Attic'], pieces: 4, share: 0.33 }, { names: ['Barn'], pieces: 4, share: 0.329 }] }), 'to the computers of 3 owners. The most any one of them was sent is 34% of it: 4 of 12 pieces, to Porch Node');
     assert.equal(scatteredLine({ pieces: 2, owners: [{ names: ['Porch Node', 'Attic'], pieces: 2, share: 1 }] }), 'all of it went to Porch Node and Attic');
-    assert.equal(oneOwnerLine('porch-8b', ['Porch Node'], 0), 'only Porch Node serves porch-8b, who would get every piece of it, so nothing was sent. Name a model that more people serve, or leave the scattering out');
-    assert.match(oneOwnerLine('m', ['A', 'B'], 1), /^the 2 nodes that serve m belong to one owner at less than 3 times the lowest price, who would get every piece of it, so nothing was sent\./);
+    assert.equal(oneOwnerLine(['porch-8b'], ['Porch Node'], 0, ['a', 'b', 'c', 'd', 'e']), 'only Porch Node serves porch-8b, who would get every piece of it, so nothing was sent. Other owners serve a, b, c or d: name one of them beside it, as in porch-8b,a, or leave the scattering out');
+    assert.match(oneOwnerLine(['m', 'n'], ['A', 'B', 'A'], 1, []), /^the 2 nodes that serve m or n belong to one owner at less than 3 times the lowest price, who would get every piece of it, so nothing was sent\. Nobody else serves a model for this right now, or leave/);
   });
 });
 
@@ -149,24 +151,25 @@ describe('a command with --scatter', () => {
 
 describe('the router, asked for a piece of such a job', () => {
   const offer = { id: 'm', context: 8_000, maxOutput: 100, price: { input: 100_000n, output: 200_000n } };
-  const node = (name: string, wallet = Keypair.generate().publicKey, times = 1n) => ({
-    address: Keypair.generate().publicKey.toBase58(), problem: null, checkedAt: Date.now(), tee: null, manifest: { name, models: [offer] },
-    offer: { ...offer, price: { input: 100_000n * times, output: 200_000n * times } },
-    account: { authority: wallet, endpoint: `https://${name.toLowerCase()}.example`, bonded: 0n, settled: 0n, redeems: 0n, registeredAt: 0n, teeMeasurement: new Uint8Array(32), teeKey: new Uint8Array(32) },
+  const node = (name: string, wallet = Keypair.generate().publicKey, times = 1n, id = 'm', settled = 0n) => ({
+    address: Keypair.generate().publicKey.toBase58(), problem: null, checkedAt: Date.now(), tee: null, manifest: { name, models: [{ ...offer, id }] },
+    offer: { ...offer, id, price: { input: 100_000n * times, output: 200_000n * times } },
+    account: { authority: wallet, endpoint: `https://${name.toLowerCase()}.example`, bonded: 0n, settled, redeems: settled ? 10n : 0n, registeredAt: 0n, teeMeasurement: new Uint8Array(32), teeKey: new Uint8Array(32) },
   });
   /** A router with these nodes, whose sending is replaced by writing down who was asked. */
-  const routerWith = async (nodes: ReturnType<typeof node>[], fails: (name: string) => boolean = () => false) => {
-    const went: string[] = [], entries = new Map(nodes.map((n) => [n.address, n]));
-    const r = new Router({ port: 0, route: 'price', minReputation: 0, keep: 'none', registry: { entries, refreshedAt: Date.now(), noteRequest: () => undefined, offers: () => nodes.map((entry) => ({ entry, offer: entry.offer })) }, channels: { overBudget: () => false, list: () => [], owner: () => null, channelTo: () => null, has: () => false }, conn: {}, refreshSecs: 60, log: () => {} } as unknown as ConstructorParameters<typeof Router>[0]) as unknown as Record<string, unknown>;
+  const routerWith = async (nodes: ReturnType<typeof node>[], fails: (name: string) => boolean = () => false, more: object = {}) => {
+    const went: string[] = [], ids: string[] = [], entries = new Map(nodes.map((n) => [n.address, n]));
+    const r = new Router({ port: 0, route: 'price', minReputation: 0, keep: 'none', registry: { entries, refreshedAt: Date.now(), noteRequest: () => undefined, offers: (m: string) => nodes.filter((n) => n.offer.id === m).map((entry) => ({ entry, offer: entry.offer })), offering: () => nodes }, channels: { overBudget: () => false, list: () => [], owner: () => null, channelTo: () => null, has: () => false }, conn: {}, refreshSecs: 60, log: () => {}, ...more } as unknown as ConstructorParameters<typeof Router>[0]) as unknown as Record<string, unknown>;
     r.inLane = async (_a: string, run: (door: string) => Promise<void>) => run('');
-    r.forward = async (c: { entry: { manifest: { name: string } } }, _b: unknown, _s: boolean, res: { writeHead(n: number): { end(s: string): void } }) => {
+    r.forward = async (c: { entry: { manifest: { name: string } }; offer: { id: string } }, _b: unknown, _s: boolean, res: { writeHead(n: number): { end(s: string): void } }) => {
       went.push(c.entry.manifest.name);
+      ids.push(c.offer.id);
       if (fails(c.entry.manifest.name)) throw new Error('the line broke');
       res.writeHead(200).end('{}');
     };
     const url = await serve((q, s) => void (r.handle as (q: unknown, s: unknown) => Promise<void>).call(r, q, s));
-    const ask = (job: string | null, more: Record<string, string> = {}) => fetch(`${url}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', ...(job ? { [SCATTER_HEADER]: job } : {}), ...more }, body: JSON.stringify({ model: 'm', max_tokens: 10, messages: [{ role: 'user', content: 'The tenant shall feed the owls.' }] }) });
-    return { went, ask, url };
+    const ask = (job: string | null, more: Record<string, string> = {}, model = 'm') => fetch(`${url}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', ...(job ? { [SCATTER_HEADER]: job } : {}), ...more }, body: JSON.stringify({ model, max_tokens: 10, messages: [{ role: 'user', content: 'The tenant shall feed the owls.' }] }) });
+    return { went, ids, ask, url };
   };
   it('gives every owner the same share, where it would have asked one node for all of it', async () => {
     const one = await routerWith([node('Attic'), node('Barn'), node('Cellar')]);
@@ -190,6 +193,26 @@ describe('the router, asked for a piece of such a job', () => {
       assert.deepEqual(r.went, []);
     }
     assert.equal((await same.ask('my-contract-1/1')).status, 200, 'what is one piece anyway goes');
+  });
+  it('takes several models for one job, because a model may have one owner', async () => {
+    const r = await routerWith([node('Attic'), node('Barn', undefined, 50n, 'n'), node('Cellar', undefined, 1n, 'o')]);
+    const alone = (await (await r.ask('my-contract-1/4/1')).json()) as { error: { message: string } };
+    assert.match(alone.error.message, /^only Attic serves m, who would get every piece of it, so nothing was sent\. Other owners serve n or o: name one of them beside it, as in m,n, or leave the scattering out$/);
+    for (let i = 1; i <= 4; i++) assert.equal((await r.ask(`my-contract-1/4/${i}`, {}, i % 2 ? 'm,n' : 'm|n')).status, 200);
+    assert.deepEqual([r.went.filter((w) => w === 'Attic').length, r.went.filter((w) => w === 'Barn').length, r.went.includes('Cellar')], [2, 2, false]);
+    assert.deepEqual(r.went.map((w, i) => `${w} ${r.ids[i]}`).sort(), ['Attic m', 'Attic m', 'Barn n', 'Barn n'], 'each is asked for the model it has');
+    const mixed = await r.ask('my-contract-2/4/1', {}, 'm,n:private');
+    assert.deepEqual([mixed.status, /put the same word behind each of them, or behind none/.test(await mixed.text())], [400, true]);
+    assert.equal((await r.ask('my-contract-2/4/1', {}, 'm:private,n:private')).status >= 400, true, 'neither runs in an enclave here');
+    assert.equal(r.went.length, 4);
+    r.went.length = 0;
+    for (let i = 0; i < 2; i++) assert.equal((await r.ask(null, {}, 'm|n')).status, 200);
+    assert.deepEqual(r.went, ['Attic', 'Attic'], 'without the header the second model is for when the first has nobody');
+  });
+  it('gives a new node its share beside one that has answered for weeks', async () => {
+    const r = await routerWith([node('Attic', undefined, 1n, 'm', 900_000_000n), node('Barn')], undefined, { route: 'auto', minReputation: 0.2 });
+    for (let i = 1; i <= 4; i++) assert.equal((await r.ask(`my-contract-1/4/${i}`)).status, 200);
+    assert.deepEqual([r.went.filter((w) => w === 'Attic').length, r.went.filter((w) => w === 'Barn').length], [2, 2]);
   });
   it('counts a node that was sent a piece and never answered, and refuses a header it cannot read', async () => {
     const r = await routerWith([node('Attic'), node('Barn'), node('Cellar')], (n) => n === 'Attic');

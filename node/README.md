@@ -180,10 +180,10 @@ Each request goes through your own router, sealed to the node that answers it, a
 **Nobody has all of it.** Every other AI service reads your whole contract, because there is one of it. Here there are many computers with many owners. `--scatter` gives each piece of a job to the owner who was sent the least of it so far:
 
 ```bash
-npx -y orrery-node translate contract.pdf --into English --scatter
+npx -y orrery-node translate contract.pdf --into English --scatter --model glm-5.4,qwen3.6-35b-a3b
 ```
 
-At the end it says how that went: `to the computers of 4 owners. The most any one of them was sent is 27% of it`. It goes with `ask --each` and with `batch` too, and your own app gets it from your router with one header on every request of the job, its name, how many pieces it has and which one this is: `x-orrery-scatter: my-contract-1/12/3`. Nobody is ever sent more than half of the pieces, rounded up: with one owner nothing goes out, and when the others are away the rest waits. No owner is asked who takes more than three times the lowest price. An owner is a wallet, and nodes at one internet address count as one. Somebody with two wallets and two addresses looks like two owners, and your router can't tell. From 1.25.0.
+One model often has one owner, so name two or three, and each piece goes to one of them. At the end it says how that went: `to the computers of 4 owners. The most any one of them was sent is 27% of it`. It goes with `ask --each` and with `batch` too, and your own app gets it from your router with one header on every request of the job, its name, how many pieces it has and which one this is: `x-orrery-scatter: my-contract-1/12/3`. Nobody is ever sent more than half of the pieces, rounded up: with one owner nothing goes out, and when the others are away the rest waits. No owner is asked who takes more than three times the lowest price. An owner is a wallet, and nodes at one internet address count as one. Somebody with two wallets and two addresses looks like two owners, and your router can't tell. From 1.25.0.
 
 ## Private AI on your own website
 

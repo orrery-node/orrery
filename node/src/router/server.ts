@@ -2239,10 +2239,12 @@ export class Router {
   /** A request may name fallbacks, as "a|b" or an OpenRouter-style models array: when no provider of one model can
    * serve it (none listed, over the price ceiling, all cooling down or all failed before answering), the next is tried. */
   private async serve(body: Record<string, unknown>, req: IncomingMessage, res: ServerResponse, anth: Shape | null) {
-    const list = Array.isArray(body.models) && body.models.length && body.models.every((m) => typeof m === 'string') ? (body.models as string[]) : typeof body.model === 'string' ? body.model.split('|').map((m) => m.trim()).filter(Boolean) : [];
+    const list = Array.isArray(body.models) && body.models.length && body.models.every((m) => typeof m === 'string') ? (body.models as string[]) : typeof body.model === 'string' ? body.model.split(req.headers[SCATTER_HEADER] === undefined ? '|' : /[|,]/).map((m) => m.trim()).filter(Boolean) : [];
     if (!list.length) throw new Unserved('model is required', 400, 'bad_request');
     const rest: Record<string, unknown> = { ...body };
     delete rest.models;
+    // A piece of a job for several owners: the models named are as good as each other, because one model may have one owner.
+    if (list.length > 1 && req.headers[SCATTER_HEADER] !== undefined) return this.serveOne({ ...rest, model: list[0] }, req, res, anth, list.slice(1, 8));
     let last: Unserved | null = null;
     // Nodes asked for this request that did not answer, across its models: counted once the request has no answer at all.
     let asked = 0;
@@ -2322,7 +2324,7 @@ export class Router {
     return false;
   }
 
-  private async serveOne(body: Record<string, unknown>, req: IncomingMessage, res: ServerResponse, anth: Shape | null) {
+  private async serveOne(body: Record<string, unknown>, req: IncomingMessage, res: ServerResponse, anth: Shape | null, others: string[] = []) {
     const began = performance.now();
     if (typeof body.model !== 'string') throw new Unserved('model is required', 400, 'bad_request');
     if (asksCheck(req.headers['x-orrery-check'])) this.checkAskedOf.add(res);
@@ -2411,7 +2413,14 @@ export class Router {
     const wantsStream = body.stream === true;
     const estIn = estimateInputTokens(body);
     const estOut = workOf(anth) ? workOut(anth, body) : Number(body.max_completion_tokens ?? body.max_tokens ?? 1_024);
-    let offers = this.o.registry.offers(model);
+    // The other models a scattered piece may go to, each asked for in the same way as the first: one word such as :private
+    // behind the first and not behind the second would send a part of the job in the open.
+    const alike = others.map((raw) => {
+      const root = stripRoot(raw), weights = stripWeights(root.raw), holder = stripHolder(weights.raw), lan = stripLan(holder.raw), a = parseModel(applyAlias(lan.raw, this.o.aliases), (ROUTES as readonly string[]).includes(header) ? (header as Route) : this.o.route);
+      if (a.route !== asked.route || root.root !== rootAsked.root || weights.weights !== weightsAsked.weights || holder.holder !== holderAsked.holder || lan.lan !== lanAsked.lan) throw new Unserved(`with ${SCATTER_HEADER} every model is asked for in the same way: put the same word behind each of them, or behind none`, 400, 'bad_scatter');
+      return a.model;
+    });
+    let offers = [model, ...alike.filter((m, i) => m !== model && alike.indexOf(m) === i)].flatMap((m) => this.o.registry.offers(m));
     if (pin) offers = offers.filter((o) => o.entry.address.startsWith(pin));
     // A listing that says what its model is for gets only that kind of request; one that does not takes any, as before.
     const wantKind = workOf(anth) ?? 'chat';
@@ -2549,7 +2558,8 @@ export class Router {
       if (!AgentBook.valid(agentName)) throw new Unserved('x-orrery-agent is a name of letters, digits and ._:- up to 64 characters', 400, 'bad_request');
       // An agent given a list of models uses those only: refused before any node is asked or anything is owed.
       const menu = this.o.agentModels?.get(agentName);
-      if (menu && !menu.has(model)) throw new Unserved(`agent ${agentName} may use ${[...menu].join(', ')}; ${model} is not one of them`, 403, 'agent_model');
+      const off = menu && [model, ...alike].find((m) => !menu.has(m));
+      if (off) throw new Unserved(`agent ${agentName} may use ${[...menu].join(', ')}; ${off} is not one of them`, 403, 'agent_model');
       const a = this.agents!.left(agentName);
       if (a) {
         agentLeft = a.left;
@@ -2599,7 +2609,7 @@ export class Router {
     }
     const keys = prefixes(model, body.messages);
     const sticky = this.affinity.find(keys);
-    const ranked0 = rank(offers, route, estIn, estOut, this.stats, this.o.minReputation, offOf, (e) => (sticky && e.address === sticky.address ? sticky.tokens : 0), (e) => this.priorOf(e));
+    const ranked0 = rank(offers, route, estIn, estOut, this.stats, scatter ? 0 : this.o.minReputation, offOf, (e) => (sticky && e.address === sticky.address ? sticky.tokens : 0), (e) => this.priorOf(e));
     // Nodes the route cannot tell apart at the top: the one whose operator holds $OREY is asked first.
     const tie = await this.operatorTie(ranked0, route);
     const order = tie.order;
@@ -2649,9 +2659,11 @@ export class Router {
     // owner it goes to nobody. A node that is cooling down is somebody too: it is asked later, and the job waits for it.
     const everyone = scatter ? rank(offers, route, estIn, estOut, new Stats(), 0, offOf) : ranked;
     const owners = scatter ? ownersOf([...everyone, ...ranked].map((c) => ({ address: c.entry.address, wallet: c.entry.account.authority.toBase58(), endpoint: c.entry.account.endpoint }))) : null, ownerOf = (c: Candidate): string => owners!.get(c.entry.address)!;
-    const few = scatter ? within(everyone) : ranked, near = scatter ? ranked.filter((c) => few.some((f) => f.entry.address === c.entry.address)) : ranked, size = scatter ? JSON.stringify(body.messages ?? body.prompt ?? body.input ?? '').length : 0;
+    const few = scatter ? within(everyone) : ranked, near = scatter ? ranked.filter((c) => few.some((f) => f.entry.address === c.entry.address && f.offer.id === c.offer.id)) : ranked, size = scatter ? JSON.stringify(body.messages ?? body.prompt ?? body.input ?? '').length : 0;
     if (scatter && scatter.pieces > 1 && !this.scattered.went(scatter.name) && new Set(few.map(ownerOf)).size < 2) {
-      throw new Unserved(oneOwnerLine(model, few.map((c) => c.entry.manifest?.name ?? c.entry.address.slice(0, 6)), everyone.length - few.length), 409, 'one_owner');
+      const mine = new Set(few.map((c) => c.entry.account.authority.toBase58()));
+      const else_ = this.o.registry.offering().filter((e) => !mine.has(e.account.authority.toBase58())).flatMap((e) => (e.manifest?.models ?? []).filter((m) => m.kind === undefined || m.kind === wantKind).map((m) => m.id));
+      throw new Unserved(oneOwnerLine([model, ...alike], few.map((c) => c.entry.manifest?.name ?? c.entry.address.slice(0, 6)), everyone.length - few.length, [...new Set(else_)].filter((m) => m !== model && !alike.includes(m))), 409, 'one_owner');
     }
     if (scatter && !near.length) throw new Unserved(`every node that takes less than ${TIMES} times the lowest price for ${model} is cooling down, so this piece waits`, 503, 'no_provider', { 'retry-after': '3' });
 

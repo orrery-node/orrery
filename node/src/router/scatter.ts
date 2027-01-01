@@ -18,7 +18,7 @@ export function readScatter(header: unknown): Job | null | 'unreadable' {
 }
 
 const KEPT_MS = 3_600_000, MOST_JOBS = 500;
-/** No owner is asked who takes more than this many times what the cheapest one takes for the same piece. */
+/** No owner is asked who takes more than this many times what the cheapest one takes for the same model. */
 export const TIMES = 3n;
 
 /** The most pieces of a job one owner is sent: half of them. Of three that is two, because one of two owners has to. */
@@ -27,10 +27,12 @@ export const mostOf = (pieces: number): number => Math.max(1, Math.ceil(pieces /
 type Owner = { names: Set<string>; /** Each piece by its number, with the bytes of it. */ had: Map<number, number>; bytes: number };
 export type Went = { owners: { names: string[]; pieces: number; share: number }[]; pieces: number };
 
-/** Who can be asked at all: one node is as good as another here, and a price far above the others is not. */
-export function within<T extends { expected: bigint }>(c: readonly T[]): T[] {
-  const least = c.reduce((m, x) => (x.expected < m ? x.expected : m), c[0]?.expected ?? 0n);
-  return c.filter((x) => x.expected <= least * TIMES);
+/** Who can be asked at all: one node is as good as another here, and a price far above the others for the same model is
+ * not. What one model costs beside another is for whoever named both of them. */
+export function within<T extends { expected: bigint; offer: { id: string } }>(c: readonly T[]): T[] {
+  const least = new Map<string, bigint>();
+  for (const x of c) if (x.expected < (least.get(x.offer.id) ?? x.expected + 1n)) least.set(x.offer.id, x.expected);
+  return c.filter((x) => x.expected <= least.get(x.offer.id)! * TIMES);
 }
 
 /** An owner is the wallet a node is listed under. Nodes that answer at one address on the internet are one owner too,
@@ -93,9 +95,13 @@ export class Scattered {
   }
 }
 
-/** Why nothing is sent when one owner would get all of it. */
-export const oneOwnerLine = (model: string, names: readonly string[], dearer: number): string =>
-  `${names.length === 1 ? `only ${names[0]} serves` : `the ${names.length} nodes that serve`} ${model}${names.length === 1 ? '' : ' belong to one owner'}${dearer ? ` at less than ${TIMES} times the lowest price` : ''}, who would get every piece of it, so nothing was sent. Name a model that more people serve, or leave the scattering out`;
+const or = (l: readonly string[]): string => (l.length < 2 ? l.join('') : `${l.slice(0, -1).join(', ')} or ${l.at(-1)}`);
+/** Why nothing is sent when one owner would get all of it, and what other owners serve. */
+export function oneOwnerLine(models: readonly string[], names: readonly string[], dearer: number, elsewhere: readonly string[]): string {
+  const one = [...new Set(names)], who = one.length === 1 ? `only ${one[0]} serves ${or(models)}` : `the ${one.length} nodes that serve ${or(models)} belong to one owner`;
+  const next = elsewhere.length ? `Other owners serve ${or(elsewhere.slice(0, 4))}: name one of them beside it, as in ${models[0]},${elsewhere[0]}` : 'Nobody else serves a model for this right now';
+  return `${who}${dearer ? ` at less than ${TIMES} times the lowest price` : ''}, who would get every piece of it, so nothing was sent. ${next}, or leave the scattering out`;
+}
 
 /** Beside the name of a node that was passed over for having enough of a job. */
 export const HAD_HALF = 'was sent half of this job already';

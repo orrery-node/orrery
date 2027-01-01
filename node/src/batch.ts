@@ -7,7 +7,7 @@ import { request as overHttps } from 'node:https';
 import { basename, resolve } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { eachLine, jobOf, throughAll, type Whose } from './each.ts';
-import { scattering } from './scattering.ts';
+import { modelsOf, scattering } from './scattering.ts';
 import { keeper } from './kept.ts';
 import { row, type Ink } from './provider/window.ts';
 
@@ -186,7 +186,7 @@ export type BatchReport = { requests: number; had: number; answered: number; fai
 /** Asks everything in the file that has no answer yet. `say` gets what a person at the terminal reads. */
 export async function runBatch(o: BatchOptions, say: { row(label: string, text: string): void; line(at: string, id: string, text: string, longest: number): void; far?(text: string): void }): Promise<BatchReport> {
   if (resolve(o.file) === resolve(o.out)) throw new Error('--out names the file with the requests in it. The answers need one of their own');
-  const all = requestsIn(o.file, o.model);
+  const all = requestsIn(o.file, o.scatter && o.model ? modelsOf(o.model) : o.model);
   const other = o.keepNames || o.check ? all.find((r) => r.url !== TAKES[0]) : undefined;
   if (other) throw new Error(`line ${other.line} asks for ${other.url}, and ${o.keepNames ? '--keep-names' : '--check'} goes with ${TAKES[0]}. Nothing was sent`);
   const drawn = o.keepNames ? all.find((r) => (r.body.messages as { content?: unknown }[]).some((m) => Array.isArray(m?.content) && m.content.some((p: { type?: string }) => p?.type !== 'text'))) : undefined;
