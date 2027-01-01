@@ -6,9 +6,10 @@ import { ed25519Verify } from './keys.ts';
 import { askedOf } from './notes.ts';
 import { withFitting } from './signedtalk.ts';
 import type { Talk } from './talk.ts';
+import { PACKAGE_HOMEPAGE } from './version.ts';
 
-/** Where such a link opens. */
-const OPENS = 'https://orrerynode.com';
+/** Where such a link opens: on the website this package names as its homepage. */
+const OPENS = (PACKAGE_HOMEPAGE ?? '').replace(/\/$/, '');
 
 /** The link, or why there is none. Whoever opens it is shown nothing that isn't signed as it stands, so none is made of that. */
 export async function toSend(talk: Talk): Promise<string> {
