@@ -11024,7 +11024,7 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
         `not met: ${Object.entries(prConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ${prSpent.join('+')} units, ${prBooks.channels[0]?.cumulative ?? 'nothing'} signed \u00b7 ${prPassed.length} messages through the site${Object.values(prConds).every(Boolean) ? '' : ` \u00b7 ${[prChat.text.slice(0, 300), prClaude.text.slice(-300), prCodex.text.slice(0, 200), prTerm.err, prPrivate.text.slice(0, 200), pr.router.said.slice(-600), pr.desk.said.slice(-400)].join(' / ').replace(/\s+/g, ' ')}`}`);
       const agSealed = prPassed.slice(agFrom, qnFrom).filter((x) => x.startsWith('{"sealed"')).length, agUnder = /\n\u2014 answered by Porch Node \(\S+\) with porch-8b, \$0\.\d+ paid by 127\.0\.0\.1:17349\n\u2014 sealed on this computer to the key of the node that answered: 127\.0\.0\.1:17349 carried a box it cannot open/;
       const agConds = {
-        tools: agTools.map((t) => t.name).join() === 'ask,models,files,dates' && String(agFirst?.instructions).includes('127.0.0.1:17349 pays without being able to read it'),
+        tools: agTools.map((t) => t.name).join() === 'ask,models,draw,files,dates' && String(agFirst?.instructions).includes('127.0.0.1:17349 pays without being able to read it'),
         answered: !agPlain.wrong && !agPlain.text.startsWith('(') && agUnder.test(agPlain.text) && !agFile.wrong && agUnder.test(agFile.text),
         read: agBills.length === 4 && agBills[1].read > agBills[0].read + 400,
         pdf: !agPdf.wrong && agUnder.test(agPdf.text) && /a charge of \$75/.test(agPdfHeard),

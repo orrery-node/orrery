@@ -121,6 +121,7 @@
 /* Under the buttons, on a line of its own. */
 .drw__under .drw__shared {
   flex: 1 0 100%;
+  max-width: none;
   text-align: right;
 }
 .drw__under .drw__shared:empty { position: absolute; }
@@ -282,6 +283,8 @@
   .drw__frame[data-shape='tall'] { aspect-ratio: 4 / 5; }
   .drw__box { padding: 16px; font-size: 11px; line-height: 16px; }
   .drw__says { left: 16px; bottom: 16px; }
+  .drw__under > div { justify-content: flex-start; }
+  .drw__under .drw__shared { text-align: left; }
   .drw__form textarea { font-size: 19px; line-height: 28px; }
 }
 @media (prefers-reduced-motion: reduce) {
