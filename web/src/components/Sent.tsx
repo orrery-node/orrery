@@ -32,7 +32,7 @@ function Opened({ came }: { came: Came }) {
         <article className="sent" aria-label="What was sent to you">
           {turns.map((t, i) => (
             <section key={i}>
-              <p className="sent__who">{i ? 'Then they asked' : 'Somebody asked'}</p>
+              <p className="sent__who">{came.vouched[i]?.less ? 'Somebody also asked' : i ? 'Then they asked' : 'Somebody asked'}</p>
               <h2>{t.q}</h2>
               <p className="sent__who">An AI model answered</p>
               <p className="sent__a"><Words text={t.a} /></p>
