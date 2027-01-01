@@ -25,6 +25,7 @@ import MoveTalk from './MoveTalk';
 import Notes, { Along } from './Notes';
 import ReadAloud from './ReadAloud';
 import SaveTalk, { OpenTalk } from './SaveTalk';
+import SendAnswer from './SendAnswer';
 import Talks, { Came, LockTalks, Shut, Stays, useTalks } from './Talks';
 import Vouched from './Vouched';
 import Words from './Words';
@@ -348,7 +349,7 @@ export default function TryBox({ mail = false, contract = false, statement = fal
                   <> The money is locked for it on Solana in <a className="num" href={`https://solscan.io/account/${run.paid.channel.address}`} target="_blank" rel="noopener noreferrer">{short(run.paid.channel.address)}</a>, ${run.paid.channel.signed} signed to it so far.</>
                 )}
               </p>
-              <div className="saves"><SaveAnswer run={run} /><SaveTalk run={run} /><MoveTalk run={run} />{talks.may && !talks.setting && <button ref={lockUp} type="button" className="pill pill--gray" onClick={talks.ask}>Keep my talks, locked</button>}</div>
+              <div className="saves"><SaveAnswer run={run} /><SendAnswer run={run} /><SaveTalk run={run} /><MoveTalk run={run} />{talks.may && !talks.setting && <button ref={lockUp} type="button" className="pill pill--gray" onClick={talks.ask}>Keep my talks, locked</button>}</div>
               {talks.setting && <LockTalks talks={talks} />}
               <Stays talks={talks} at="after" />
               <div className="cta">
@@ -356,7 +357,7 @@ export default function TryBox({ mail = false, contract = false, statement = fal
                 <Link href="/run" className="pill pill--gray">Get paid like this</Link>
                 <a className="ghost" href={shareSealed(run.paid.outside)} target="_blank" rel="noopener noreferrer">Share</a>
               </div>
-              <p className="ask__left">{SHARE_LEAVES_OUT} The picture has your question in it, so whoever sees it can tell that you asked. Your browser draws it, and this site never gets it. The saved talk has everything in it, the real names too{talks.safe ? '' : ', and this page keeps nothing of the talk once you close it'}.</p>
+              <p className="ask__left">{SHARE_LEAVES_OUT} The picture and the link have your question in them, so whoever gets one can tell that you asked. Your browser makes both, and this site gets neither. The saved talk has everything in it, the real names too{talks.safe ? '' : ', and this page keeps nothing of the talk once you close it'}.</p>
             </div>
           )}
         </article>

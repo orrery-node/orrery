@@ -691,6 +691,25 @@
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+.sent__send {
+  flex-wrap: wrap;
+  gap: 12px 0;
+  min-width: 0;
+}
+.sent__send .sev__saved:not(:empty) {
+  flex: 1 1 260px;
+}
+.sent__link {
+  display: block;
+  width: 100%;
+  margin-bottom: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--line-2);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--fg);
+  font: 400 16px/24px var(--mono);
+}
 .save1 {
   display: flex;
   flex-wrap: wrap;
