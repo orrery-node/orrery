@@ -10029,7 +10029,7 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
     type BsEvent = { t: string; d?: string; cost?: string | null; sealed?: string | null; name?: string };
     const bsPage = await import(`../../web/src/lib/${'asksealed'}.ts`).catch(() => null) as { askSealed(q: string, model: string | null, on: (e: BsEvent) => void, get: (url: string, init: { body: string }) => Promise<Response>, past?: { node: string | null; turns: BsTurn[] }, file?: BsFile, not?: string[], lines?: unknown): Promise<void> } | null;
     const bsSite = await import(`../../web/src/lib/${'passon'}.ts`).catch(() => null) as {
-      LONGEST?: { question: number; answer: number }; sealable(d: unknown, t: unknown, model: string | null, o: Record<string, unknown>): Promise<unknown[]>; readSealed(v: unknown): unknown; passOn(d: unknown, t: unknown, s: unknown, say: (e: BsEvent) => void, o: { team: string[]; turnedAway?: (address: string, model: string) => void }): Promise<string>;
+      writers?(d: unknown, t: unknown, o: Record<string, unknown>): Promise<unknown[]>; LONGEST?: { question: number; answer: number }; sealable(d: unknown, t: unknown, model: string | null, o: Record<string, unknown>): Promise<unknown[]>; readSealed(v: unknown): unknown; passOn(d: unknown, t: unknown, s: unknown, say: (e: BsEvent) => void, o: { team: string[]; turnedAway?: (address: string, model: string) => void }): Promise<string>;
     } | null;
     const { sealRequest: bsSeal, padRequest: bsPad } = await import('../src/seal.ts');
     const { costOf: bsCost } = await import('../src/pricing.ts');
@@ -10044,7 +10044,9 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
     let bsAway: ((address: string, model: string) => void) | undefined;
     const bsGet = async (_: string, init: { body: string }) => {
       bsHeld.push(init.body);
-      const b = JSON.parse(init.body) as { to?: string | null; node?: string; not?: string[]; bytes?: number; sealed?: unknown };
+      const b = JSON.parse(init.body) as { to?: string | null; each?: true; node?: string; not?: string[]; bytes?: number; sealed?: unknown };
+      // Not Vault Nine: /private quotes what its console lists at the end, and answers this site pays for are not paid inside the seal.
+      if (b.each) return Response.json({ nodes: (await bsSite!.writers!(bsD, bsTools, { team: [], nowMs: Date.now(), coolingUntil: () => 0, first: 'llama-3.3-70b' }) as { name: string }[]).filter((n) => n.name !== 'Vault Nine') });
       if ('to' in b) return Response.json({ nodes: await bsSite!.sealable(bsD, bsTools, b.to ?? null, { team: [], models: [], nowMs: Date.now(), coolingUntil: () => 0, ...(b.node ? { only: b.node } : {}), ...(b.not ? { not: b.not } : {}), ...(b.bytes ? { bytes: b.bytes } : {}) }), longest: bsSite!.LONGEST });
       const sealed = bsSite!.readSealed(b.sealed);
       return new Response(new ReadableStream<Uint8Array>({
@@ -10147,6 +10149,18 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       && tlLooks.length === 2 && tlLooks[0] === '3: 1.374,50 is not in the translation' && /^3: 1,347\.50 is in the translation and not in the original$/.test(tlLooks[1]!)
       && tlPaid.length === 2 && bsSigned() - tlBefore === tlPaid.reduce((n, c) => n + bsUnits(c), 0n) && tlBoxes.length === 2 && new Set(tlBoxes).size === 1 && !inPlain(/zeppelin|Pfeiffenberger|Krummbein|January/i, bsHeld.slice(tlFrom)),
       `${tlStopped ?? `${tlSaid.size} paragraphs from ${tlHeard.length} answers, $${tlPaid.join(' and $')}`} \u00b7 marked: ${tlLooks.join('; ') || 'nothing'} \u00b7 boxes of ${[...new Set(tlBoxes)].join(' and ')} characters`);
+    // With the switch on that page: no computer gets more than half of the parts, and each that wrote some is paid for its own.
+    const spMod = tlMod as unknown as { whoShares?(get: typeof bsGet): Promise<{ address: string; name: string; model: string }[]>; cutInto(p: TlPaper, least: number): TlPaper; sharesOf(p: TlPaper, sent: Map<number, string[]>): { address: string; parts: number; share: number }[]; fillPaper(p: TlPaper, to: unknown, have: Map<number, string>, on: { said(x: Map<number, string>): void; on(k: number, h: { is: string; why: string }): void; paid(p: { cost?: string | null; provider: { address: string } }): void }, get: typeof bsGet, o: { pauseMs: number; share: { between: unknown[]; sent: Map<number, string[]> } }): Promise<string | null> } | null;
+    const spPaper = spMod?.whoShares && tlMod ? spMod.cutInto(tlMod.paperFrom({ name: 'Zeppelinvertrag.pdf', text: Array.from({ length: 8 }, (_, i) => `Absatz ${i + 1} [in capitals]. Der Zeppelin von Frau Odilia Krummbein darf ${i + 2} Tage auf dem Dach stehen.`).join('\n\n') }, (text) => tlFinds(text, text, [])), 4) : null;
+    const spOf = () => new Map(channels.list().map((c) => [c.provider, c.cumulative] as const)), spBefore = spOf(), spFrom = bsHeld.length, spSent = new Map<number, string[]>(), spPaid: { address: string; cost: bigint }[] = [], spWhy: string[] = [];
+    let spSaid = new Map<number, string>();
+    const spWho = spPaper ? await spMod!.whoShares!(bsGet) : [];
+    const spStopped = spPaper ? await spMod!.fillPaper(spPaper, tlLook!.ENGLISH, new Map(), { said: (x) => { spSaid = x; }, on: (k, h) => { if (h.is === 'missed') spWhy.push(`${k + 1}: ${h.why}`); }, paid: (p) => { spPaid.push({ address: p.provider.address, cost: bsUnits(p.cost) }); } }, bsGet, { pauseMs: 5, share: { between: spWho, sent: spSent } }).catch((e: Error) => e.message) : 'the site has no such switch';
+    const spShares = spPaper ? spMod!.sharesOf(spPaper, spSent) : [], spAfter = spOf(), spNames = new Map(spWho.map((w) => [w.address, `${w.name} with ${w.model}`]));
+    check('a contract is cut up on the site\u2019s page between computers with different wallets: every paragraph comes back, none of them is sent more than half of the parts, each is paid for the parts it wrote and nobody else is, and the site holds none of it',
+      spStopped === null && spSaid.size === 8 && [...spSaid].every(([i, t]) => t.includes(`ABSATZ ${i + 1} `)) && spShares.length >= 2 && spShares.every((x) => x.parts <= Math.ceil(spPaper!.parts.length / 2)) && Math.abs(spShares.reduce((n, x) => n + x.share, 0) - 1) < 1e-9
+      && spPaid.length === spPaper!.parts.length && [...new Set([...spBefore.keys(), ...spAfter.keys()])].every((a) => (spAfter.get(a) ?? 0n) - (spBefore.get(a) ?? 0n) === spPaid.filter((p) => p.address === a).reduce((n, p) => n + p.cost, 0n)) && !inPlain(/zeppelin|Krummbein|Absatz/i, bsHeld.slice(spFrom)),
+      `${spStopped ?? `${spSaid.size} paragraphs in ${spPaper!.parts.length} parts`}${spWhy.length ? ` \u00b7 ${spWhy.join('; ')}` : ''} \u00b7 ${spShares.map((x) => `${spNames.get(x.address) ?? 'another'}: ${x.parts} parts, ${Math.round(x.share * 100)}%`).join(' \u00b7 ')}`);
     // A visitor drops a file on the page. It is read and sealed in the browser with the question, and so is the next question about it.
     const atPage = await import(`../../web/src/lib/${'attach'}.ts`).catch(() => null) as { attach(name: string, bytes: Uint8Array): BsFile | Promise<BsFile> } | null;
     const atText = Array.from({ length: 120 }, (_, i) => `${i + 1}. The keeper of the aquarium shall count the sea otters twice on Sundays.`).join('\n');
@@ -10399,6 +10413,16 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       check('orrery ask --keep-names with a contract that has people in it: the model server behind the node reads Person A and Company A, the names are in nothing the site carried, and the terminal says how many stayed',
         kn.code === 0 && !!kn.out.trim() && knHeard.includes('What does Person A owe Company A?') && knHeard.includes('Notice goes to Person B, [email 1].') && knHeard.includes('stand-ins such as Person A') && !knNames.test(knHeard) && !inPlain(knNames, bsHeld.slice(knFrom)) && /2 names, a company and an email address/.test(kn.err),
         `exit ${kn.code} \u00b7 ${kn.err.trim().replace(/\s+/g, ' ').slice(0, 420)}`);
+      // What opens a wallet is no question for anybody: it stops in the terminal, and with a stand-in it may go. The phrase
+      // is the example the standard prints.
+      const waSays = 'My wallet will not open. I wrote down legal winner thank year wave sausage worth useful legal winner thank yellow, is that right?';
+      const waFrom = bsHeld.length, waAsked = evAsked.length; porchHeard = '';
+      const waNo = await akTerm([...akPays, waSays]), waNone = bsHeld.length === waFrom && evAsked.length === waAsked && porchHeard === '';
+      const waYes = await akTerm([...akPays, '--keep-names', waSays]), waHeard = porchHeard, waWords = /sausage|yellow|legal winner/i;
+      check('orrery ask with the recovery phrase of a wallet in the question: it stops in the terminal and nothing reaches the site or a node, and with --keep-names the model server behind the node reads [key 1] and not one of the words',
+        waNo.code !== 0 && !waNo.out.trim() && /looks like a wallet\u2019s 12-word recovery phrase.*nothing was sent/.test(waNo.err.replace(/\s+/g, ' ')) && !/sausage/.test(waNo.err) && waNone
+        && waYes.code === 0 && !!waYes.out.trim() && waHeard.includes('I wrote down [key 1], is that right?') && !waWords.test(waHeard) && !inPlain(waWords, bsHeld.slice(waFrom)),
+        `exit ${waNo.code}, ${waNo.err.trim().replace(/\s+/g, ' ').slice(0, 260)} \u00b7 then exit ${waYes.code}, ${waYes.err.trim().replace(/\s+/g, ' ').slice(0, 260)}`);
       // A page on the web instead of a file: this computer opens it, and the address stays with whoever asked.
       const wpSeen: string[] = [], wpFrom = bsHeld.length, wpSite = createHttpServer((req, res) => {
         wpSeen.push(req.url!);
@@ -13522,6 +13546,18 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
     };
     check('orrery batch asks every request in a file through the router and writes each answer down the way OpenAI\u2019s Batch API does; the wallet pays for the answers and for nothing else, a model nobody serves is said once, the same command asks only what has no answer yet, and --check names the answer with an amount that was not sent',
       Object.values(right).every(Boolean), `${Object.entries(right).map(([k, v]) => `${k} ${v ? 'yes' : 'NO'}`).join(' \u00b7 ')} \u00b7 $${cost(one.err)}, then $${cost(two.err)}${Object.values(right).every(Boolean) ? '' : ` \u00b7 ${JSON.stringify([one.err, two.err, checked.err]).slice(0, 1200)}`}`);
+    // A job nobody is to have all of. The router would send all nine to one node; with --scatter several owners are paid, each
+    // for its share, and a model of a single owner is not asked at all.
+    const scFile = join(WORK, 'scatter.jsonl'), scPaid = () => new Map(channels.list().map((c) => [c.provider.toString(), c.cumulative])), scSaid = (err: string) => /scattered\s+to the computers of (\d) owners\. The most any one of them was sent is (\d+)% of it: (\d) of 9 pieces, to (.+)/.exec(err);
+    writeFileSync(scFile, Array.from({ length: 9 }, (_, i) => JSON.stringify(baAsk(`clause-${i + 1}`, 'llama-3.3-70b', `Clause ${i + 1} is about owls.`))).join('\n'));
+    const scFrom = router.trips.length, scBefore = scPaid(), scRun = await baRun([scFile, '--scatter', '--at-once', '3']), scAfter = scPaid(), scTook = [...scAfter].filter(([k, v]) => v > (scBefore.get(k) ?? 0n)).length, scRow = scSaid(scRun.err);
+    const scWho = (router.trips.slice(scFrom) as { providerName: string; fellThrough: number }[]).map((t) => `${t.providerName}${t.fellThrough ? ` after ${t.fellThrough}` : ''}`).join(', ');
+    writeFileSync(scFile, [1, 2].map((i) => JSON.stringify({ custom_id: `words-${i}`, method: 'POST', url: '/v1/embeddings', body: { model: 'bge-m3', input: [`clause ${i}`] } })).join('\n'));
+    const scAlone = await baRun([scFile, '--scatter', '--out', join(WORK, 'alone.jsonl')]), scStill = [...scPaid()].every(([k, v]) => v === scAfter.get(k)), scLines = baRead(join(WORK, 'alone.jsonl'));
+    check('--scatter gives a job to several owners, each piece to the one who was sent the least of it, and every one of them is paid for its own; where one owner has all the nodes of a model, nothing is sent to it and nothing is paid',
+      scRun.code === 0 && !!scRow && scTook >= 2 && Number(scRow[1]) >= scTook && Number(scRow[3]) <= 5 && Number(scRow[2]) <= 60
+        && scAlone.code === 1 && scStill && scLines.length === 2 && scLines.every((l) => l.response.status_code === 409 && /^only Ironbridge Compute serves bge-m3, who would get every piece of it, so nothing was sent/.test(l.response.body.error?.message ?? '')),
+      `${scRow?.[0].replace(/\s+/g, ' ') ?? scRun.err.replace(/\s+/g, ' ').slice(-500)} \u00b7 wallets paid: ${scTook} \u00b7 ${scWho} \u00b7 alone: ${scLines.map((l) => l.response.status_code).join(' ')} ${scLines[0]?.response.body.error?.message?.slice(0, 120) ?? scAlone.err.slice(0, 300)}`);
   }
 
   // Asking from any Solana wallet with nothing installed: the page's own code, with a wallet that answers the Wallet

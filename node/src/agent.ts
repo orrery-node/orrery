@@ -5,6 +5,7 @@
 import { CLI } from './brand.ts';
 import { parseWeightsHeader } from './manifest.ts';
 import { readReceipt, type StreamReceipt } from './router/streamreceipt.ts';
+import { holdWallet } from './walletkey.ts';
 
 export type Size = 'small' | 'big';
 export type Step = { n: number; size: Size; what: string };
@@ -122,6 +123,7 @@ export class Refused extends Error {
 
 /** One question to the router on this computer, read as it streams. What the router says when it refuses is thrown. */
 export async function askRouter(router: string, model: string, messages: { role: string; content: string }[], onText: (t: string) => void, headers: Record<string, string> = {}, more: Record<string, unknown> = {}): ReturnType<typeof readStream> {
+  holdWallet(messages.map((m) => m.content), ' Take it out and ask again, or add --keep-names, and [key 1] goes in its place.');
   const r = await fetch(`${router.replace(/\/$/, '')}/v1/chat/completions`, {
     method: 'POST', headers: { ...headers, 'content-type': 'application/json', 'x-orrery-receipt': '1' }, body: JSON.stringify({ model, stream: true, ...more, messages }),
   });

@@ -6,11 +6,11 @@
 export type CarryFlag = { flag: string; env: string; does: string };
 
 export const CARRY: CarryFlag[] = [
-  { flag: '--seal-secrets', env: 'ORRERY_SEAL_SECRETS=1', does: 'A request whose text carries what looks like an API key, an access token or a private key goes sealed to an enclave your router verified, or is not sent.' },
+  { flag: '--seal-secrets', env: 'ORRERY_SEAL_SECRETS=1', does: 'A request whose text carries what looks like an API key, an access token, a private key or the recovery phrase of a wallet goes sealed to an enclave your router verified, or is not sent.' },
   { flag: '--seal-words <file>', env: 'ORRERY_SEAL_WORDS', does: 'The same for your own list: one term a line, a codename, a client or a /pattern/, # for a comment.' },
 ];
 
-export const CARRY_KINDS = ['an Anthropic API key', 'an OpenAI API key', 'an AWS access key', 'a GitHub token', 'a Slack token', 'a Stripe secret key', 'a Google API key', 'a Hugging Face token', 'a private key', 'a Solana keypair'];
+export const CARRY_KINDS = ['an Anthropic API key', 'an OpenAI API key', 'an AWS access key', 'a GitHub token', 'a Slack token', 'a Stripe secret key', 'a Google API key', 'a Hugging Face token', 'a private key', 'a Solana keypair', 'the recovery phrase of a wallet', 'the secret key of a wallet'];
 
 export const CARRY_NOTE = 'Nothing else about the request changes: the model name stays as it was, and a request that carries none of it goes the way it would have. Your router logs the kind of secret or the line of your list, never the value or the term.';
 

@@ -14,7 +14,7 @@ const away = { target: '_blank', rel: 'noopener noreferrer' } as const;
 /** A question box on somebody else's website (public/private.js). It has that page's words beside the question, and that page
  * can't read what is asked here. */
 export default function PageBox() {
-  const { run, busy, error, status, elapsed, file, addWords, removeFile, ask, follow, clear } = useAsk(null, null, null, true);
+  const { run, busy, error, status, elapsed, file, addWords, removeFile, ask, follow, clear, held, askRest } = useAsk(null, null, null, true);
   const [host, setHost] = useState<Host | null>(null), [alone, setAlone] = useState(false), [own, setOwn] = useState(''), [next, setNext] = useState<string | null>(null), [was, setWas] = useState(false);
   const card = useRef<HTMLDivElement>(null), talk = useRef<HTMLDivElement>(null), newest = useRef<HTMLDivElement>(null), field = useRef<HTMLInputElement>(null), tall = useRef(heights()), had = useRef<Host | null>(null), byKey = useRef(false);
   const paid = run?.paid, talking = !!paid || !!run?.before.length, off = status?.online === false, who = run?.node ?? run?.asking, open = !!run || !!error;
@@ -82,7 +82,7 @@ export default function PageBox() {
               </p>
             </div>
           )}
-          {error && <p className="pbox__error" role="alert">{error}</p>}
+          {error && <p className="pbox__error" role="alert">{error}{held && <> <button type="button" className="other" disabled={busy} onClick={() => void askRest()}>Ask without it</button></>}</p>}
         </div>
       )}
       <form onSubmit={(e) => { e.preventDefault(); send(own); }}>

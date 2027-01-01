@@ -97,13 +97,14 @@ export function paragraphsIn(text: string, /** What stays here, found in all of 
   return out.filter((p) => /[\p{L}\p{N}]/u.test(p));
 }
 
-/** Which paragraphs go together: as many as one answer has room for. */
-export function partsOf(paragraphs: readonly string[]): number[][] {
-  const out: number[][] = [];
-  let now: number[] = [], room = PART_ROOM;
+/** Which paragraphs go together: as many as one answer has room for. Where no computer is to read all of a short paper,
+ * it goes in at least `least` parts, as far as it has paragraphs for that. */
+export function partsOf(paragraphs: readonly string[], least = 1): number[][] {
+  const out: number[][] = [], all = paragraphs.reduce((n, p) => n + weight(p) + 14, 0), most = Math.min(PART_ROOM, Math.ceil(all / least));
+  let now: number[] = [], room = most;
   for (const [i, p] of paragraphs.entries()) {
     const w = weight(p) + 14;
-    if (now.length && w > room) { out.push(now); now = []; room = PART_ROOM; }
+    if (now.length && w > room) { out.push(now); now = []; room = most; }
     now.push(i);
     room -= w;
   }

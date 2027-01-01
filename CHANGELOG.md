@@ -4,6 +4,12 @@ Every orrery-node release in plain words, newest first. Times are when the relea
 
 Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells you when a newer release is out.
 
+## Unreleased (in main)
+
+- **Everyone** · A wallet’s recovery phrase goes to nobody, not even to the AI you asked. Your own computer looks for one before a question is sealed, and for a secret key of Solana or Bitcoin: in the question, in a file, in the talk so far. It stops there and nothing is sent. Ask without it, and a stand-in goes in its place. It works on orrerynode.com, in `orrery ask` and `orrery batch`, and in what an agent asks through `orrery mcp`, and a router with `--seal-secrets` now knows both as secrets. It knows the English words that wallets share, and can miss a phrase in another language, in a photo or said out loud.
+- **Everyone** · Translate a letter without any computer reading all of it. “Split it between computers” on orrerynode.com/translate cuts the paper into parts and seals each one to another computer, one with a wallet and an internet address of its own. None of them gets more than half of the parts, rounded up, and the page shows who was sent what, in the order of the paper. When only one computer that can translate is up, nothing is sent.
+- **Router** · No computer gets your whole contract. `--scatter` with `orrery translate`, `orrery ask --each` and `orrery batch` gives each piece of a job to the owner who was sent the least of it so far, and says at the end who was sent the most. Your own app gets the same from your router with one header, `x-orrery-scatter`. Nobody is ever sent more than half of the pieces, rounded up.
+
 ## 1.24.0 · 2027-01-01 08:52 UTC
 
 **Send an AI answer somebody can check. `orrery ask --link "…"` puts the question, the answer and the signature of the computer that gave it into a link, and whoever opens it sees whether a word was changed. Your agent passes one on with `link: true`. `orrery key give 5` is private AI as a present: five answers of your key in a link, with no account and no wallet on the other side. A desk takes a payment from any Solana wallet, and tells its price to a program that only asks for it. And models that listen can be sold on the network like any other.**

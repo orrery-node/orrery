@@ -14,9 +14,11 @@ export type Hidden = {
   words: string[];
   /** Whoever asks chose to send this one as it is. */
   go?: true;
+  /** It opens a wallet (walletkey.ts), and nobody can choose that. */
+  never?: true;
 };
 /** Something found, before it has a stand-in. */
-export type Found = Pick<Hidden, 'kind' | 'show' | 'words'>;
+export type Found = Pick<Hidden, 'kind' | 'show' | 'words' | 'never'>;
 
 const LETTERED: Partial<Record<Kind, string>> = { name: 'Person', company: 'Company' };
 const letter = (n: number): string => (n < 26 ? '' : String.fromCharCode(64 + Math.floor(n / 26))) + String.fromCharCode(65 + (n % 26));
@@ -39,7 +41,7 @@ export function standIns(found: Found[], text: string, have: Hidden[] = []): Hid
 }
 
 /** What of the list stays here. */
-export const staying = (hidden: Hidden[] | undefined): Hidden[] => (hidden ?? []).filter((h) => !h.go);
+export const staying = (hidden: Hidden[] | undefined): Hidden[] => (hidden ?? []).filter((h) => !h.go || h.never);
 
 /** What a terminal tells the model once something was swapped, with one that is really there. */
 export const standing = (as: string): string => `(Names and numbers were taken out of this before it reached you, and stand-ins such as ${as} put in their place. Write the stand-ins exactly as they are.)`;

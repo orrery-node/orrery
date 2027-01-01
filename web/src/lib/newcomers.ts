@@ -154,6 +154,9 @@ export function small(model: string): boolean {
   return b ? Number(b[1]) < ENOUGH_B : /(?:^|[^a-z0-9])\d+m(?![a-z0-9])/i.test(model);
 }
 
+/** How many billions of parameters a model says it has, or null. */
+export const billions = (model: string): number | null => { const b = /(?:^|[^a-z0-9.])e?(\d+(?:\.\d+)?)b(?![a-z0-9])/i.exec(model); return b ? Number(b[1]) : null; };
+
 type Named = Omit<Listed, 'manifest'> & { manifest: { name?: string; models: readonly Model[] } | null };
 export type Outside = { address: string; name: string; model: string };
 
