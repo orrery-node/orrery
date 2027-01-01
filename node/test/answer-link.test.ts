@@ -144,7 +144,10 @@ describe('a link made to mislead whoever opens it', () => {
     const q = 'What does Person A owe?', t = talkWith(await says(q, 'Person A owes nothing.', [{ role: 'user', content: `${q}\n\n${standing('Person A')}` }]));
     const [v] = await vouchedFor((await answerIn(byHand(talkText(t))))!, porchListed);
     assert.deepEqual([v!.asked, v!.standIns], ['all', true]);
-    assert.match(vouchLine(v!), /asked exactly the question above, and was told that names in it are stand-ins\.$/);
+    assert.match(vouchLine(v!), /asked exactly the question above, and was told that names are stand-ins\.$/);
+    // The note goes with the next question too, where no name is in that one.
+    const next = await says('By when?', 'By Friday.', [{ role: 'user', content: q }, { role: 'assistant', content: 'Person A owes nothing.' }, { role: 'user', content: `By when?\n\n${standing('Person A')}` }]);
+    assert.deepEqual((await vouchedFor((await answerIn(byHand(talkText(talkWith(t.turns[0]!, next)))))!, porchListed)).map((x) => [x.asked, x.standIns, x.less]), [['all', true, undefined], ['all', true, undefined]]);
   });
 
   it('goes on with the computer that signed, whatever else the link says of who it was', async () => {

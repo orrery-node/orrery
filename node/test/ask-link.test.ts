@@ -51,7 +51,7 @@ describe('an answer somebody asked for in a terminal, as a link', () => {
     assert.match(flat(r.err), /in it +the question and the answer, with the stand-ins and not the names, signed by the computer that gave it/);
     const held = await run(`$O verify '${link}' --rpc ${net.site}/rpc`);
     assert.equal(held.code, 0, held.err + held.out);
-    assert.match(flat(held.out), /asked exactly the question above, and was told that names in it are stand-ins\./);
+    assert.match(flat(held.out), /asked exactly the question above, and was told that names are stand-ins\./);
   });
 
   it('has a whole talk in it, and says how many answers that is', { skip }, async () => {
