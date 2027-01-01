@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { amountIn, asksFor, gets, holds, needed, nextUp, offFor, shareSaid, tierNodes, type Step } from '../../web/src/lib/holding.ts';
+import { HOLD_READ, holdRows } from '../../web/src/lib/holdnext.ts';
 import { TIERS } from '../../web/src/lib/holderday.ts';
 import { tierOff } from '../src/holder.ts';
 
@@ -62,6 +63,25 @@ describe('an amount as it is typed and read', () => {
   });
 });
 
+describe('the other tokens beside it', () => {
+  it('says ours as the site gives it, and nothing that is switched off', () => {
+    const all = holdRows(true, true), none = holdRows(false, false);
+    assert.match(all[1].ours, /^20, 50 or 100 private questions a day, and up to 35% off the rest$/);
+    assert.equal(none[1].ours, 'Up to 35% off every answer');
+    assert.equal(none.length, all.length - 1);
+    assert.ok(!none.some((r) => /desk|USDC/.test(r.ours)));
+  });
+  it('leads from every cell about somebody else to a page of theirs, and says when it was read', () => {
+    for (const r of holdRows(true, true)) {
+      assert.match(r.theirs[0].from, /^https:\/\/(docs\.)?venice\.ai\//);
+      assert.match(r.theirs[1].from, /^https:\/\/antseed\.com\//);
+      for (const t of r.theirs) assert.ok(t.says.length > 10 && t.says.length < 60, t.says);
+    }
+    assert.match(read('app/holders/page.tsx'), /Read on each project&apos;s own pages on \{HOLD_READ\}/);
+    assert.ok(Date.parse(`${HOLD_READ} UTC`) > Date.parse('2026-12-31T00:00:00Z'));
+  });
+});
+
 describe('the holders’ page', () => {
   const page = read('app/holders/page.tsx'), box = read('components/Holding.tsx');
   it('works the amount out where it is typed: nothing is fetched, kept or looked up', () => {
@@ -81,6 +101,6 @@ describe('the holders’ page', () => {
   });
   it('leaves out what this site is not giving right now', () => {
     assert.match(page, /steps=\{daily \? TIERS/);
-    assert.match(page, /half=\{!!process\.env\.PAID_DESK\}/);
+    assert.match(page, /half = !!process\.env\.PAID_DESK;/);
   });
 });

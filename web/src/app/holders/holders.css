@@ -3,7 +3,7 @@
   max-width: 1160px;
   padding-top: 72px;
 }
-.hldp .tryp__main > section:not(.hold),
+.hldp .tryp__main > section:not(.hold):not(.hldp__beside),
 .hldp .tryp__main > .d-lead {
   max-width: 760px;
 }
@@ -164,6 +164,21 @@
 .hold__none {
   margin-top: 40px;
   color: var(--fg-2);
+}
+.hldp__beside {
+  margin-top: clamp(72px, 8vw, 112px);
+}
+.hldp__table {
+  margin-top: 40px;
+}
+/* Under this width the table is a list, and its cells are as wide as the page (compare.css). */
+@media (min-width: 1041px) {
+  .hldp__table tr > :first-child {
+    width: 17%;
+  }
+  .hldp__table .cmp__us {
+    width: 33%;
+  }
 }
 .hldp__more {
   margin-top: 24px;

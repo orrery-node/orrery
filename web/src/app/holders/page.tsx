@@ -9,9 +9,11 @@ import { burnState } from '@/lib/burn';
 import { TIERS } from '@/lib/holderday';
 import { unitsOf } from '@/lib/holderpool';
 import { holderNodes } from '@/lib/holdernodes';
+import { HOLD_READ, holdRows, TOKENS } from '@/lib/holdnext';
 import '../docs/docs.css';
 import '../try/try.css';
 import '../scam/scam.css';
+import '../compare/compare.css';
 import './holders.css';
 
 export const revalidate = 3600;
@@ -29,7 +31,7 @@ export const metadata: Metadata = {
 /** What a holding of $OREY does today, for any amount. */
 export default async function Holders() {
   const [{ supply }, nodes] = await Promise.all([burnState(), holderNodes()]);
-  const daily = unitsOf(process.env.HOLDER_DAY_USD) > 0n;
+  const daily = unitsOf(process.env.HOLDER_DAY_USD) > 0n, half = !!process.env.PAID_DESK;
   return (
     <div className="docs tryp scam hldp">
       <header className="d-nav">
@@ -56,10 +58,33 @@ export default async function Holders() {
         <p className="d-lead">Nothing to stake, nothing to lock up. This is what it does today, right in your own wallet.</p>
 
         {supply ? (
-          <Holding supply={supply} steps={daily ? TIERS.map(({ bp, asks }) => ({ bp, asks })) : []} nodes={nodes} half={!!process.env.PAID_DESK} ticker={TICKER} />
+          <Holding supply={supply} steps={daily ? TIERS.map(({ bp, asks }) => ({ bp, asks })) : []} nodes={nodes} half={half} ticker={TICKER} />
         ) : (
           <p className="hold__none">Solana could not be read just now, so there is no supply to work a share out of. Try again in a few minutes.</p>
         )}
+
+        <section className="hldp__beside" aria-label="Next to other tokens">
+          <h2><span className="lead">Hold it, and that is all.</span> Nothing to stake, nothing to mint.</h2>
+          <table className="cmp__table hldp__table">
+            <thead>
+              <tr>
+                <td />
+                <th scope="col" className="cmp__us">${TICKER}<span>{NAME}, on Solana</span></th>
+                {TOKENS.map((t) => <th scope="col" key={t.name}>{t.name}<span>{t.of}</span></th>)}
+              </tr>
+            </thead>
+            <tbody>
+              {holdRows(daily, half).map((r) => (
+                <tr key={r.asks}>
+                  <th scope="row">{r.asks}</th>
+                  <td className="cmp__us" data-k={`$${TICKER}`}><span>{r.ours}</span></td>
+                  {r.theirs.map((t, i) => <td key={TOKENS[i].name} data-k={TOKENS[i].name}><a href={t.from} target="_blank" rel="noopener noreferrer">{t.says}</a></td>)}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="cmp__read">Read on each project&apos;s own pages on {HOLD_READ}. Both also pay whoever stakes in newly issued tokens. <Link href="/compare">The networks side by side</Link></p>
+        </section>
 
         <section className="scam__looks" aria-label="What else a holder gets">
           <h2><span className="lead">And when it gets busy,</span> holders go first.</h2>
