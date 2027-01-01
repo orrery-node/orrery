@@ -38,7 +38,7 @@ import { askNewcomerFirst, cappedHeaders, pickNewcomer } from '@/lib/newcomers';
 import { MOST, Sets } from '@/lib/sets';
 import { shortestLine, Turns, type Away } from '@/lib/turns';
 import { visitorOf } from '@/lib/visitor';
-import { forSale, handOver, inAdvance, paidDesk, paymentIn } from '@/lib/paiddesk';
+import { forSale, handOver, inAdvance, paidDesk, paymentIn, priceFor } from '@/lib/paiddesk';
 import { SITE_URL } from '@/brand';
 
 export const runtime = 'nodejs';
@@ -413,7 +413,7 @@ export async function POST(req: Request) {
   if (body && 'to' in body) return sealTargets(typeof body.to === 'string' ? body.to : null, typeof body.node === 'string' ? body.node : null, typeof body.bytes === 'number' ? body.bytes : 0, body.not, req.headers.has(BOX_HEADER), body.sound === true);
   if (body && 'sealed' in body) return sealed(req, body.sealed, body.pass, body.more, body.set);
   const prompt = typeof body?.prompt === 'string' ? body.prompt.trim() : '';
-  if (!prompt) return json(400, { error: 'Ask something first.' });
+  if (!prompt) return (await priceFor(paidDesk(), body, { payment: paymentIn(req.headers), visitor: visitorOf(req.headers), at: ASKED_AT })) ?? json(400, { error: 'Ask something first.' });
   if (prompt.length > MAX_PROMPT) return json(400, { error: `Keep it under ${MAX_PROMPT} characters.` });
   const ip = visitorOf(req.headers);
   const refused = allow(ip);

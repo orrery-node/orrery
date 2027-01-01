@@ -56,7 +56,7 @@ export const OPENAPI = {
         responses: {
           200: { description: 'The nodes to seal to, or the answer as it is written: boxes that only the asker opens', content: { 'application/json': { schema: { type: 'object', properties: { nodes: { type: 'array', items: { type: 'object' } } } } }, 'application/x-ndjson': { schema: { type: 'string' } } } },
           400: inJson('Not a sealed question, or a model nobody serves right now'),
-          402: { ...inJson('The free questions are used up. What an answer costs is in the header'), headers: { 'PAYMENT-REQUIRED': { description: 'x402 version 2, base64', schema: { type: 'string' } } } },
+          402: { ...inJson('The free questions are used up, or there was no question in the request. What an answer costs is in the header'), headers: { 'PAYMENT-REQUIRED': { description: 'x402 version 2, base64', schema: { type: 'string' } } } },
           429: inJson('Too many questions from one address. Retry-After says when to come back'),
           503: inJson('Nobody can answer right now. Nothing was charged'),
         },

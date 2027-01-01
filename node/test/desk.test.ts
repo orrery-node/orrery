@@ -28,7 +28,7 @@ import { holdersAt, PassBook, takePasses, type Kept } from '../src/desk/pass.js'
 import { fetchThrough } from '../src/sealed-fetch.ts';
 import { paidRouter } from '../src/router/paidby.ts';
 import { Stats } from '../src/router/policy.ts';
-import { Charge, fromHeader, paymentOf, Purse, readPayment, signPayment, termsIn } from '../src/x402.ts';
+import { Charge, fromHeader, PAYMENT_HEADER, paymentOf, PRICE_HEADER, Purse, readPayment, signPayment, termsIn } from '../src/x402.ts';
 
 /** What was sealed, less the word that says which of a wallet's askers this is: a random one, always there. */
 const asWritten = (asked: object): object => {
@@ -665,6 +665,23 @@ describe('a desk that charges for an answer', () => {
     // Which nodes could answer is told for nothing, so the question can be sealed first.
     assert.equal((await post(d.at, { to: 'muse' })).status, 200);
     await assert.rejects(asks(d, [n], null), /An answer here costs \$0\.01 in USDC on Solana, paid with x402\. --pay <keypair\.json> pays it from your wallet$/);
+  });
+
+  it('tells its price to a request with nothing in it, and leaves a payment with no question alone', async () => {
+    const n = await node('Attic Mac'), b = bank(), d = await open([n], { charge: b.charge }), free = await open([n]), wallet = Keypair.generate();
+    const send = (at: string, body: string | undefined, payment?: string) => fetch(`${at}/api/try`, { method: 'POST', headers: { 'content-type': 'application/json', ...(payment ? { [PAYMENT_HEADER]: payment } : {}) }, ...(body === undefined ? {} : { body }) });
+    for (const body of [undefined, '', '{}', 'hello']) {
+      const r = await send(d.at, body), tag = r.headers.get(PRICE_HEADER);
+      assert.deepEqual([r.status, ((await r.json()) as { error: string }).error], [402, 'There was no question in this. An answer here costs $0.01 in USDC on Solana, paid with x402.'], String(body));
+      const terms = termsIn(tag, { mint: MINT, most: 10_000n });
+      assert.ok(typeof terms !== 'string', String(terms));
+      const paid = await send(d.at, body, await purseOf(wallet).forOne().sign(tag!, `${d.at}/api/try`));
+      assert.deepEqual([paid.status, ((await paid.json()) as { error: string }).error, paid.headers.get(PRICE_HEADER)], [400, 'There was no question in this. Nothing was charged.', null], String(body));
+    }
+    assert.deepEqual([b.landed.size, n.asked.length], [0, 0]);
+    // Something that is no sealed question is still told so, and a desk that charges nothing names no price.
+    assert.equal((await send(d.at, '{"sealed":1}')).status, 400);
+    assert.equal((await send(free.at, '{}')).status, 400);
   });
 
   it('is paid by a page through any fetch that pays, and lets that page read both headers', async () => {

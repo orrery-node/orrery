@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import { createDesk, serveDesk, slipIn, startDesk } from '../src/desk/desk.ts';
 import { keyLine, keysAt, newKey, signedFor } from '../src/desk/key.ts';
 import { Prepaid } from '../src/desk/prepaid.ts';
-import { forSale, handOver, inAdvance, keysNow, LIST_CHARS, paidDesk, paymentIn, priceNow, sellKey } from '../../web/src/lib/paiddesk.ts';
+import { forSale, handOver, inAdvance, keysNow, LIST_CHARS, paidDesk, paymentIn, priceFor, priceNow, sellKey } from '../../web/src/lib/paiddesk.ts';
 
 const SITE = 'https://orrerynode.com/api/try', BOX = { to: 'node', model: 'muse', epk: 'e', box: 'b' }, MINT = Keypair.generate().publicKey, SELLER = Keypair.generate().publicKey.toBase58();
 const TERMS = { scheme: 'exact', network: 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp', amount: '20000', asset: MINT.toBase58(), payTo: SELLER, maxTimeoutSeconds: 60, extra: { feePayer: SELLER, recentBlockhash: Keypair.generate().publicKey.toBase58() } };
@@ -91,6 +91,16 @@ describe('a site that names a price once its free questions are used', () => {
     assert.equal(r.status, 502);
     assert.match(said, /Look at your wallet before you pay again/);
     assert.doesNotMatch(said, /nothing was charged/i);
+  });
+
+  it('names the price to a request with nothing in it, and to no other', async () => {
+    const who = { payment: null, visitor: 'x', at: SITE };
+    for (const body of [null, {}]) {
+      const r = (await priceFor(at, body, who))!, tag = JSON.parse(Buffer.from(r.headers.get('payment-required')!, 'base64').toString()) as { resource: { url: string } };
+      assert.deepEqual([r.status, tag.resource.url, heard.at(-1)!.body], [402, SITE, {}]);
+    }
+    const before = heard.length;
+    assert.deepEqual([await priceFor(at, { prompt: '' }, who), await priceFor(at, { sealed: 1 }, who), await priceFor(null, null, who), heard.length], [null, null, null, before]);
   });
 
   it('asks the desk for its price once a minute', async () => {
