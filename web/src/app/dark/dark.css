@@ -1,0 +1,435 @@
+/* /dark: one room with one machine in it. By day the words are ink on a pale bench, at night they are light. */
+.dk {
+  --bead: #3ddc97;
+  background: #050506;
+}
+.dk__room {
+  --ink: #f2f1ee;
+  --ink-2: #a3a29d;
+  position: relative;
+  height: 100svh;
+  min-height: 600px;
+  overflow: hidden;
+  background: #050506;
+  color: var(--ink);
+}
+.dk__room[data-lit] {
+  --ink: #16140f;
+  --ink-2: #5b574d;
+  background: #e3e0dc;
+}
+.dk__photo img,
+.dk__machine {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.dk__photo img {
+  object-fit: cover;
+}
+.dk__machine {
+  opacity: 0;
+  transition: opacity 0.4s;
+  touch-action: pan-y;
+  cursor: grab;
+}
+.dk__machine:active {
+  cursor: grabbing;
+}
+[data-drawn] .dk__machine {
+  opacity: 1;
+}
+/* At night the floor goes on into the page under it. */
+.dk__room:not([data-lit]) .dk__machine,
+.dk__room:not([data-lit]) .dk__photo img {
+  -webkit-mask-image: linear-gradient(#000 80%, transparent);
+  mask-image: linear-gradient(#000 80%, transparent);
+}
+.dk__tags {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.dk__tags span {
+  position: absolute;
+  top: 0;
+  left: 0;
+  font: 400 12px/1.3 var(--mono);
+  white-space: nowrap;
+  color: var(--ink-2);
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+[data-drawn] .dk__tags span {
+  opacity: 1;
+}
+.dk__tags [data-on] {
+  color: var(--ink);
+}
+
+/* While the machine is close it reaches behind the words, and there it goes into the dark. */
+.dk__room::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(90deg, rgb(5 5 6 / 0.96) 34%, rgb(5 5 6 / 0) 58%);
+  opacity: 0;
+  transition: opacity 0.5s;
+}
+.dk__room[data-stage='asking']::after,
+.dk__room[data-stage='inside']::after,
+.dk__room[data-stage='answered']::after {
+  opacity: 1;
+}
+
+.dk__nav {
+  z-index: 1;
+  position: absolute;
+  inset: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 32px;
+  height: 72px;
+  padding: 0 var(--gutter);
+}
+.dk__nav .nav__brand {
+  color: var(--ink);
+}
+.dk__nav nav {
+  display: flex;
+  gap: 24px;
+  margin-left: auto;
+}
+.dk__nav nav a {
+  font-size: 15px;
+  text-decoration: none;
+  color: var(--ink-2);
+}
+.dk__nav nav a:hover {
+  color: var(--ink);
+}
+.dk__switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: 400 15px/1 var(--sans);
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.dk__switch i {
+  position: relative;
+  width: 36px;
+  height: 20px;
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+.dk__switch i::after {
+  content: '';
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: currentColor;
+  transition: transform 0.16s var(--ease-out);
+}
+.dk__switch[aria-checked='true'] i::after {
+  transform: translateX(16px);
+}
+.dk__switch:hover {
+  color: var(--ink);
+}
+
+.dk__say {
+  z-index: 1;
+  position: absolute;
+  left: var(--gutter);
+  top: 72px;
+  bottom: 40px;
+  width: min(560px, 42vw);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  pointer-events: none;
+}
+.dk__say > * {
+  pointer-events: auto;
+}
+.dk__say h1 {
+  margin: 0;
+  font-size: clamp(44px, 5.6vw, 92px);
+  font-weight: 500;
+  line-height: 0.98;
+  letter-spacing: -0.045em;
+  text-wrap: balance;
+}
+.dk__say h1 span {
+  display: block;
+  color: var(--ink-2);
+}
+.dk__say h1 b {
+  display: inline-block;
+  max-width: 100%;
+  font-weight: inherit;
+  overflow-wrap: anywhere;
+}
+.dk__room[data-stage='asking'] h1,
+.dk__room[data-stage='inside'] h1 {
+  font-size: clamp(36px, 4.2vw, 68px);
+}
+.dk__say > p {
+  margin: 24px 0 0;
+  max-width: 44ch;
+  font-size: 18px;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+.dk__say > .pill {
+  margin-top: 32px;
+  height: 48px;
+  padding: 0 24px;
+  font-size: 16px;
+}
+[data-lit] .dk__say > .pill {
+  background: var(--ink);
+  color: #f2f1ee;
+}
+
+.dk__form {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  width: 100%;
+  margin-top: 32px;
+  padding: 16px;
+  border-radius: 20px;
+  background: rgb(20 20 22 / 0.86);
+  box-shadow: inset 0 0 0 1px rgb(242 241 238 / 0.1);
+}
+.dk__form:focus-within {
+  box-shadow: inset 0 0 0 1px rgb(242 241 238 / 0.32);
+}
+.dk__form textarea {
+  flex: 1;
+  min-width: 0;
+  padding: 4px;
+  border: 0;
+  outline: 0;
+  resize: none;
+  background: none;
+  font: 400 20px/1.4 var(--sans);
+  letter-spacing: -0.01em;
+  color: var(--ink);
+  caret-color: var(--bead);
+}
+.dk__form textarea::placeholder {
+  color: #85847f;
+}
+.dk__form .pill:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.dk__starters {
+  display: grid;
+  gap: 4px;
+  margin: 20px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.dk__starters button,
+.dk__again,
+.dk__no button,
+.dk__no a {
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  font: 400 15px/1.5 var(--sans);
+  text-align: left;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.dk__starters button:hover,
+.dk__again:hover {
+  color: var(--ink);
+}
+.dk__say > .dk__note {
+  margin-top: 20px;
+  font-size: 14px;
+}
+.dk__say > .dk__no {
+  font-size: 15px;
+  color: var(--ink);
+}
+.dk__no button,
+.dk__no a {
+  color: var(--bead);
+}
+
+.dk__q {
+  margin: 24px 0 0;
+  max-width: 44ch;
+  font-size: 18px;
+  line-height: 1.5;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+.dk__talk {
+  width: 100%;
+  max-height: min(52svh, 560px);
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.dk__talk .dk__q {
+  margin: 0;
+  font-size: 16px;
+}
+.dk__talk .dk__a,
+.dk__was > p:last-child {
+  margin: 12px 0 0;
+  font-size: clamp(20px, 1.75vw, 28px);
+  font-weight: 400;
+  line-height: 1.34;
+  letter-spacing: -0.02em;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.dk__was {
+  margin-bottom: 28px;
+}
+.dk__was > p:last-child {
+  color: var(--ink-2);
+}
+.dk__say > .dk__paid {
+  max-width: 56ch;
+  font-size: 14px;
+}
+.dk__paid b {
+  font-weight: 500;
+  color: var(--ink);
+}
+.dk__paid a {
+  color: var(--ink);
+  text-underline-offset: 3px;
+}
+.dk__room[data-stage='answered'] .dk__form {
+  margin-top: 24px;
+  padding: 10px 10px 10px 16px;
+  align-items: center;
+}
+.dk__room[data-stage='answered'] textarea {
+  font-size: 16px;
+}
+.dk__again {
+  margin-top: 8px;
+}
+
+.dk__parts {
+  max-width: 1160px;
+  margin: 0 auto;
+  padding: 120px var(--gutter) 140px;
+}
+.dk__parts h2 {
+  margin: 0;
+  font-size: clamp(30px, 3.4vw, 48px);
+  font-weight: 500;
+  letter-spacing: -0.035em;
+}
+.dk__parts dl {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 40px;
+  margin: 48px 0 0;
+}
+.dk__parts dt {
+  font-size: 20px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+}
+.dk__parts dd {
+  margin: 12px 0 0;
+  font-size: 16px;
+  line-height: 1.6;
+  color: var(--fg-2);
+}
+.dk__parts > p {
+  margin: 56px 0 0;
+  font-size: 16px;
+  color: var(--fg-2);
+}
+.dk__parts a {
+  color: var(--fg);
+  text-underline-offset: 3px;
+}
+
+/* A tall window: the machine stands in the upper part and the words under it. */
+@media (max-aspect-ratio: 21/20), (max-width: 760px) {
+  .dk__room {
+    height: auto;
+    min-height: 100svh;
+    display: flex;
+    flex-direction: column;
+  }
+  .dk__photo img,
+  .dk__machine,
+  .dk__tags {
+    height: 52svh;
+    bottom: auto;
+  }
+  .dk__photo img,
+  .dk__machine {
+    -webkit-mask-image: linear-gradient(#000 78%, transparent);
+    mask-image: linear-gradient(#000 78%, transparent);
+  }
+  .dk__room::after {
+    display: none;
+  }
+  .dk__say {
+    position: relative;
+    top: auto;
+    bottom: auto;
+    left: auto;
+    width: auto;
+    flex: 1;
+    justify-content: flex-start;
+    margin-top: 52svh;
+    padding: 24px var(--gutter) 40px;
+  }
+  .dk__say h1 {
+    font-size: clamp(36px, 10.6vw, 64px);
+  }
+  .dk__say > p {
+    margin-top: 16px;
+    font-size: 17px;
+  }
+  .dk__say > .pill {
+    margin-top: 24px;
+  }
+  .dk__form {
+    margin-top: 20px;
+  }
+  .dk__talk {
+    max-height: none;
+  }
+  .dk__nav nav {
+    display: none;
+  }
+  .dk__switch {
+    margin-left: auto;
+  }
+  .dk__parts {
+    padding-block: 72px 96px;
+  }
+  .dk__parts dl {
+    grid-template-columns: 1fr;
+    gap: 32px;
+  }
+}

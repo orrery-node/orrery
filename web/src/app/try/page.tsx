@@ -74,6 +74,7 @@ export default function Try() {
               </li>
             ))}
           </ol>
+          <p className="d-lead">There is a machine that shows it with your own question. <Link href="/dark">Ask in the dark</Link>.</p>
           <p className="tryp__prog num">
             program <a href={`https://solscan.io/account/${PROGRAM_ID}`} target="_blank" rel="noopener noreferrer">{PROGRAM_ID}</a>
           </p>
