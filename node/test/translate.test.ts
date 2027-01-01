@@ -20,7 +20,7 @@ const into = (name: string): To => LANGUAGES.find((l) => l.name === name)!;
 
 /** The site with some computers behind it. `say` is what a model writes about the request it was handed, or a refusal, and
  * `cut` how many tokens it says it wrote. */
-function site(say: (asked: string, by: string, nth: number) => string | { status: number; error: string }, o: { names?: string[]; has?: (model: string | null) => boolean; cut?: number; /** Listed a moment ago and gone by now. */ off?: string[]; /** Takes the question and never answers. */ mute?: string[] } = {}) {
+function site(say: (asked: string, by: string, nth: number) => string | { status: number; error: string }, o: { names?: string[]; has?: (model: string | null) => boolean; cut?: number; /** Listed a moment ago and gone by now. */ off?: string[]; /** Takes the question and never answers. */ mute?: string[]; /** Does not hear so many of the calls for its key after its first answer. */ deaf?: Record<string, number> } = {}) {
   const nodes = (o.names ?? ['Alder', 'Birch']).map((name) => ({ name, address: Keypair.generate().publicKey.toBase58(), key: Keypair.generate(), wire: { ...newEnclaveKey(), mlkem: mlkemKey() } }));
   const asked: { by: string; words: string; system: string; request: string }[] = [], bodies: string[] = [], to: (string | null)[] = [];
   const get = async (_: string, init: { body: string }): Promise<Response> => {
@@ -30,7 +30,8 @@ function site(say: (asked: string, by: string, nth: number) => string | { status
     if (!b.sealed) {
       if (!b.node) assert.equal(b.bytes, LONG_BYTES, 'a paper goes in the larger box');
       to.push(b.to ?? null);
-      const up = o.has && !o.has(b.to ?? null) ? [] : nodes;
+      const up = o.has && !o.has(b.to ?? null) ? [] : nodes, called = nodes.find((n) => n.address === b.node)?.name ?? '';
+      if (o.deaf?.[called] && asked.some((a) => a.by === called)) { o.deaf[called]!--; return Response.json({ nodes: [] }); }
       return Response.json({ nodes: up.filter((n) => !b.not?.includes(n.address) && (!b.node || (n.address === b.node && !o.off?.includes(n.name)))).map((n) => ({ address: n.address, name: n.name, model: b.to ?? 'muse', outside: true, context: 32_000, node: hex(n.key.publicKey.toBytes()), key: hex(n.wire.publicKey), sig: hex(signerOf(n.key)(wireMessage(n.wire.publicKey))), mlkem: n.wire.mlkem.ek.toString('base64'), mlkemSig: hex(signerOf(n.key)(mlkemMessage(n.wire.publicKey, n.wire.mlkem.ek))) })) });
     }
     const n = nodes.find((x) => x.address === b.sealed!.to)!, opened = openRequest(n.wire, b.sealed as unknown as SealedBox), request = JSON.parse(opened.plaintext.toString('utf8')) as { messages: { role: string; content: string }[] };
@@ -391,6 +392,15 @@ describe('a paper no computer gets all of', () => {
     assert.equal(r.said.size, paper.parts.filter((_, k) => r.who(k).includes('Alder')).flat().length);
     assert.ok(Object.values(r.parts).filter((h) => h.is === 'missed').every((h) => /Each gets half of the paper at most/.test(h.why)) && Object.values(r.parts).some((h) => h.is === 'missed'));
   });
+  it('calls a computer once more that missed the call for its next part, before that part is left open', async () => {
+    const paper = shared(), once = site((w) => shout(w), { names: ['Alder', 'Birch'], deaf: { Alder: 3 } }), r = await share(once, paper);
+    assert.deepEqual([r.stopped, r.said.size], [null, paper.paragraphs.length]);
+    for (const n of ['Alder', 'Birch']) assert.ok(paper.parts.filter((p) => p.some((i) => r.read(n).includes(i))).length <= mostEach(paper.parts.length), n);
+    const gone = site((w) => shout(w), { names: ['Alder', 'Birch'], deaf: { Alder: 99 } }), left = await share(gone, paper);
+    assert.equal(left.said.size, paper.parts.filter((_, k) => left.sent.has(k)).flat().length);
+    assert.ok(left.read('Birch').length > 0 && paper.parts.filter((p) => p.some((i) => left.read('Birch').includes(i))).length <= mostEach(paper.parts.length), 'and nobody is given more than half because of it');
+    assert.match(Object.values(left.parts).find((h) => h.is === 'missed')!.why, /^No computer that may still take this part answered/);
+  });
   it('asks for a paragraph that was left out where the rest of that part went, and for another language too', async () => {
     let skip = true;
     const s = site((w) => { const t = shout(w, (n) => skip && n === 1); if (/^=== 1 ===/m.test(w)) skip = false; return t; }, { names: three }), paper = shared(), r = await share(s, paper);
@@ -428,6 +438,8 @@ describe('a paper no computer gets all of', () => {
     assert.deepEqual((await writers(d, off, o)).map((w) => w.name), ['Cellar two', 'Attic', 'Loft', 'Seed'], 'one that is listed and off leaves its place to the other');
     const lately = { ...d, router: { trips: [{ provider: 'Attic', ttftMs: null }, { provider: 'Cellar two', ttftMs: 900 }] } } as unknown as Passer;
     assert.deepEqual((await writers(lately, t, o)).map((w) => w.name), ['Cellar two', 'Attic', 'Loft', 'Seed'], 'who wrote something here lately goes before who is only listed');
+    const two = { ...d, router: { trips: [{ provider: 'Attic', ttftMs: 700 }, { provider: 'Seed', ttftMs: 900 }, { provider: 'Loft', ttftMs: null }] } } as unknown as Passer;
+    assert.deepEqual((await writers(two, t, o)).map((w) => w.name), ['Attic', 'Seed'], 'with two of those, nobody is tried out on a letter');
   });
   it('offers those who are reached through another one beside it, one for each address they dialed in from', async () => {
     const model = (id: string, more = {}) => ({ id, price: { input: 60_000, output: 300_000 }, context: 4_096, ...more }), at = new Map<string, string | null>();

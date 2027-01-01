@@ -42,6 +42,8 @@ export async function whoShares(get: Fetch): Promise<Writer[]> {
   if (!r.ok || !v.nodes) throw new Error(v.error ?? `Something went wrong (${r.status}).`);
   return v.nodes.map((n) => ({ address: n.address, name: n.name, model: n.model, outside: n.outside }));
 }
+/** How long after a computer was not there it is called again: longer than the site remembers that it was not (api/try). */
+const CALL_AGAIN_MS = 4_000;
 /** Which computers each part was sent to, the one that wrote it last. */
 export type SentTo = Map<number, string[]>;
 /** Everybody to show: who was shown already stays in its place while it is up or was sent a part, and new ones come after. */
@@ -90,14 +92,28 @@ export function fillPaper(paper: Paper, into: To, have: ReadonlyMap<number, stri
         }
       }, get, one && { node: one.address, turns: [] }, partOf(paper, left, into), model ? [] : tried);
       const between = async () => {
-        for (const w of turns(k)) {
-          try {
-            return await ask(w.model, w);
-          } catch (e) {
-            // Half an answer is kept, and the rest of the part is asked for when its turn comes again.
-            if (!(e instanceof Alone) || heard) throw e instanceof Alone ? new Error(`${w.name} did not finish this part.`) : e;
-            broke.add(w.address);
+        /** The ones that were not there when this part came to them, and so were sent nothing of it. */
+        const away: Writer[] = [], got = (w: Writer) => (o.share!.sent.get(k) ?? []).includes(w.address);
+        const taken = async (by: readonly Writer[]): Promise<boolean> => {
+          for (const w of by) {
+            try {
+              await ask(w.model, w);
+              return true;
+            } catch (e) {
+              // Half an answer is kept, and the rest of the part is asked for when its turn comes again.
+              if (!(e instanceof Alone) || heard) throw e instanceof Alone ? new Error(`${w.name} did not finish this part.`) : e;
+              broke.add(w.address);
+              if (!got(w)) away.push(w);
+            }
           }
+          return false;
+        };
+        if (await taken(turns(k))) return;
+        // A computer at home that has just written one part can miss the call for the next. It is called once more.
+        const missed = away.splice(0);
+        if (missed.length) {
+          await new Promise((r) => setTimeout(r, o.pauseMs ?? CALL_AGAIN_MS));
+          if (await taken(missed)) return;
         }
         throw new Error('No computer that may still take this part answered. Each gets half of the paper at most.');
       };
