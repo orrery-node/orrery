@@ -113,9 +113,17 @@
 }
 .drw__under > div {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 20px;
+  justify-content: flex-end;
+  gap: 12px 20px;
 }
+/* Under the buttons, on a line of its own. */
+.drw__under .drw__shared {
+  flex: 1 0 100%;
+  text-align: right;
+}
+.drw__under .drw__shared:empty { position: absolute; }
 .drw__under .ghost {
   padding: 8px 0;
   border: 0;

@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { brought, draw, MOST_WORDS, SHAPES, type Drawn, type Shape } from '@/lib/draw';
 import type { OpensAWallet } from '@/lib/walletkey';
+import SharePicture from './SharePicture';
 
 /** Who draws right now, as GET /api/try says it. */
 type Draws = { name: string; model: string; outside: boolean; price: string; left: number; each: number };
@@ -109,6 +110,7 @@ export default function DrawBox() {
               <div>
                 <button type="button" className="ghost" aria-pressed={seal} onClick={() => setSeal(!seal)}>{seal ? 'Show the picture' : 'What this site saw'}</button>
                 <a className="pill pill--gray" href={shown.url} download={`orrery-${made.length - at}.${shown.ext}`}>Save it</a>
+                <SharePicture key={shown.url} of={shown} />
               </div>
             </>
           ) : <p>An example: &ldquo;{SAMPLE.words}.&rdquo; Drawn by the model that draws here.</p>}
