@@ -145,10 +145,9 @@ async function sealTargets(model: string | null, only: string | null, bytes: num
   for (const [k, v] of listed) if (now - v.at > 10_000) listed.delete(k);
   let l = listed.get(key);
   if (!l) listed.set(key, (l = { at: now, nodes: sealable({ ...d, registry: { usable: () => offered(d, file && !photo) } } as unknown as Passer, await toolsFor(), model, { team: TEAM_NODES, models: DEMO_MODELS, nowMs: now, coolingUntil: only ? cooling(d) : notThereYet(d, model), ...(only ? { only } : {}), not, ...(file ? { bytes: photo ? PHOTO_BYTES : LONGEST.question } : {}), blind: (a, m) => (sound ? d.notNow.deaf(a, m) : d.notNow.blind(a, m)), sound, small }) }));
-  const nodes = await l.nodes;
   // A named computer that did not give its key was busy for a moment as often as it is gone, and nobody else can take its place.
-  if (only !== null && !nodes.length && listed.get(key) === l) l.at = Date.now() - 7_000;
-  return json(200, { nodes: shortestLine(nodes, (a) => turns.ahead(a)), longest: LONGEST });
+  if (only !== null && !(await l.nodes).length) l.at = Date.now() - 7_000;
+  return json(200, { nodes: shortestLine(await l.nodes, (a) => turns.ahead(a)), longest: LONGEST });
 }
 
 /** One computer of each owner, for a paper that is cut up between them (lib/translated). */
