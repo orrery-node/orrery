@@ -82,16 +82,24 @@ describe('what opens a wallet', () => {
   it('is not seen in ordinary words, lists and code', () => {
     for (const text of ['How do I ask for a raise?', 'apple, banana, butter, cheese, chicken, corn, milk, onion, orange, potato, rice, salt', "return latin1Slice(this, start, end); case 'base64': return base64Slice(this, start, end); case 'list': return this", 'Please help me plan a surprise party for my uncle next month.', JSON.stringify(Array.from({ length: 64 }, (_, i) => i))]) assert.deepEqual(walletKeysIn(text), [], text);
     for (const f of ['../../README.md', '../../CHANGELOG.md', '../../web/src/data/lease.ts', '../../web/src/data/letter.ts', '../src/cli.ts', '../src/walletkey.ts']) {
-      const found = walletKeysIn(readFileSync(new URL(f, import.meta.url), 'utf8'));
-      // The list itself is the one thing that looks like a very long phrase.
-      assert.equal(found.length, f.endsWith('walletkey.ts') ? 1 : 0, f);
+      assert.deepEqual(walletKeysIn(readFileSync(new URL(f, import.meta.url), 'utf8')), [], f);
     }
+  });
+
+  it('is not seen in the list of words itself, nor in one word over and over, and is in a list of wallets', () => {
+    const words = /const LIST = `([^`]+)`/.exec(readFileSync(new URL('../src/walletkey.ts', import.meta.url), 'utf8'))![1].trim().split(/\s+/);
+    assert.equal(words.length, 2048);
+    for (const text of [words.join('\n'), words.join(' '), words.slice(300, 324).join(' '), `The first 12 words of the list: ${words.slice(0, 12).join(', ')}`, 'word '.repeat(1000), 'word '.repeat(90), `0 ${'word '.repeat(499)}`]) assert.deepEqual(walletKeysIn(text), [], text.slice(0, 40));
+    assert.equal(without(`${words.slice(0, 30).join('\n')}\n${TWELVE}`), `${words.slice(0, 30).join('\n')}\n[a recovery phrase, left out]`);
+    const wallets = Array.from({ length: 60 }, () => TWELVE).join('\n'), left = without(`My wallets:\n${wallets}`);
+    assert.doesNotMatch(left, /sausage|yellow/);
   });
 
   it('takes no time in a long file', () => {
     const t = performance.now();
     assert.equal(walletKeysIn(`${'The tenant pays the rent on the first of each month. '.repeat(20_000)}${TWELVE}`).length, 1);
-    assert.equal(walletKeysIn('test '.repeat(200_000)).length, 1);
+    assert.equal(walletKeysIn('test '.repeat(200_000)).length, 0);
+    assert.ok(walletKeysIn('test junk '.repeat(100_000)).length < 2);
     assert.ok(performance.now() - t < 4_000);
   });
 

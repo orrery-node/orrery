@@ -119,9 +119,27 @@ function checks(places: readonly number[]): boolean {
 
 type Word = { at: number; end: number; place: number | undefined; /** Right behind a colon or a line break. */ first: boolean; /** Only blanks stand between it and the word before. */ plain: boolean };
 
+/** The words without any piece of the list itself: eleven or more of them one after the other, as they stand on it. */
+function offTheList(ws: readonly Word[]): (readonly Word[])[] {
+  const out: (readonly Word[])[] = [];
+  let from = 0;
+  for (let i = 0, k = 1; i < ws.length; i = k++) {
+    while (k < ws.length && ws[k].place === ws[k - 1].place! + 1) k++;
+    if (k - i > 10) { out.push(ws.slice(from, i)); from = k; }
+  }
+  return [...out, ws.slice(from)];
+}
+
 /** The phrase in words that all are on the list, one after the other. */
 function phraseOf(ws: readonly Word[], said: boolean): { words: readonly Word[]; n: number } | null {
-  if (ws.length > MOST_TRIED) return { words: ws, n: ws.length };
+  // One word over and over is a filler.
+  if (ws.length > LENGTHS[0] && ws.every((w) => w.place === ws[0].place)) return null;
+  if (ws.length > MOST_TRIED) {
+    // Somebody's list of wallets has one on each line.
+    const starts = ws.flatMap((w, i) => (i === 0 || w.first ? [i] : [])), rows = starts.map((s, k) => ws.slice(s, starts[k + 1]));
+    const i = rows.findIndex((r) => LENGTHS.includes(r.length) && checks(r.map((x) => x.place!)));
+    return i < 0 ? null : { words: rows.slice(i).flat(), n: rows[i].length };
+  }
   const good = LENGTHS.flatMap((l) => ws.slice(0, Math.max(0, ws.length - l + 1)).flatMap((w, i) => (checks(ws.slice(i, i + l).map((x) => x.place!)) ? [{ l, i, first: w.first }] : [])));
   if (good.length) {
     // "phrase" and "help" are on the list too, and one row of words in sixteen checks out by chance. So the longest one
@@ -141,7 +159,7 @@ function phrasesIn(text: string): WalletKey[] {
   const out: WalletKey[] = [], said = SAID.test(text);
   let run: Word[] = [], /** A word on no list right behind a run: a slip in the middle of a phrase. */ slip = null as { run: Word[]; word: Word } | null;
   const settle = () => {
-    for (let ws: readonly Word[] = run; ws.length > 10; ) {
+    for (const piece of offTheList(run)) for (let ws = piece; ws.length > 10; ) {
       const p = phraseOf(ws, said);
       if (!p) break;
       const last = p.words[p.words.length - 1];
