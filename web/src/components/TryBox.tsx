@@ -66,7 +66,8 @@ export default function TryBox({ mail = false, contract = false, statement = fal
     setOwn('');
     box.current?.scrollIntoView({ block: 'start', behavior: 'instant' });
     document.getElementById('try-prompt')?.focus({ preventScroll: true });
-  }), mine = useRef<HTMLButtonElement>(null), lockUp = useRef<HTMLButtonElement>(null);
+  }), mine = useRef<HTMLButtonElement>(null), lockUp = useRef<HTMLButtonElement>(null), said = useRef<HTMLParagraphElement>(null);
+  useEffect(() => { if (error && !run) said.current?.scrollIntoView({ block: 'nearest' }); }, [error, run]);
   // Whoever set it up, or said not now, goes on from what stands there now.
   const was = useRef(false), due = useRef(false);
   useEffect(() => {
@@ -209,6 +210,12 @@ export default function TryBox({ mail = false, contract = false, statement = fal
 
   // The key in this browser goes on where the free questions stop, and a follow-up that waited is no longer in its field.
   const keyAsk = <KeyAsk mine={key} waits={dry} from={status?.keys?.[0] ?? null} busy={busy} onHave={lookKey} onAsk={() => void goOnWithKey().then((ok) => { if (ok) setMore(''); })} />;
+  // Under the question it is about, and under an answer that broke off below all of it.
+  const trouble = <>{error && (
+    <p ref={said} className="try__error" role="alert">
+      {error} {missed && <button type="button" className="ask__retry" disabled={busy} onClick={() => { setModel(null); void send(onceMore(missed.q, notes, turned), null); }}>{missed.model ? 'Ask any other model' : 'Ask again'}</button>} {held && <button type="button" className="ask__retry" disabled={busy} onClick={() => { setMore(''); void askRest(); }}>Ask without it</button>} {alone && <button type="button" className="ask__retry" disabled={busy} onClick={() => { setMore(''); void handOver().then((ok) => { if (ok) setAway(false); }); }}>Let another computer read the talk and go on</button>} {run && <button type="button" className="ask__retry" onClick={again}>Start over</button>}
+    </p>
+  )}{dry && keyAsk}</>;
 
   const panel = writing && (noted || came) && (
     <Notes notes={notes} came={came} kept={kept} onKeep={keep} onClose={() => { setWriting(false); requestAnimationFrame(() => pen.current?.focus()); }} onCame={(take) => { if (take) keep((n) => joined(n, came!).all); setCame(null); }} />
@@ -269,6 +276,7 @@ export default function TryBox({ mail = false, contract = false, statement = fal
           <Along fit={near} out={turned} more={notes.length - near.length} onTurn={(t) => setTurned((x) => (x.includes(t) ? x.filter((y) => y !== t) : [...x, t]))} onOpen={() => setWriting(true)} />
           {panel}
           {talks.list ? <Talks talks={talks} onGone={gone} onClose={() => { talks.close(); requestAnimationFrame(() => mine.current?.focus()); }} /> : !talks.came && <Shut talks={talks} onGone={gone} />}
+          {trouble}
           <div className="ask__foot">
             <p>
               {off
@@ -371,12 +379,7 @@ export default function TryBox({ mail = false, contract = false, statement = fal
         </article>
       )}
 
-      {error && (
-        <p className="try__error" role="alert">
-          {error} {missed && <button type="button" className="ask__retry" disabled={busy} onClick={() => { setModel(null); void send(onceMore(missed.q, notes, turned), null); }}>{missed.model ? 'Ask any other model' : 'Ask again'}</button>} {held && <button type="button" className="ask__retry" disabled={busy} onClick={() => { setMore(''); void askRest(); }}>Ask without it</button>} {alone && <button type="button" className="ask__retry" disabled={busy} onClick={() => { setMore(''); void handOver().then((ok) => { if (ok) setAway(false); }); }}>Let another computer read the talk and go on</button>} {run && <button type="button" className="ask__retry" onClick={again}>Start over</button>}
-        </p>
-      )}
-      {dry && keyAsk}
+      {run && trouble}
     </div>
   );
 }
