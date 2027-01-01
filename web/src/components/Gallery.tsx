@@ -18,7 +18,7 @@ export default function Gallery() {
   return (
     <section className="drw__wall" id="gallery">
       <h2><span className="lead">Every picture site has a gallery.</span> This is ours.</h2>
-      <p>Pictures that came through here lately, as this site saw them: sealed. One of them may be a masterpiece. We can&rsquo;t tell.</p>
+      <p>Pictures that came through here lately, as this site saw them: sealed. One of them may be a masterpiece. This site can&rsquo;t tell.</p>
       <ul>
         {hung.map((m) => (
           <li key={m} className={mine.includes(m) ? 'is-mine' : undefined}>
