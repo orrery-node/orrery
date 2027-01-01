@@ -11518,6 +11518,8 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
       await sleep(1_500);
       const x4Left = await x4Has(x4Payer.publicKey), x4Sol = await conn.getBalance(x4Payer.publicKey, 'confirmed');
       await x4Desk();
+      // Taken here: the key that draws, further down, has the desk sign for a picture.
+      const x4Idle = x4Signed() - x4Named;
       // The desk starts again with nothing but its folder. It still knows what was bought and what was given.
       const kyDesk = kyOpen ? prStart(ky.desk, ['desk', '--port', '17354', '--wallet', join(prHome, 'owner.json'), '--mint', usdc.toBase58(), '--model', 'porch-8b', '--charge', '0.01', '--prepaid'], prHome) : async () => null;
       const kyBack = kyOpen && await saysBy(ky.desk, /Or buy answers in advance, as a key: 50 for \$0\.50|rror|does not know/, 30_000), kyTwiceLater = await kyAgain(), kyThird = await kyRun(kyHomes[2], ['key', 'buy', '--key', kyLine, '--json']);
@@ -11571,7 +11573,7 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
         landed: !!x4Onchain && !x4Onchain.meta?.err && x4Moved(x4Payer.publicKey) === -10_000 && x4Moved(prWallet.publicKey) === 10_000 && x4Fee === prWallet.publicKey.toBase58(),
         node: x4Cost > 0 && x4Cost < 10_000,
         tools: x4Tools[0].status === 200 && x4Tools[1].status === 200 && x4Tools[2].status === 402 && x4Spent === 20_000,
-        gone: x4Gone.code !== 0 && x4Left === x4Spent && x4Signed() === x4Named,
+        gone: x4Gone.code !== 0 && x4Left === x4Spent && x4Idle === 0,
         noSol: x4Sol === 0,
         unsaid: !/lighthouse|soup/.test(x4.desk.said) && !porch.said.includes(x4Payer.publicKey.toBase58()) && x4.desk.said.includes(`${x4Payer.publicKey.toBase58()} paid $0.01`),
       };
