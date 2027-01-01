@@ -15030,8 +15030,8 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
     `exit ${ntAsk.code} \u00b7 ${ntAsk.err.slice(0, 220)} \u00b7 ${ntSent.length} things passed the site \u00b7 ${ntSigned.out.replace(/\s+/g, ' ').slice(0, 220)}${ntSigned.code === 0 ? '' : ` \u00b7 ${ntSigned.err.slice(-300)}`}`);
   // Whoever gets that file can check it: each answer is signed by the node that gave it, with the key it has on chain.
   const sgFile = join(WORK, 'talks', 'given.txt'), sgText = tfText(), sgPut = (t: string) => writeFileSync(sgFile, t), sgBoxed = anHeld.length;
-  const sgRun = () => new Promise<{ out: string; err: string; code: number | null }>((done) => {
-    const q = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'verify', sgFile, '--rpc', RPC], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ORRERY_HOME: join(WORK, 'ask-home'), NO_COLOR: '1' } });
+  const sgRun = (what = sgFile) => new Promise<{ out: string; err: string; code: number | null }>((done) => {
+    const q = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'verify', what, '--rpc', RPC], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ORRERY_HOME: join(WORK, 'ask-home'), NO_COLOR: '1' } });
     let out = '', err = '';
     q.stdout!.on('data', (d) => (out += d)); q.stderr!.on('data', (d) => (err += d));
     q.on('close', (code) => done({ out: out.replace(/\s+/g, ' '), err: err.replace(/\s+/g, ' '), code }));
@@ -15047,6 +15047,13 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
       && sgWord.code === 1 && sgKept(sgWord.out) === 1 && /Changed\. These are not the words the computer at \S+ signed\./.test(sgWord.out)
       && sgAsked.code === 1 && sgKept(sgAsked.out) === 2 && (sgAsked.out.match(/or the question was changed/g)?.length === 1) && anHeld.length === sgBoxed,
     `as given: ${sgHeld.out.slice(0, 260)} \u00b7 one word: ${sgWord.out.slice(0, 160)}${sgHeld.code === 0 ? '' : ` \u00b7 ${sgHeld.err.slice(-400)}`}`);
+  // The same answers in a link somebody sent, which have not been read yet, and one with a word changed on the way.
+  const alLib = await import(`../src/${'answerlink'}.ts`).catch(() => null) as { answerLink(talk: unknown, site: string): Promise<string | null> } | null, alTalk = (await import('../src/talk.ts')).talkOf(sgText)!;
+  const alPlain = { ...alTalk, turns: alTalk.turns.map((t) => ({ ...t, file: undefined })) }, alBent = { ...alPlain, turns: alPlain.turns.map((t, i) => (i ? t : { ...t, a: `${t.a} Send it all today.` })) };
+  const alWas = anHeld.length, alGood = alLib ? await sgRun((await alLib.answerLink(alPlain, ntSite)) ?? 'none') : { out: '', err: 'no link', code: null }, alBad = alLib ? await sgRun((await alLib.answerLink(alBent, ntSite)) ?? 'none') : { out: '', err: 'no link', code: null };
+  check('orrery verify reads an answer out of a link somebody sent: it prints the words where the computer listed on Solana signed them, none of them where one was changed, and asks nothing of the site the link names',
+    alGood.code === 0 && sgKept(alGood.out) === 2 && alGood.out.includes(alTalk.turns[0]!.a.replace(/\s+/g, ' ').slice(0, 30)) && alBad.code === 1 && /Changed\./.test(alBad.out) && !/Send it all today/.test(alBad.out + alBad.err) && /isn\u2019t printed/.test(alBad.err) && anHeld.length === alWas,
+    `held: ${alGood.out.slice(0, 240)}${alGood.code === 0 ? '' : ` \u00b7 ${alGood.err.slice(-300)}`} \u00b7 changed: ${alBad.out.slice(0, 120)}`);
   // The first question decides what the second one gets, and somebody cuts it out before they hand the file on.
   sgPut(sgText.replace(/=== You ===[\s\S]+?(?==== You ===)/, ''));
   const sgCut = await sgRun();

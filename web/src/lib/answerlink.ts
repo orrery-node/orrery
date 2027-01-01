@@ -1,6 +1,7 @@
 // An answer as a link (orrerynode.com/answer). The question, the answer and the signature of the computer that gave it are in
 // the link itself, pressed together after the # that a browser doesn't send: this site never gets them. Whoever opens it sees
 // whether the words are the ones that were signed.
+// The site's page and the orrery command read one alike: web/src/lib/answerlink.ts and node/src/answerlink.ts are one text.
 import { askedOf } from './notes.ts';
 import type { Vouch } from './signedtalk.ts';
 import { talkOf, talkText, type Talk } from './talk.ts';

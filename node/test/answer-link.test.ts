@@ -115,6 +115,10 @@ describe('a link somebody opens', () => {
 });
 
 describe('the way to one', () => {
+  it('is read alike by the page and the command', () => {
+    assert.equal(readFileSync(new URL('../src/answerlink.ts', import.meta.url), 'utf8'), src('lib/answerlink.ts'), 'two copies of one text');
+  });
+
   it('stands under an answer wherever one can be saved, and on the pages that say what is there', () => {
     for (const p of ['components/AskBar.tsx', 'components/TryBox.tsx']) assert.match(src(p), /<SendAnswer run=\{run!?\} \/><SaveTalk/, p);
     assert.match(src('lib/pages.ts'), /path: '\/answer'/);

@@ -97,6 +97,7 @@ import { DESK_ANSWER_TOKENS, DESK_PORT, PER_PAYER, PER_VISITOR, originFrom, serv
 import { Purse } from './x402.ts';
 import { holdingAt } from './desk/holding.ts';
 import { giftOf, KeyBook, KeyShelf, markOf, keyFrom, keyLine, keysAt, newKey, PACKS, signedFor, siteOf, type PaidKey } from './desk/key.ts';
+import { answerIn, standsAs } from './answerlink.ts';
 import { GIFTS } from './giftlink.ts';
 import { inviteFor, inviteFrom, keepInvite, keptInvite, membersFrom } from './desk/invites.ts';
 import { billLines, billsIn, checkBill, nodeOf, parseBillFile, readBill as readBillOf, totalOf, type BillFile, type BillLine } from './bill.ts';
@@ -225,6 +226,7 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
       for "<question>"            which lines would go with that question. Sends nothing
       --phone --paid-by <site>    takes them to your phone by a code that works once, locked on this computer. The other way round, ${CLI} notes '<link>' brings the ones that a browser keeps on orrerynode.com/try
   ${CLI} verify <talk>            whether the answers in a talk kept with ask --talk, or saved on orrerynode.com/try, are still word for word what the computers signed, and whose key each signature is. The words are checked on this computer and the keys against the listings on Solana, so whoever gets the file from you needs nobody's word for it; exits 1 unless every answer, and the question over it, is what was signed: ${CLI} verify boss.txt
+      <link>       the same for an answer somebody sent you as a link from orrerynode.com. It is in the link itself, so nothing is fetched, and it is printed when its signature holds
       <record>     the same for the file of ${CLI} router --record: every answer, the messages that went with it, and the commands an agent was told to run: ${CLI} verify agent.jsonl
       --line <n>   one answer of a record in full, by its line: grep -n "rm -rf" agent.jsonl finds it
       --rpc <url>  the Solana RPC to ask
@@ -1842,7 +1844,7 @@ async function notesCommand() {
   console.log(list(notes));
   console.error(`\n${wrap(`They are in ${notesFile()}, which you can edit. ${CLI} ask takes along the ones that have to do with a question.${past ? ` ${past === 1 ? 'One more line is' : `${past} more lines are`} in that file past the ${MOST_NOTES} that are kept, and ${past === 1 ? 'goes' : 'go'} nowhere.` : ''}`, wide - 1).join('\n')}`);
 }
-/** `orrery verify boss.txt`: whether the answers in a saved talk are still what the computers signed. Solana says whose key a
+/** `orrery verify boss.txt`, or a link (answerlink.ts): whether the answers in a saved talk are still what the computers signed. Solana says whose key a
  * signature is, and nobody else is asked. 1 says that one of them is not what was signed. */
 async function verifyTalk() {
   const [file, more] = argv.slice(1).filter((a, i, all) => !a.startsWith('--') && !['--rpc', '--line'].includes(all[i - 1] ?? '')), json = has('json'), wide = Math.min(process.stdout.columns || 80, 100);
@@ -1850,12 +1852,20 @@ async function verifyTalk() {
   const listedKey = listedOn(rpcConnection(rpc())), listed = async (at: string) => { const key = await listedKey(at); return key && { key: Buffer.from(key).toString('hex') }; };
   if (existsSync(expand(file)) && isRecord(expand(file))) return verifyRecord(expand(file), listed);
   if (has('line')) throw new Error(`--line goes with the record a router keeps: ${CLI} router --record agent.jsonl`);
-  const { talk, name } = openBook(expand(file));
-  if (!talk) throw new Error(`${name} is not there, or there is nothing in it`);
+  // A link somebody sent has the whole talk in it. Nothing is fetched from where it points to.
+  const sent = /^https?:\/\/[^#]+(#answer=.*)$/.exec(file)?.[1], { talk, name } = sent ? { talk: await answerIn(sent), name: 'the link' } : openBook(expand(file));
+  if (!talk) throw new Error(sent ? 'there is no answer in that link, or part of it was lost on the way. Ask whoever sent it to copy the whole link' : `${name} is not there, or there is nothing in it`);
   const found = await vouched(talk, listed, ed25519Verify, stoodIn(talk));
+  // Whoever gets a link has not read what is in it yet, and anybody can make one: the words are printed where they hold.
+  const words = sent && ['whole', 'part'].includes(standsAs(found)), plain = (t: string) => t.replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, ''), lines = (t: string) => t.split('\n').flatMap((l) => (l.trim() ? wrap(l, wide - 4) : [''])).map((l) => (l ? `   ${l}` : l)).join('\n');
   if (json) console.log(JSON.stringify({ file: name, answers: found.map((v) => ({ to: v.n, computer: v.address, signedAt: v.at ? new Date(v.at * 1000).toISOString() : null, state: v.state, asked: v.asked })) }));
   else {
-    found.forEach((v) => console.log(`${wrap(`${v.n}. ${talk.turns[v.n - 1].q.replace(/\s+/g, ' ').slice(0, 200)}`, wide - 1).join('\n')}\n${wrap(vouchLine(v), wide - 4).map((l) => `   ${l}`).join('\n')}\n`));
+    for (const v of found) {
+      const { q, a } = talk.turns[v.n - 1];
+      if (words) console.log(`${v.n}. ${lines(plain(q)).trimStart()}\n\n${lines(plain(a))}\n\n${lines(vouchLine(v))}\n`);
+      else console.log(`${sent ? `${v.n}.` : wrap(`${v.n}. ${q.replace(/\s+/g, ' ').slice(0, 200)}`, wide - 1).join('\n')}\n${lines(vouchLine(v))}\n`);
+    }
+    if (sent && !words) console.error(`${wrap('What is in the link isn\u2019t printed: a link can be made by anybody, with anything in it.', wide - 1).join('\n')}\n`);
     console.error(wrap(`${SIGNED_MEANS} The words were checked on this computer, and the keys against the listings on Solana.`, wide - 1).join('\n'));
   }
   if (found.some((v) => v.state !== 'held' || v.asked === 'no')) process.exitCode = 1;

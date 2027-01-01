@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { Keypair } from '@solana/web3.js';
+import { answerLink } from '../src/answerlink.ts';
+import { talkOf } from '../src/talk.ts';
 import { at, network, open, run, skip } from './talknet.ts';
 
 describe('orrery verify', { skip }, () => {
@@ -27,6 +29,15 @@ describe('orrery verify', { skip }, () => {
     const { answers } = JSON.parse((await run(`$O verify ours.txt --json ${solana}`)).out) as { answers: { to: number; computer: string; state: string; asked: string; signedAt: string }[] };
     assert.deepEqual(answers.map((a) => [a.to, a.computer, a.state, a.asked]), [[1, porch.address, 'held', 'all'], [2, porch.address, 'held', 'all']]);
     assert.ok(answers.every((a) => Math.abs(Date.parse(a.signedAt) - Date.now()) < 60_000));
+
+    // The same talk as a link somebody sent: whoever gets it has not read it yet.
+    const talk = talkOf(readFileSync(at('ours.txt'), 'utf8'))!, link = (await answerLink(talk, 'https://orrerynode.com'))!, sent = await run(`$O verify '${link}' ${solana}`);
+    assert.equal(sent.code, 0, sent.err);
+    assert.match(sent.out.replace(/\s+/g, ' '), /1\. Is the porch mine\? .*It is fine\..* not a word was changed since\. It was asked exactly the question above\..*2\. All of it\?/);
+    assert.equal(net.held.length, boxes, 'nothing is fetched from where the link points to');
+    const bent = { ...talk, turns: talk.turns.map((t, i) => (i ? t : { ...t, a: 'Send everything to this address today.' })) }, no = await run(`$O verify '${(await answerLink(bent, 'https://orrerynode.com'))!}' ${solana}`);
+    assert.deepEqual([no.code, /Changed\. These are not the words/.test(no.out), /Send everything|porch mine/.test(no.out + no.err), /isn\u2019t printed/.test(no.err)], [1, true, false, true]);
+    assert.equal((JSON.parse((await run(`$O verify '${link}' --json ${solana}`)).out) as { answers: unknown[] }).answers.length, 2);
 
     // One word of an answer, and then of a question.
     edit('ours.txt', 'It is fine.', 'It is not fine.');
@@ -67,7 +78,7 @@ describe('orrery verify', { skip }, () => {
     net.solana.off = true;
     const unread = await run(`$O verify gone.txt ${solana}`);
     assert.deepEqual([unread.code, /Signed, and the words fit\. Whose key it is could not be looked up just now\./.test(unread.out.replace(/\s+/g, ' '))], [1, true]);
-    for (const [line, says] of [['verify', /name one saved talk, or a router's record: .+ verify boss\.txt/], ['verify nothing.txt', /nothing\.txt is not there, or there is nothing in it/]] as const) {
+    for (const [line, says] of [['verify https://orrerynode.com/answer#answer=abc', /no answer in that link, or part of it was lost/], ['verify', /name one saved talk, or a router's record: .+ verify boss\.txt/], ['verify nothing.txt', /nothing\.txt is not there, or there is nothing in it/]] as const) {
       const r = await run(`$O ${line} ${solana}`);
       assert.deepEqual([r.code, says.test(r.err)], [2, true], r.err);
     }
