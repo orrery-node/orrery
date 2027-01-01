@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useState } from 'react';
+import ShareHolding from './ShareHolding';
 import { amountIn, gets, needed, nextUp, shareSaid, SQUARES, type Step, type TierNode } from '@/lib/holding';
 
 const n = (x: number) => x.toLocaleString('en-US');
@@ -45,39 +46,42 @@ export default function Holding({ supply, steps, nodes, half, ticker }: { supply
         <p className="hold__note">One square is 0.01% of all ${ticker}, <span className="num">{n(first)}</span> of them. The number stays in this page, and no wallet is looked up.</p>
       </div>
 
-      <dl className="hold__gets">
-        {steps.length > 0 && (
+      <div className="hold__gets">
+        <dl>
+          {steps.length > 0 && (
+            <div>
+              <dt><b>{g.asks}</b> private questions a day, on us</dt>
+              <dd>
+                {g.asks ? 'Your wallet signs one line that moves nothing. Each question then goes out with a pass that says a holder is asking, and not which one. They come out of a daily pot, filled again at 00:00 UTC.' : `They start at ${pct(steps[steps.length - 1].bp)}, which is ${n(first)} $${ticker}.`}{' '}
+                <Link href="/try#holders">Ask yours</Link>
+              </dd>
+            </div>
+          )}
           <div>
-            <dt><b>{g.asks}</b> private questions a day, on us</dt>
+            <dt><b>{pct(g.off)}</b> {g.at.length === 1 ? 'less for every answer, at one node' : g.at.length ? `less for every answer, at ${g.at.filter((x) => x.off === g.off).length === g.at.length ? '' : 'the best of '}${g.at.length} nodes` : 'off the price of an answer'}</dt>
             <dd>
-              {g.asks ? 'Your wallet signs one line that moves nothing. Each question then goes out with a pass that says a holder is asking, and not which one. They come out of a daily pot, filled again at 00:00 UTC.' : `They start at ${pct(steps[steps.length - 1].bp)}, which is ${n(first)} $${ticker}.`}{' '}
-              <Link href="/try#holders">Ask yours</Link>
+              {g.at.length ? (
+                <>
+                  {g.at.slice(0, NAMED).map((x, i) => (
+                    <span key={x.address}>{i ? ', ' : ''}<Link href={`/address/${x.address}`}>{x.name}</Link>{x.off === g.off ? '' : ` (${pct(x.off)})`}</span>
+                  ))}
+                  {g.at.length > NAMED ? ` and ${g.at.length - NAMED} more` : ''}. Pay from the wallet that holds, and the node charges the lower price by itself.
+                </>
+              ) : nodes.length ? 'Nodes write in their own price lists from which share they charge less.' : 'The nodes’ price lists could not be read just now.'}
             </dd>
           </div>
-        )}
-        <div>
-          <dt><b>{pct(g.off)}</b> {g.at.length === 1 ? 'less for every answer, at one node' : g.at.length ? `less for every answer, at ${g.at.filter((x) => x.off === g.off).length === g.at.length ? '' : 'the best of '}${g.at.length} nodes` : 'off the price of an answer'}</dt>
-          <dd>
-            {g.at.length ? (
-              <>
-                {g.at.slice(0, NAMED).map((x, i) => (
-                  <span key={x.address}>{i ? ', ' : ''}<Link href={`/address/${x.address}`}>{x.name}</Link>{x.off === g.off ? '' : ` (${pct(x.off)})`}</span>
-                ))}
-                {g.at.length > NAMED ? ` and ${g.at.length - NAMED} more` : ''}. Pay from the wallet that holds, and the node charges the lower price by itself.
-              </>
-            ) : nodes.length ? 'Nodes write in their own price lists from which share they charge less.' : 'The nodes’ price lists could not be read just now.'}
-          </dd>
-        </div>
-        {half && (
-          <div>
-            <dt><b>Half</b> of every payment at our desk, set aside for holders</dt>
-            <dd>In USDC, split by how much each wallet holds. Nothing to stake, sign or claim. <Link href="/docs#paid">How it is divided</Link></dd>
-          </div>
-        )}
+          {half && (
+            <div>
+              <dt><b>Half</b> of every payment at our desk, set aside for holders</dt>
+              <dd>In USDC, split by how much each wallet holds. Nothing to stake, sign or claim. <Link href="/docs#paid">How it is divided</Link></dd>
+            </div>
+          )}
+        </dl>
         <p className="hold__next" role="status">
           {next ? <>With <b className="num">{n(next.more)}</b> more it is {[next.asks > g.asks && steps.length ? `${next.asks} questions a day` : '', next.off > g.off ? `${pct(next.off)} less` : ''].filter(Boolean).join(' and ') || 'less at more nodes'}.</> : 'That is every step there is today.'}
         </p>
-      </dl>
+        <ShareHolding key={`${g.asks} ${g.off}`} steps={steps} nodes={nodes} amount={amount} supply={supply} ticker={ticker} />
+      </div>
     </section>
   );
 }

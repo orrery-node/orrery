@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Everyone** · Show what your $OREY gets you. A button on orrerynode.com/holders draws it in your browser, ready to paste into a post: your private questions a day, what you pay less, and a green square for every 0.01% of the step you reached. The number you typed is not on it.
 - **Everyone** · What does holding $OREY get you? orrerynode.com/holders answers for any amount: how many private questions a day, how much less an answer costs and at which nodes, and how many more tokens it takes to the next step. Type a number or click a square, one for every 0.01% of the supply. It is worked out in your browser, and no wallet is looked up. Under it stands $OREY next to VVV and ANTS, with a link to the page of theirs every line came from.
 - **Everyone** · Every picture site has a gallery, and this is ours: orrerynode.com/draw hangs up the pictures that came through lately as this site saw them, sealed. Each tile is the fingerprint of one, 256 bits with a square for each. Yours turns green: your browser finds it by itself, and the site keeps no note of whose is whose.
 - **Everyone** · A question for no model in particular goes to a model as its makers left it. One whose name says that its refusals were taken out is on the list as well, and answers whoever picks it.
