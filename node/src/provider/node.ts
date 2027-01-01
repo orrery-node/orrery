@@ -64,6 +64,7 @@ import { after, askerOf, OneStore, ownCached, ownServer, plainUsage, takesSalt, 
 import { OutsideGap, outsideNotice, outsideSentence, Reach, ReadGap, firstReachNote, quietNote, firstEnclaveReadNote, type OutsideChange } from './reach.ts';
 import { appendRefused, readRefused, refusal, refusedCounts, type RefusalKind } from './refusal.ts';
 import { beforeDrawing, mayDraw, NOT_DRAWN, NOT_READ, readFirstProblem } from './before-drawing.ts';
+import { NotDrawn, Painter, picturesProblem, type DrawnWith, type PictureApp } from './pictures.ts';
 import { answersAgain, ModelsTurnedAway, turnsAwayNotice, turnsAwaySentence } from './turns-away.ts';
 import { seenFrom } from '../seen.ts';
 import { addressThrough, DOOR_PATH, DOOR_SEALED, doorPasses, DoorSocket, isDoorWork, throughPath } from '../wire-door.ts';
@@ -74,8 +75,9 @@ import { folderWarning } from './folder.ts';
 import { appendTrip, firstWindowAnswers, firstWindowNodeLine, heldGivenLine, holderAskedNodeLine, holderAskedSpend, heldOnly, heldOnlyNodeLine, keptSlotAnswers, keptSlotNodeLine, placeResumedAnswers, placeResumedNodeLine, tiebreakAnswers, tiebreakNodeLine, roomierAnswers, roomierNodeLine, longerAnswers, longerNodeLine, wentAhead, wentAheadNodeLine, heldSaved, lanHeld, lanHeldSaved, lanSpend, pacedAnswers, paidInside, readTrips, rowsByKind, summarize, windowMs } from '../spend.ts';
 
 /** `readFirstBy`: on an image model, the chat model on the same model server that reads each request before it is drawn
- * (before-drawing.ts). Neither goes on the price list. */
-export type ProviderOffer = ModelOffer & { upstreamModel?: string; readFirstBy?: string };
+ * (before-drawing.ts). `drawnWith` and `workflow`: how the program in `pictures` draws with it (pictures.ts). None of them
+ * goes on the price list. */
+export type ProviderOffer = ModelOffer & { upstreamModel?: string; readFirstBy?: string; drawnWith?: DrawnWith; workflow?: string };
 
 export type ProviderConfig = {
   name: string;
@@ -101,6 +103,9 @@ export type ProviderConfig = {
    * channel it is paid from, so a wallet's prompts share cached prefixes only with that wallet's own. Left out, the node
    * looks for itself (vLLM and SGLang say who they are), and in front of another server of the operator's own it answers a
    * prompt somebody else had sent no sooner than a new one; false does neither. */
+  /** The program on this computer that draws for the image models: ComfyUI or Stable Diffusion WebUI. Unset, the model
+   * server draws them. */
+  pictures?: PictureApp;
   upstream: { baseUrl: string; apiKey?: string; apiKeyEnv?: string; headers?: Record<string, string>; body?: Record<string, unknown>; cacheSalt?: boolean };
   models: ProviderOffer[];
   /** Models this node sells from an enclave somebody else runs: it takes the payment and carries the sealed question, and
@@ -454,7 +459,7 @@ export class ProviderNode {
       authority: this.authority.toBase58(),
       nodeKey: this.node.publicKey.toBase58(),
       region: cfg.region,
-      models: cfg.models.map(({ upstreamModel: _u, readFirstBy: _r, ...o }) => o),
+      models: cfg.models.map(({ upstreamModel: _u, readFirstBy: _r, drawnWith: _d, workflow: _w, ...o }) => o),
       sealedModels: this.behind?.offers,
       tee: this.enclave ? { kind: this.attestation!.kind, enclaveKey: this.enclave.publicKey.toString('hex') } : undefined,
       holder: cfg.holder ? { tiers: checkTiers(cfg.holder.tiers) } : undefined,
@@ -480,6 +485,9 @@ export class ProviderNode {
       if (weightsWrong) throw new Error(`"weights" for ${m.id}: ${weightsWrong}`);
       if (m.kind !== undefined && !(MODEL_KINDS as readonly string[]).includes(m.kind)) throw new Error(`"kind" for ${m.id} is ${MODEL_KINDS.map((k) => `"${k}"`).join(' or ')}, or left out for a chat model`);
     }
+    const drawnWrong = picturesProblem(cfg);
+    if (drawnWrong) throw new Error(drawnWrong);
+    this.painter = cfg.pictures ? new Painter(cfg.pictures, cfg.models, (path) => expand(path)) : null;
     checkHoldersFirstUntil(cfg.holdersFirstUntil, !!cfg.holder);
     checkHolderHours(cfg.holderHours, !!cfg.holder);
     checkKeepPlaceSecs(cfg.keepPlaceSecs, cfg.slots, !!cfg.holder);
@@ -1245,7 +1253,13 @@ export class ProviderNode {
           return may === null ? fail(res, 503, 'busy', NOT_READ) : fail(res, 400, 'picture_refused', NOT_DRAWN);
         }
       }
-      const up = await this.askModel(kindPath(kind), { ...(this.cfg.upstream.body ?? {}), ...upBody }, estimateInputTokens(body), kind, res);
+      const up = kind === 'image' && this.painter ? await this.drawHere(this.painter, offer, body, res) : await this.askModel(kindPath(kind), { ...(this.cfg.upstream.body ?? {}), ...upBody }, estimateInputTokens(body), kind, res);
+      if (up instanceof NotDrawn) {
+        this.log(up.message);
+        this.turnedAway(offer.id, up.kind);
+        if (up.kind === 'busy') res.setHeader('x-orrery-busy', 'server');
+        return up.kind === 'busy' ? fail(res, 503, 'busy', 'the program that draws did not answer') : fail(res, 502, 'upstream_error', 'the program that draws could not draw this');
+      }
       if (!up.ok) {
         const why = refusal(up.status, (await up.text().catch(() => '')).slice(0, 4_000), offer);
         this.log(why.log);
@@ -1417,6 +1431,21 @@ export class ProviderNode {
     settle(send, inputTokens, outputTokens, ownCached(usage, own), firstMs);
   }
 
+  /** Has the program on this computer draw, for as long as a picture may take. One nobody waits for any more is taken out of
+   * its list. */
+  private async drawHere(painter: Painter, offer: ProviderOffer, body: Record<string, unknown>, res: ServerResponse): Promise<Response | NotDrawn> {
+    const left = new AbortController(), leaves = () => left.abort(new Error('the router left before the picture'));
+    res.once('close', leaves);
+    try {
+      return Response.json(await whileItReads((signal) => painter.draw(offer, body, AbortSignal.any([signal, left.signal])), { mostMs: firstWordMs(0, 'image') + 10_000, left: left.signal }));
+    } catch (e) {
+      if (e instanceof NotDrawn) return e;
+      throw e;
+    } finally {
+      res.off('close', leaves);
+    }
+  }
+
   /** Asks the model server, and waits as long as a prompt of this length may take, a little longer than the router does.
    * When the router leaves before the first word the model stops as well: nobody would pay for the rest. */
   private async askModel(path: string, body: Record<string, unknown>, tokens: number, kind: ModelKind | 'chat', res: ServerResponse): Promise<Response> {
@@ -1433,6 +1462,8 @@ export class ProviderNode {
   }
 
   private freshPapersAt = 0;
+  /** What draws here, when it is not the model server. */
+  readonly painter: Painter | null;
   private upstreamCheck: { at: number; up: boolean; ms: number } | null = null;
   /** The secret behind each paying wallet's cache_salt: made at start, held in memory, never written or sent. */
   private saltSecret = randomBytes(32);

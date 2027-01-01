@@ -57,16 +57,16 @@ async function models(o: { says?: (asked: string) => [number, string]; draws?: (
 }
 
 const PRICE = { input: 100_000, output: 20_000_000 };
-const config = (base: string, name: string, model: Record<string, unknown> = {}): ProviderConfig => ({
+const config = (base: string, name: string, model: Record<string, unknown> = {}, more: Record<string, unknown> = {}): ProviderConfig => ({
   name, listen: 0, host: '127.0.0.1', publicUrl: 'http://127.0.0.1:1', rpcUrl: 'http://127.0.0.1:1', settleMint: USDC_MAINNET, authority: Keypair.generate().publicKey.toBase58(),
   dataDir: mkdtempSync(join(tmpdir(), 'orrery-draw-')), upstream: { baseUrl: `${base}/v1`, body: { provider: { zdr: true } } }, keepLoaded: false, redeem: { everySecs: 3_600 },
-  models: [{ id: 'krea-2-turbo', upstreamModel: 'painter', context: 4_096, maxOutput: 10_000, price: PRICE, kind: 'image', readFirstBy: 'reader', ...model }],
+  models: [{ id: 'krea-2-turbo', upstreamModel: 'painter', context: 4_096, maxOutput: 10_000, price: PRICE, kind: 'image', readFirstBy: 'reader', ...model }], ...more,
 } as unknown as ProviderConfig);
 
 type Books = { owed: bigint; best?: { cumulative: bigint } };
 /** A node, its channel with this site, and the site. */
-async function network(o: Parameters<typeof models>[0] = {}, model: Record<string, unknown> = {}) {
-  const server = await models(o), node = new ProviderNode(config(server.base, 'Atelier', model)), log: string[] = [], logged: string[] = [], sent: string[] = [], outcomes: string[] = [], told: LiveEvent[] = [], marks: string[] = [];
+async function network(o: Parameters<typeof models>[0] = {}, model: Record<string, unknown> = {}, more: Record<string, unknown> = {}) {
+  const server = await models(o), node = new ProviderNode(config(server.base, 'Atelier', model, more)), log: string[] = [], logged: string[] = [], sent: string[] = [], outcomes: string[] = [], told: LiveEvent[] = [], marks: string[] = [];
   node.log = (l: string) => void log.push(l);
   const door = await node.listen(), endpoint = `http://127.0.0.1:${(door.address() as AddressInfo).port}`, address = node.pda.toBase58();
   closing.push(() => { void node.close(); door.closeAllConnections(); });
@@ -214,6 +214,53 @@ describe('what a node does not draw', () => {
     const n = await network();
     assert.equal(JSON.stringify(n.entry.manifest).includes('readFirstBy'), false);
     assert.equal(JSON.stringify(n.entry.manifest).includes('painter'), false);
+  });
+});
+
+/** ComfyUI on the computer of somebody who has one: it keeps what it was asked until it is told to forget it. */
+async function comfy() {
+  const asked: { prompt: Record<string, { class_type: string; inputs: Record<string, unknown> }> }[] = [], keeps = new Set<string>(), server = createServer((req, res) => {
+    let raw = '';
+    req.on('data', (c) => (raw += c)).on('end', () => {
+      const u = new URL(req.url!, 'http://x'), json = (v: unknown) => void res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(v));
+      if (u.pathname === '/prompt') { asked.push(JSON.parse(raw)); keeps.add('p1'); return json({ prompt_id: 'p1' }); }
+      if (u.pathname === '/history/p1') return json({ p1: { status: { status_str: 'success' }, outputs: { 7: { images: [{ filename: 'a.png', subfolder: '', type: 'temp' }] } } } });
+      if (u.pathname === '/view') return void res.writeHead(200).end(PNG);
+      if (req.method === 'POST' && u.pathname === '/history') for (const id of (JSON.parse(raw) as { delete: string[] }).delete) keeps.delete(id);
+      return json({});
+    });
+  });
+  await new Promise<void>((go) => server.listen(0, '127.0.0.1', go));
+  closing.push(() => { server.closeAllConnections(); server.close(); });
+  return { asked, keeps, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}` };
+}
+
+describe('a picture drawn by ComfyUI on somebody\u2019s own computer', () => {
+  const home = { id: 'flux.1-schnell', upstreamModel: 'flux1-schnell-fp8.safetensors', price: { input: 100_000, output: 3_000_000 } };
+  it('comes back to the browser sealed, read first by the chat model there, for a third of a cent', async () => {
+    const c = await comfy(), n = await network({}, home, { pictures: { app: 'comfyui', url: c.url } }), p = await n.draw();
+    assert.deepEqual([Buffer.compare(Buffer.from(p.bytes), PNG), p.model, p.cost, n.server.read.length, n.server.drew.length], [0, 'flux.1-schnell', '0.003002', 1, 0]);
+    const by = Object.values(c.asked[0]!.prompt).map((x) => x.class_type === 'EmptyLatentImage' ? [x.inputs.width, x.inputs.height] : x.class_type === 'CheckpointLoaderSimple' ? x.inputs.ckpt_name : null).filter(Boolean);
+    assert.deepEqual(by, ['flux1-schnell-fp8.safetensors', [1_344, 768]]);
+    assert.deepEqual([...c.keeps], [], 'and the program was told to forget it');
+    assert.equal([...n.sent, ...n.heard, ...n.logged, ...n.log].some((l) => l.includes('brass')), false);
+    assert.equal(/pictures|upstreamModel|readFirstBy|8188|comfy/i.test(JSON.stringify(n.entry.manifest)), false, 'nor does the price list say how it draws');
+  });
+
+  it('is turned down there like anywhere, before the program hears of it', async () => {
+    const c = await comfy(), n = await network({}, home, { pictures: { app: 'comfyui', url: c.url } });
+    await assert.rejects(n.draw(NO_DRAWING), /does not draw that/);
+    assert.deepEqual([c.asked, n.books.owed], [[], 0n]);
+  });
+
+  it('costs nobody anything while the program is closed, and its owner reads why', async () => {
+    const n = await network({}, home, { pictures: { app: 'comfyui', url: 'http://127.0.0.1:1' } });
+    await assert.rejects(n.draw(), /^Error: Atelier is too busy for flux\.1-schnell right now\.$/);
+    assert.deepEqual([n.books.owed, n.log.includes('ComfyUI does not answer at http://127.0.0.1:1. Start it again')], [0n, true]);
+  });
+
+  it('is not sold by a node that would draw whatever a stranger writes', () => {
+    assert.throws(() => new ProviderNode(config('http://127.0.0.1:1', 'Atelier', { ...home, readFirstBy: undefined }, { pictures: { app: 'comfyui', url: 'http://127.0.0.1:8188' } })), /flux\.1-schnell would draw whatever a stranger writes/);
   });
 });
 

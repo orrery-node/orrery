@@ -26,6 +26,7 @@ import { behindLine } from './enclave-line.ts';
 import { fetchTcbInfo } from '../tee/tcb.ts';
 import { home } from '../keys.ts';
 import { enclaveLine } from './enclave-line.ts';
+import type { Painter, PictureOffer } from './pictures.ts';
 import { privateAddress } from '../address.ts';
 import { servedContext } from './init.ts';
 import { noToolsSentence } from './tools.ts';
@@ -297,13 +298,15 @@ export async function providerCheck(node: ProviderNode): Promise<CheckLine[]> {
   const base = cfg.upstream.baseUrl.replace(/\/$/, '');
   const key = cfg.upstream.apiKey ?? (cfg.upstream.apiKeyEnv ? process.env[cfg.upstream.apiKeyEnv] : undefined);
   const models = node.behind && !cfg.models.length ? null : (await fetchWithTimeout(`${base}/models`, { timeoutMs: 5_000, headers: { ...(key ? { authorization: `Bearer ${key}` } : {}), ...(cfg.upstream.headers ?? {}) } }).then((r) => (r.ok ? r.json() : null)).catch(() => null)) as { data?: { id: string; max_model_len?: unknown }[] } | null;
+  // What another program on this computer draws is not the model server's to serve.
+  const served = node.painter ? cfg.models.filter((m) => m.kind !== 'image') : cfg.models;
   // A node that sells only from the enclave behind it has no model server here to ask.
   const none = !!node.behind && !cfg.models.length;
   if (none) out.push({ ok: null, what: 'model server', detail: `none here: all this node sells is answered in ${node.behind!.source.name}'s enclave` });
   else if (!models) out.push({ ok: false, what: 'model server', detail: `${base} did not answer /models` });
   else {
     const have = new Set((models.data ?? []).map((m) => m.id));
-    const missing = cfg.models.filter((m) => have.size && !have.has(m.upstreamModel ?? m.id)).map((m) => m.upstreamModel ?? m.id);
+    const missing = served.filter((m) => have.size && !have.has(m.upstreamModel ?? m.id)).map((m) => m.upstreamModel ?? m.id);
     out.push({ ok: missing.length ? null : true, what: 'model server', detail: missing.length ? `answers at ${base}; its /models list does not name ${missing.slice(0, 3).join(', ')}${missing.length > 3 ? ` and ${missing.length - 3} more` : ''} (fine if it accepts those names anyway)` : `answers at ${base}, serves all ${cfg.models.length} listed model${cfg.models.length === 1 ? '' : 's'}` });
   }
   const room = roomNote(cfg.models);
@@ -333,7 +336,8 @@ export async function providerCheck(node: ProviderNode): Promise<CheckLine[]> {
   const noTools = noToolsSentence(native?.noTools);
   if (noTools) out.push({ ok: null, what: 'tools', detail: noTools });
   // Listed is not the same as answering: one small request to each model, straight to the model server.
-  if (models) out.push(await modelTest(base, { ...(key ? { authorization: `Bearer ${key}` } : {}), ...(cfg.upstream.headers ?? {}) }, refusedFirst(cfg.models, readRefused(`${node.dir}/refused.jsonl`))));
+  if (models) out.push(await modelTest(base, { ...(key ? { authorization: `Bearer ${key}` } : {}), ...(cfg.upstream.headers ?? {}) }, refusedFirst(served, readRefused(`${node.dir}/refused.jsonl`))));
+  if (node.painter) out.push(await picturesTest(node.painter, cfg.models.filter((m) => m.kind === 'image')));
 
   const t0 = Date.now();
   const health = (await fetchWithTimeout(`${cfg.publicUrl.replace(/\/$/, '')}/health`, { timeoutMs: 5_000, headers: { 'x-orrery-own-check': '1' } }).then((r) => (r.ok ? r.json() : null)).catch(() => null)) as { provider?: string; slots?: number; holderSlots?: number } | null;
@@ -495,6 +499,21 @@ export async function notifyLine(url: string, name: string, f: typeof fetch = fe
 type TestFetch = (url: string, init: { method: string; headers: Record<string, string>; body: string }) => Promise<{ ok: boolean; status: number; text: () => Promise<string> }>;
 const MODELS_TESTED = 3;
 const took = (ms: number) => (ms < 1_000 ? `${Math.round(ms)} ms` : `${(ms / 1_000).toFixed(1)} s`);
+
+/** Has the program on this computer draw one picture with each model that is listed for it. */
+export async function picturesTest(painter: Pick<Painter, 'name' | 'at' | 'files' | 'draw'>, models: PictureOffer[], mostMs = 120_000): Promise<CheckLine> {
+  const files = await painter.files(), what = 'pictures', line = (ok: boolean, detail: string): CheckLine => ({ ok, what, detail });
+  if (!files) return line(false, `${painter.name} does not answer at ${painter.at.url}. Start it${painter.at.app === 'webui' ? ' with --api' : ''}, and its pictures are for sale again`);
+  const missing = models.filter((m) => !m.workflow && !files.includes(m.upstreamModel ?? m.id)).map((m) => m.upstreamModel ?? m.id);
+  if (missing.length) return line(false, `${painter.name} answers and has no ${missing.join(', ')}. It has ${files.slice(0, 4).join(', ') || 'no model yet'}${files.length > 4 ? ` and ${files.length - 4} more` : ''}`);
+  const drawn: string[] = [], failed: string[] = [];
+  for (const m of models.slice(0, MODELS_TESTED)) {
+    const t0 = performance.now();
+    await painter.draw(m, { prompt: 'a small blue circle on white paper', n: 1 }, AbortSignal.timeout(mostMs))
+      .then(() => drawn.push(`${m.id} in ${took(performance.now() - t0)}`), (e: Error) => failed.push(e.name === 'TimeoutError' ? `${m.id} was not drawn in ${mostMs / 1_000} seconds; a model that loads for the first time can take longer, so run the check again` : e.message));
+  }
+  return failed.length ? line(false, failed.join('; ')) : line(true, `${painter.name} drew one with ${drawn.join(', ')}`);
+}
 
 /** Asks each listed model one small thing (the first three given), the way the node itself would: a model that is listed
  * but not loaded, not pulled or out of memory fails here, in front of the operator, and not later in front of a

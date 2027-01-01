@@ -485,6 +485,8 @@ The last line prints nothing when the two are the same.
 
 **One package, nothing else.** orrery-node has no dependencies, so installing it fetches no other package. The two libraries it uses, `@solana/web3.js` and `bs58`, are inside it as readable files in `dist/vendor`, in the versions its tests ran on, with their licenses. Every part in them says which package, version and file it came from.
 
+**It can draw as well.** From 1.25.0, `orrery join --pictures` finds ComfyUI or Stable Diffusion WebUI (started with `--api`) on your computer and sells what it draws, at $0.003 a picture until you change it. FLUX.1 schnell and SDXL 1.0 are listed by themselves; any other model goes in with a ComfyUI workflow of yours. A chat model on your model server reads each request first and turns down what must not be drawn. [How it works](https://orrerynode.com/docs#pictures).
+
 **A step at a time**, without `join`:
 
 ```bash
