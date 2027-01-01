@@ -3029,6 +3029,8 @@ export class Router {
       if (nodeProxy() && ((r.status === 429 && code === 'relay_busy') || (r.status === 403 && code === 'relay_refused'))) {
         throw new RelayRefused(`the relay at ${nodeProxy()!.label} ${code === 'relay_busy' ? 'is busy' : 'does not list this node yet'} (${r.status} ${code})`);
       }
+      // It reads a request for a picture before it draws, and does not draw this one: no fault of the node, and another may.
+      if (code === 'picture_refused') throw new NotSoldHere('it does not draw that');
       if (code === 'upstream_error') throw new ModelTurnedAway(`provider answered ${r.status} (upstream_error)`);
       throw new Error(`provider answered ${r.status}${typeof code === 'string' && /^[a-z_]{1,40}$/.test(code) ? ` (${code})` : ''}`);
     }

@@ -970,6 +970,7 @@ OpenAI Chat Completions (`/v1/chat/completions`, streaming or not), the OpenAI R
 - [ ] The program's upgrade key behind a multisig with a timelock: no single key can change the settlement program, and an upgrade waits in the open on chain before it takes effect
 - [x] A question said out loud on orrerynode.com: the browser writes it down on the device, and the words leave sealed like typed ones
 - [x] The same from a phone whose browser can't: while a computer of the network that listens is up, ours or somebody else's, the page names it, and after your yes that one gets a sealed recording and sends back the words
+- [x] A picture drawn from words that orrerynode.com can't read: sealed in the browser like a typed question, drawn by a computer of the network, and opened in the browser again
 - [x] Notes about whoever asks, kept in their browser: the lines that have to do with a question go along inside its seal, and the page shows which. They move to another device the way a talk does
 - [x] A talk on orrerynode.com goes on on another device: the site holds a locked box for up to ten minutes, and the key is in the link, in the part a browser doesn't send
 - [x] The locked history goes the same way, as much of it as fits into 1 MB, and is put together with the one that is there, under that device's own passkey

@@ -274,16 +274,16 @@ describe('what the site counts', () => {
   const route = src('app/api/try/route.ts');
   it('has a count of its own for what is said, and none of the five questions goes for it', () => {
     assert.match(route, /const voice = isPicture\(s\) && listens\(s\.model\);/);
-    assert.match(route, /cost = pass !== undefined \|\| voice \? 0 :/);
-    assert.match(route, /: voice \? allowSaid\(ip\) : !cost \? null : allow\(ip, cost\);/);
+    assert.match(route, /cost = pass !== undefined \|\| voice \|\| drawn \? 0 :/);
+    assert.match(route, /: voice \? allowSaid\(ip\) : drawn \? allowDrawn\(ip\) : !cost \? null : allow\(ip, cost\);/);
     assert.match(route, /if \(mine\.length >= ASKS\.said\) return /);
-    assert.match(route, /if \(voice\) unsaid\(ip\);\s+else if \(pass === undefined\)/, 'one that brought no words is not counted');
+    assert.match(route, /if \(voice\) unsaid\(ip\);\s+else if \(drawn\) pictures\.back\(ip\);\s+else if \(pass === undefined\)/, 'one that brought no words is not counted');
     assert.match(route, /if \(voice && tapes\.length >= TAPES_AT_ONCE\) return json\(503,/);
     assert.match(route, /if \(voice && tapes\.filter\(\(x\) => x === who\.visitor\)\.length >= 2\) return json\(503,/);
     assert.match(route, /if \(file\) files -= 1; if \(voice\) tapes\.splice\(tapes\.indexOf\(ip\), 1\);/);
   });
   it('holds what goes wrong with recordings against recordings, and nobody is kept from typing for it', () => {
-    assert.match(route, /held = voice \? `\$\{ip\} said` : ip,/);
+    assert.match(route, /held = voice \? `\$\{ip\} said` : drawn \? `\$\{ip\} drew` : ip,/);
     for (const x of [/misses\.get\(held\)/, /past\.get\(held\)/, /misses\.set\(held, /, /past\.set\(held, /]) assert.match(route, x);
     assert.doesNotMatch(route, /(misses|past)\.(get|set)\(ip\b/);
     assert.match(route, /if \(voice && \(box \|\| pass !== undefined\)\) return json\(400,/, 'a website\u2019s box and a pass have nothing to do with one');
