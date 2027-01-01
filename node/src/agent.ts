@@ -131,6 +131,14 @@ export async function askRouter(router: string, model: string, messages: { role:
   return readStream(r.body, onText);
 }
 
+/** One picture from the router on this computer. `body` is what OpenAI's picture API takes. */
+export async function pictureFromRouter(router: string, body: Record<string, unknown>): Promise<{ answer: unknown; node: string | null; cost: string | null }> {
+  const r = await fetch(`${router.replace(/\/$/, '')}/v1/images/generations`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer orrery' }, body: JSON.stringify(body) });
+  const answer = (await r.json().catch(() => null)) as { error?: { message?: string } } | null;
+  if (!r.ok) throw new Refused(r.status, answer?.error?.message ?? `the router answered with status ${r.status}`);
+  return { answer, node: r.headers.get('x-orrery-provider-name'), cost: r.headers.get('x-orrery-cost') };
+}
+
 async function ask(o: { router: string; task: string; budget: string; model: string; messages: unknown; maxTokens: number; fetchFn: Fetch; headers?: Record<string, string>; priv?: boolean; images?: string[]; key?: string; onText?: (t: string) => void }) {
   const r = await o.fetchFn(`${o.router.replace(/\/$/, '')}/v1/chat/completions`, {
     method: 'POST',

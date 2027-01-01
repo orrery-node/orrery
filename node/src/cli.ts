@@ -77,7 +77,7 @@ import { execFile, spawn, spawnSync } from 'node:child_process';
 import { homedir, totalmem, userInfo } from 'node:os';
 import { pickModel, plan, planCommand, privateRefusal, readBill, renderBill, routerModels, RUNNABLE, taskName, type Runnable } from './run.ts';
 import { paidRouter } from './router/paidby.ts';
-import { askRouter, Refused, pickSizes, privateNodes, renderReceipts, runAgent, type Listed } from './agent.ts';
+import { askRouter, pictureFromRouter, Refused, pickSizes, privateNodes, renderReceipts, runAgent, type Listed } from './agent.ts';
 import { stoodIn, whoIn, type Who } from './findprivate.ts';
 import { agentKeeper, keeper, standsFor, type Keeper } from './kept.ts';
 import { inOtherLetters, veil, type Hidden } from './veil.ts';
@@ -1670,13 +1670,12 @@ async function drawPicture() {
     if (!named) throw new Error(priv ? 'no node draws inside an enclave your router verified right now' : 'no node on the network draws right now. Try again in a minute');
     const model = priv && !/:/.test(named) ? `${named}:private` : named;
     said('drawing', `with ${model}, through your router`);
-    const r = await fetch(`${at}/v1/images/generations`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer orrery' }, body: JSON.stringify(drawingOf(model, words, ratio, ext)) });
-    const j = (await r.json().catch(() => null)) as { error?: { message?: string } } | null, got = r.ok ? pictureIn(j) : null;
-    if (!got) throw new Error(r.ok ? 'no picture came back' : plain(j?.error?.message ?? `the router answered with status ${r.status}`).slice(0, 300));
-    let name = r.headers.get('x-orrery-provider-name') ?? 'the node that drew it';
+    const r = await pictureFromRouter(at, drawingOf(model, words, ratio, ext)).catch((e: Error) => { throw new Error(plain(e.message).slice(0, 300)); }), got = pictureIn(r.answer);
+    if (!got) throw new Error('no picture came back');
+    let name = r.node ?? 'the node that drew it';
     try { name = decodeURIComponent(name); } catch { /* as it came */ }
     picture = got;
-    by = { name: plain(name).slice(0, 40), model, cost: r.headers.get('x-orrery-cost'), paidBy: null };
+    by = { name: plain(name).slice(0, 40), model, cost: r.cost, paidBy: null };
   }
   // What came is named for what it is, whatever was asked for.
   const dir = folder ? to : dirname(to), as = join(dir, keepIn(dir, folder ? nameFor(words, picture.ext) : extOf(to) === picture.ext ? basename(to) : `${basename(to, extname(to))}.${picture.ext}`, picture.bytes)), here = relative(process.cwd(), as), shown = here && !here.startsWith('..') ? here : as;
