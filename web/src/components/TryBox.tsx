@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { fromAddress } from '@/lib/addressbar';
+import { ANSWER } from '@/lib/answerlink';
 import { fromLink, linkIn } from '@/lib/fromlink';
 import { askedOf, fitting, joined, keepNotes, notesHere, onceMore, withNotes, type Note } from '@/lib/notes';
 import { fromPage } from '@/lib/thispage';
@@ -48,7 +49,7 @@ export default function TryBox({ mail = false, contract = false, statement = fal
   const [own, setOwn] = useState('');
   const [model, setModel] = useState<string | null>(first);
   const [more, setMore] = useState(''), [all, setAll] = useState(false);
-  const { run, busy, error, missed, status, elapsed, file, over, addFile, addFiles, bring, back, linked, notLinked, addMonths, turnAround, addWords, addTalks, addPasted, removeFile, keepBack, paste: pasteLong, ask: send, follow, other, alone, handOver, clear, pass, hold, key, dry, goOnWithKey, lookKey } = useAsk(start, first);
+  const { run, busy, error, missed, status, elapsed, file, over, addFile, addFiles, bring, onFrom, back, linked, notLinked, addMonths, turnAround, addWords, addTalks, addPasted, removeFile, keepBack, paste: pasteLong, ask: send, follow, other, alone, handOver, clear, pass, hold, key, dry, goOnWithKey, lookKey } = useAsk(start, first);
   const box = useRef<HTMLDivElement>(null), now = useRef<HTMLDivElement>(null), go = useRef<HTMLButtonElement>(null), pen = useRef<HTMLButtonElement>(null);
 
   // Every talk stays in this browser, locked, for whoever set a passkey up for that.
@@ -140,6 +141,13 @@ export default function TryBox({ mail = false, contract = false, statement = fal
     }).then(() => box.current?.scrollIntoView({ block: 'start', behavior: 'instant' }));
   };
   useEffect(() => fromLink((secret) => arrive(secret)), []); // eslint-disable-line react-hooks/exhaustive-deps
+  // An answer somebody was sent, to go on from. The address loses it once it is read.
+  useEffect(() => {
+    const { hash, pathname, search } = location;
+    if (!hash.startsWith(ANSWER)) return;
+    history.replaceState(history.state, '', pathname + search);
+    void onFrom(hash).then((open) => { if (open) requestAnimationFrame(() => document.getElementById('try-more')?.focus()); });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The words of the page somebody was reading, from the bookmark. They wait here for a question.
   useEffect(() => fromPage((name, words) => {
@@ -302,7 +310,7 @@ export default function TryBox({ mail = false, contract = false, statement = fal
           <div ref={now} />
           <Asked q={run.q} />
           {run.file && <><FileName file={run.file} asked={run.q} /><WhatItRead file={run.file} asked={run.q} /></>}
-          {run.opened && <p className="ask__opened" tabIndex={-1}>{run.came ? <>This talk came over from another device, and its link is used up. If somebody else sent you that link, the words here are theirs, and the computer that answered may be too.</> : <>{!run.kept ? 'Saved' : talks.held ? 'Kept here' : 'From a talk'} on {run.opened}.</>} <Link href={`/address/${run.paid!.provider.address}`}>{run.paid!.provider.name}</Link> answered with {run.paid!.model}. {away ? <>Your next question goes to another computer, with the talk, sealed.</> : <>Your next question goes back to it with the talk, sealed.</>} <button type="button" className="ask__retry" disabled={busy} onClick={() => setAway(!away)}>{away ? 'Go back to the first one' : 'Ask another computer instead'}</button></p>}
+          {run.opened && <p className="ask__opened" tabIndex={-1}>{run.came ? <>This talk came over from another device, and its link is used up. If somebody else sent you that link, the words here are theirs, and the computer that answered may be too.</> : run.sent ? <>Somebody sent you this. The question is theirs, and the computer that answered may be too.</> : <>{!run.kept ? 'Saved' : talks.held ? 'Kept here' : 'From a talk'} on {run.opened}.</>} <Link href={`/address/${run.paid!.provider.address}`}>{run.paid!.provider.name}</Link> answered with {run.paid!.model}. {away ? <>Your next question goes to another computer, with the talk, sealed.</> : <>Your next question goes back to it with the talk, sealed.</>} <button type="button" className="ask__retry" disabled={busy} onClick={() => setAway(!away)}>{away ? 'Go back to the first one' : 'Ask another computer instead'}</button></p>}
           {!run.opened && <ol className="ask__way">
             <li className={run.node || reading ? 'is-done' : 'is-now'}>
               <b>{run.node || reading ? (reading || run.node?.sealed ? 'Sealed' : 'Sent') : 'Sending'}</b>

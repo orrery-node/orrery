@@ -38,8 +38,9 @@ function Opened({ came }: { came: Came }) {
         </article>
       ) : <p className="d-lead">{why}</p>}
       <div className="sent__go">
-        <Link href="/try" className="pill">Ask your own question</Link>
-        <p>Free, with no account. It goes sealed to a computer that isn&apos;t told who asks.</p>
+        {!why && !came.talk.names && <button type="button" className="pill" onClick={() => location.assign(`/try${location.hash}`)}>Ask a follow-up</button>}
+        <Link href="/try" className={why || came.talk.names ? 'pill' : 'pill pill--gray'}>Ask your own question</Link>
+        <p>Free, with no account. A question goes sealed to a computer that isn&apos;t told who asks.</p>
       </div>
     </>
   );

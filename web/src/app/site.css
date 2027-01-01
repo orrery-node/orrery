@@ -699,6 +699,11 @@
 .sent__send .sev__saved:not(:empty) {
   flex: 1 1 260px;
 }
+@media (max-width: 640px) {
+  .sent__send .sev__saved:not(:empty) {
+    margin-inline: 0;
+  }
+}
 .sent__link {
   display: block;
   width: 100%;

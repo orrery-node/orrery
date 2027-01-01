@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { deflateRawSync, inflateRawSync } from 'node:zlib';
 import { SIGNED_TALK } from '../../web/src/data/signed.ts';
-import { ANSWER, answerIn, answerLink, canLink, LONGEST, standsAs } from '../../web/src/lib/answerlink.ts';
+import { ANSWER, answerIn, answerLink, canLink, goesOn, LONGEST, standsAs } from '../../web/src/lib/answerlink.ts';
 import { withNotes } from '../../web/src/lib/notes.ts';
 import { vouchedFor } from '../../web/src/lib/signedby.ts';
 import { talkOf, talkText, type Talk } from '../../web/src/lib/talk.ts';
@@ -96,6 +96,14 @@ describe('a link somebody opens', () => {
     assert.equal(await answerIn(byHand(talkText({ ...real, turns: [{ ...real.turns[0]!, file }] }))), null);
     assert.equal(await answerIn(byHand(talkText({ ...real, also }))), null);
     assert.ok(await answerIn(byHand(text)));
+  });
+
+  it('is gone on from only when its words may be shown, and not with names that stayed with whoever had it', async () => {
+    const look = (t: Talk) => vouchedFor(t, listed), on = (s: string) => goesOn(byHand(s), look);
+    assert.deepEqual((await on(text))!.turns, real.turns);
+    assert.deepEqual([await on(text.replace(a, `${a} Now.`)), await on(text.replace(q, 'Another?')), await on(text.slice(0, text.indexOf('=== Signed by'))), await on(talkText({ ...real, names: true })), await goesOn('#answer=abc', look)], [null, null, null, null, null]);
+    const ask = src('components/useAsk.ts'), part = ask.slice(ask.indexOf('const onFrom'), ask.indexOf('const back'));
+    assert.match(part, /goesOn\(hash, vouchedFor\)[\s\S]*if \(talk\) return[\s\S]*location\.replace\(`\/answer\$\{hash\}`\)/);
   });
 
   it('has words on the page only under the two heads that say they hold', () => {

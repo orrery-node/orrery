@@ -59,3 +59,10 @@ export function standsAs(vouched: readonly Pick<Vouch, 'state' | 'asked'>[]): St
   if (any('other') || any('gone')) return 'unlisted';
   return vouched.every((v) => v.asked === 'all') ? 'whole' : vouched.some((v) => v.asked === 'no') ? 'question' : 'part';
 }
+/** The talk of a link that somebody wants to go on from. Null when its words are not to be shown, and when names in it stayed
+ * with whoever had it: a follow-up would take them along. */
+export async function goesOn(hash: string, vouch: (talk: Talk) => Promise<Vouch[]>): Promise<Talk | null> {
+  const talk = await answerIn(hash);
+  if (!talk || talk.names) return null;
+  return ['whole', 'part'].includes(standsAs(await vouch(talk))) ? talk : null;
+}

@@ -23,7 +23,7 @@ type Node = { name: string; address: string; outside: boolean };
 export type Answer = { text: string; paid: Paid; signed?: Signature | null };
 /** What a question was asked with, to ask it once more. */
 type Asking = [q: string, model: string | null, from: Run | null, again: Run | null, over: boolean];
-export type Run = { /** It was paid for with a key: what is left of that one. */ key?: AtHand | null; before: Past['turns']; also: Answer[]; q: string; file: Attached | null; asking: Node | null; reading: boolean; /** Sealed to both of its keys. */ both: boolean; node: (Node & { sealed: Sealing; ms: number }) | null; text: string; paid: Paid | null; /** Where this site says more, when the question was about it. */ pages?: Page[]; /** The day it is from, when it came out of a file. */ opened?: string; /** Which opening of a talk on this page it was. */ nth?: number; /** The locked box it came out of, in this browser. */ kept?: { id: string; head: Uint8Array<ArrayBuffer> }; /** Not from a file, but by a link from another device. */ came?: true; /** By the computer that answered. */ signed?: Signature | null; /** What the signatures in an opened file came to: the other computers' first, then each answer's. */ vouched?: Vouch[] };
+export type Run = { /** It was paid for with a key: what is left of that one. */ key?: AtHand | null; before: Past['turns']; also: Answer[]; q: string; file: Attached | null; asking: Node | null; reading: boolean; /** Sealed to both of its keys. */ both: boolean; node: (Node & { sealed: Sealing; ms: number }) | null; text: string; paid: Paid | null; /** Where this site says more, when the question was about it. */ pages?: Page[]; /** The day it is from, when it came out of a file. */ opened?: string; /** Which opening of a talk on this page it was. */ nth?: number; /** The locked box it came out of, in this browser. */ kept?: { id: string; head: Uint8Array<ArrayBuffer> }; /** Not from a file, but by a link from another device. */ came?: true; /** In a link somebody sent. */ sent?: true; /** By the computer that answered. */ signed?: Signature | null; /** What the signatures in an opened file came to: the other computers' first, then each answer's. */ vouched?: Vouch[] };
 export type Status = { online: boolean; /** The computer that would write down a recording now. */ hears?: Listener; providers?: number; spentToday?: string; cap?: string; /** What a key costs here, when some are for sale. */ keys?: { answers: number; usd: string }[]; newModels?: string[]; /** How long each model usually takes to begin, in milliseconds. */ waits?: Record<string, number>; next?: { name: string; address: string; model: string } | null };
 
 /** An answer that came some other way than through useAsk, as a run that a follow-up can go on from. */
@@ -135,7 +135,7 @@ export function useAsk(start: /** An answer that is there already, to go on from
     });
   };
   /** A talk that was saved goes on where it stopped. Whether the file was one. */
-  const openTalk = async (f: File, from: Pick<Run, 'came' | 'kept'> = {}): Promise<boolean | 'open'> => {
+  const openTalk = async (f: File, from: Pick<Run, 'came' | 'kept' | 'sent'> = {}): Promise<boolean | 'open'> => {
     const talks = import('@/lib/talk');
     if (!(await talks).isTalk(await f.slice(0, 200).text().catch(() => ''))) return false;
     setOpening(true);
@@ -186,6 +186,20 @@ export function useAsk(start: /** An answer that is there already, to go on from
       setOpening(false);
     }
     return null;
+  };
+  /** And an answer somebody was sent as a link (lib/answerlink). Where its words are not to be shown, /answer says why. */
+  const onFrom = async (hash: string): Promise<boolean> => {
+    setOpening(true);
+    try {
+      const [{ goesOn }, { vouchedFor }, { talkText }] = await Promise.all([import('@/lib/answerlink'), import('@/lib/signedby'), import('@/lib/talk')]), talk = await goesOn(hash, vouchedFor);
+      if (talk) return (await openTalk(new File([talkText(talk)], 'talk.txt'), { sent: true })) === 'open';
+      location.replace(`/answer${hash}`);
+    } catch {
+      setError('That answer could not be opened here just now. Open the link again in a moment.');
+    } finally {
+      setOpening(false);
+    }
+    return false;
   };
   /** And one that was kept here, locked. Whether it is open now. */
   const back = async (text: string, kept: Run['kept']): Promise<boolean> => (await openTalk(new File([text], 'talk.txt'), { kept })) === 'open';
@@ -326,5 +340,5 @@ export function useAsk(start: /** An answer that is there already, to go on from
     setPass(book.current?.held() ?? null);
   };
 
-  return { run, busy: busy || opening, error, missed, status, elapsed, file, over, addFile, addFiles, bring, back, linked, notLinked: () => setLinked(null), addMonths, turnAround, addWords, addTalks, addPasted, removeFile: () => setFile(null), keepBack, paste, ask, follow, other, alone, handOver, clear, pass, hold, key, dry: !!dry, goOnWithKey, lookKey };
+  return { run, busy: busy || opening, error, missed, status, elapsed, file, over, addFile, addFiles, bring, onFrom, back, linked, notLinked: () => setLinked(null), addMonths, turnAround, addWords, addTalks, addPasted, removeFile: () => setFile(null), keepBack, paste, ask, follow, other, alone, handOver, clear, pass, hold, key, dry: !!dry, goOnWithKey, lookKey };
 }
