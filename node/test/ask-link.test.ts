@@ -40,6 +40,38 @@ describe('an answer somebody asked for in a terminal, as a link', () => {
     assert.equal(linkOut(kept.err), said.answerLink);
   });
 
+  it('has the stand-ins and not the names, where those stayed on this computer', { skip }, async () => {
+    const net = await network(['Porch Node'], open), porch = net.nodes[0]!;
+    net.solana.off = false;
+    const r = await run(`$O ask --link --keep-names ${net.by} "Jane Miller wrote to me. Should I answer?"`), link = linkOut(r.err);
+    assert.ok(link, r.err);
+    const talk = (await answerIn(new URL(link).hash))!;
+    assert.doesNotMatch(JSON.stringify([talk, porch.read]), /Jane|Miller/);
+    assert.match(talk.turns[0]!.q, /Person A wrote to me\. Should I answer\?/);
+    assert.match(flat(r.err), /in it +the question and the answer, with the stand-ins and not the names, signed by the computer that gave it/);
+    const held = await run(`$O verify '${link}' --rpc ${net.site}/rpc`);
+    assert.equal(held.code, 0, held.err + held.out);
+    assert.match(flat(held.out), /asked exactly the question above, and was told that names in it are stand-ins\./);
+  });
+
+  it('has a whole talk in it, and says how many answers that is', { skip }, async () => {
+    const net = await network(['Porch Node'], open);
+    await run(`$O ask --talk two.txt ${net.by} "${Q}"`);
+    await run(`$O ask --talk two.txt ${net.by} "And from space?"`);
+    const r = await run('$O ask --talk two.txt --link');
+    assert.match(flat(r.err), /in it +the talk, both questions and answers, signed by the computer that gave them/);
+    assert.equal((await answerIn(new URL(linkOut(r.err)!).hash))!.turns.length, 2);
+  });
+
+  it('is not made of a question somebody changed in the file', { skip }, async () => {
+    const net = await network(['Porch Node'], open);
+    await run(`$O ask --talk bent.txt ${net.by} "${Q}"`);
+    writeFileSync(at('bent.txt'), readFileSync(at('bent.txt'), 'utf8').replace('from the Moon', 'from my porch'));
+    const r = await run('$O ask --talk bent.txt --link');
+    assert.notEqual(r.code, 0);
+    assert.match(flat(r.err), /a question in it is not the one that was signed, and the page shows nothing then/);
+  });
+
   it('is not made of words nobody signed, and says so', { skip }, async () => {
     const net = await network(['Porch Node'], open);
     await run(`$O ask --talk edited.txt ${net.by} "${Q}"`);
@@ -92,6 +124,17 @@ describe('an answer somebody sent, in a terminal', () => {
     assert.equal(net.waited.length, 0);
   });
 
+  it('says when something went with a question that isn\u2019t in the link', { skip }, async () => {
+    const net = await network(['Porch Node'], open);
+    net.solana.off = false;
+    await run(`$O ask --talk cut.txt ${net.by} "${Q}"`);
+    await run(`$O ask --talk cut.txt ${net.by} "And from space?"`);
+    const talk = talkOf(readFileSync(at('cut.txt'), 'utf8'))!, link = (await answerLink({ ...talk, turns: talk.turns.slice(1) }, 'https://orrerynode.com'))!;
+    const r = await run(`$O ask --talk '${link}' ${net.by} "Why?"`);
+    assert.equal(r.code, 0, r.err);
+    assert.match(flat(r.err), /not a word of it was changed, but something went with a question that isn\u2019t in the link\. It is kept in/);
+  });
+
   it('is not when a word was changed, when Solana can\u2019t say whose signature it is, or when part of it is gone', { skip }, async () => {
     const net = await network(['Porch Node'], open);
     net.solana.off = false;
@@ -102,10 +145,6 @@ describe('an answer somebody sent, in a terminal', () => {
     await no(link.slice(0, -30));
     net.solana.off = true;
     await no(link);
-    // Whoever gets a talk with names in it reads them, and does not send them on.
-    const named = await run(`$O ask --talk '${(await answerLink({ ...talk, names: true }, 'https://orrerynode.com'))!}' ${net.by} "And from space?"`);
-    assert.notEqual(named.code, 0);
-    assert.match(flat(named.err), /the computer that answered read stand-ins for the names in that talk, and the next question would take the real ones along/);
     assert.deepEqual([readdirSync(dir), net.nodes[0]!.read.length], [before, asked], 'nothing was kept, and nobody was asked');
   });
 });

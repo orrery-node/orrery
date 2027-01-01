@@ -10,7 +10,7 @@ import { NOTES_INPUT, NOTES_LINE, ownLines } from './mcp-notes.ts';
 import type { Note } from './notes.ts';
 import { asksPage, PAGE_INPUT, PAGE_LINE, unaddressed, webFor, type Web } from './mcp-web.ts';
 import { SITE_PARTS } from './folders.ts';
-import { LINK_INPUT, linkLine, noLinkFor } from './sending.ts';
+import { asLinked, LINK_INPUT, linkLine, noLinkFor } from './sending.ts';
 import { NotRead, pagesSize, pagesWithin, shelfText, withPages, type Page, type Shelf } from './shelf.ts';
 
 type Json = Record<string, unknown>;
@@ -113,6 +113,7 @@ export async function paidByCall(name: string, a: Json, router: string, fetchFn:
   if (typeof a.prompt !== 'string' || !a.prompt.trim()) return say('ask needs a prompt', true);
   const linked = a.link === true, none = noLinkFor(a, !!kept);
   if (none) return say(none, true);
+  if (linked) a = { ...a, prompt: asLinked(a.prompt) };
   const all = asksFolder(a) ? await aboutFolder(a, shelfFor(shelf), kept) : null;
   const read = all ? null : await beside(a, shelf, web);
   if (asksPage(a)) a = unaddressed(a);

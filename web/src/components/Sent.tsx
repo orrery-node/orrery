@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { ANSWER, answerIn, standsAs, type Stands } from '@/lib/answerlink';
+import { ANSWER, answerIn, SHOWN, standsAs, type Stands } from '@/lib/answerlink';
 import type { Talk } from '@/lib/talk';
 import type { Vouch } from '@/lib/signedtalk';
 import { SIGNED_TALK } from '@/data/signed';
@@ -14,23 +14,27 @@ type Came = { talk: Talk; vouched: Vouch[] };
 const HEAD: Record<Stands, { lead: string; is: string; why?: string }> = {
   whole: { lead: 'Somebody sent you an answer.', is: 'Not a word was changed.' },
   part: { lead: 'Somebody sent you an answer.', is: 'Not a word was changed, but this isn\u2019t all of it.' },
+  apart: { lead: 'Somebody sent you answers.', is: 'Not a word was changed, but they may be from different talks.' },
   question: { lead: 'The question was changed.', is: 'So this isn\u2019t shown.', why: 'A computer signed the answer in this link, and it was asked something else. Ask whoever sent it for the link they got.' },
   changed: { lead: 'Somebody changed the answer.', is: 'So it isn\u2019t shown.', why: 'The words in this link are not the ones the computer signed. Ask whoever sent it for the link they got.' },
   unsigned: { lead: 'Nobody signed this.', is: 'So it isn\u2019t shown.', why: 'Anybody could have written what is in this link.' },
   unread: { lead: 'The signature can\u2019t be checked', is: 'just now.', why: 'This page could not look up whose key it is. Load it again in a moment.' },
+  unseen: { lead: 'There is something in this', is: 'that doesn\u2019t show.', why: 'The words have characters in them that nobody can see, or that turn the text around. What you read would not be all there is, so nothing is shown.' },
   unlisted: { lead: 'It was signed with a key', is: 'that isn\u2019t listed on Solana.', why: 'Nobody can say which computer that is, so the words aren\u2019t shown.' },
 };
 
 function Opened({ came }: { came: Came }) {
-  const { lead, is, why } = HEAD[standsAs(came.vouched)], { turns } = came.talk;
+  const { turns } = came.talk, as = standsAs(came.vouched, turns), { lead, is, why } = HEAD[as], shown = SHOWN.has(as);
   return (
     <>
       <h1><span className="lead">{lead}</span> {is}</h1>
-      {!why ? (
+      {shown ? (
         <article className="sent" aria-label="What was sent to you">
           {turns.map((t, i) => (
             <section key={i}>
+              <p className="sent__who">{i ? 'Then they asked' : 'Somebody asked'}</p>
               <h2>{t.q}</h2>
+              <p className="sent__who">An AI model answered</p>
               <p className="sent__a"><Words text={t.a} /></p>
               <Vouched by={came.vouched[i]} last={i === turns.length - 1} />
             </section>
@@ -38,8 +42,8 @@ function Opened({ came }: { came: Came }) {
         </article>
       ) : <p className="d-lead">{why}</p>}
       <div className="sent__go">
-        {!why && !came.talk.names && <button type="button" className="pill" onClick={() => location.assign(`/try${location.hash}`)}>Ask a follow-up</button>}
-        <Link href="/try" className={why || came.talk.names ? 'pill' : 'pill pill--gray'}>Ask your own question</Link>
+        {shown && <button type="button" className="pill" onClick={() => location.assign(`/try${location.hash}`)}>Ask a follow-up</button>}
+        <Link href="/try" className={shown ? 'pill pill--gray' : 'pill'}>Ask your own question</Link>
         <p>Free, with no account. A question goes sealed to a computer that isn&apos;t told who asks.</p>
       </div>
     </>

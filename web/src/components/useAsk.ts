@@ -191,8 +191,8 @@ export function useAsk(start: /** An answer that is there already, to go on from
   const onFrom = async (hash: string): Promise<boolean> => {
     setOpening(true);
     try {
-      const [{ goesOn }, { vouchedFor }, { talkText }] = await Promise.all([import('@/lib/answerlink'), import('@/lib/signedby'), import('@/lib/talk')]), talk = await goesOn(hash, vouchedFor);
-      if (talk) return (await openTalk(new File([talkText(talk)], 'talk.txt'), { sent: true })) === 'open';
+      const [{ goesOn }, { vouchedFor }, { talkText }] = await Promise.all([import('@/lib/answerlink'), import('@/lib/signedby'), import('@/lib/talk')]), came = await goesOn(hash, vouchedFor);
+      if (came) return (await openTalk(new File([talkText(came.talk)], 'talk.txt'), { sent: true })) === 'open';
       location.replace(`/answer${hash}`);
     } catch {
       setError('That answer could not be opened here just now. Open the link again in a moment.');

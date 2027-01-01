@@ -102,6 +102,8 @@ export const veil = (text: string, hidden: Hidden[]): string => (hidden.length ?
  * language that writes endings onto names it writes them onto this too. */
 const STAND = /(?<![\p{Script=Latin}\p{N}])(?:Person|person|PERSON|Company|company|COMPANY)\s[A-Z]{1,3}(?![\p{Script=Latin}\p{N}])\.?|\[\w+ \d+\]/gu;
 const names = (hidden: Hidden[]) => new Map(hidden.map((h) => [norm(h.as), h.show]));
+/** The stand-ins that words have in them, the first ones: in a talk that was passed on without the names. */
+export const standsIn = (texts: readonly string[]): string[] => [...new Set(texts.flatMap((t) => t.match(STAND) ?? []).map((m) => m.replace(/\.$/, '')))].slice(0, 12);
 const put = (text: string, to: Map<string, string>): string => text.replace(STAND, (m) => {
   // "Company A." at the end of a sentence is "Kestrel Labs Inc.", with one dot.
   const dot = m.endsWith('.') ? '.' : '', show = to.get(norm(dot ? m.slice(0, -1) : m));

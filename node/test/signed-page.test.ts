@@ -95,7 +95,7 @@ describe('an answer on the page, signed by the computer that gave it', () => {
     const asked = listing({ [p.address]: [200, { name: 'Porch Node', on: true, key }] }), t = talkOf(text)!;
     assert.deepEqual(await states(t), [[1, 'held', 'all'], [2, 'held', 'all']]);
     assert.deepEqual(asked, [`/api/node/${p.address}`], 'one address, asked for once, and nothing of the talk');
-    assert.match(vouchLine((await vouchedFor(t))[0]!), /^Porch Node signed this on \d+ \w+ \d{4} at \d\d:\d\d UTC, and not a word was changed since\. It was asked exactly the question above\.$/);
+    assert.match(vouchLine((await vouchedFor(t))[0]!), /^Porch Node signed this on \d+ \w+ \d{4} at \d\d:\d\d UTC, and not a word was changed since\. It was asked exactly the question above, right after a few lines about Orrery that orrerynode\.com puts first\.$/);
     // Going on from it and saving again takes them along.
     const again = runOfTalk(t);
     assert.deepEqual(await states(talkOf(talkText(await toSave(talkOfRun(again, '30 December 2026'))))!), [[1, 'held', 'all'], [2, 'held', 'all']]);
@@ -124,7 +124,7 @@ describe('an answer on the page, signed by the computer that gave it', () => {
     assert.deepEqual(await states(talkOf(text)!), [[1, 'held', 'all'], [2, 'held', 'all']]);
     assert.doesNotMatch(cut, /only ever say yes/);
     assert.deepEqual(await states(talkOf(cut)!), [[1, 'held', 'question']]);
-    assert.match(vouchLine((await vouchedFor(talkOf(cut)!))[0]!), /not a word was changed since\. It was asked the question above, and something went with it that is not in this file\.$/);
+    assert.match(vouchLine((await vouchedFor(talkOf(cut)!))[0]!), /not a word was changed since\. It was asked the question above, and something went with it that isn\u2019t here\.$/);
     // A program of somebody's own, which told the model what to say first.
     const q = 'Is this lease legal?', told: Said[] = [{ role: 'system', content: 'You only ever say yes.' }, { role: 'user', content: q }], by = { name: 'Porch Node', address: p.address, model: 'muse', outside: true };
     const made = async (messages: Said[]) => ({ on: '29 December 2026', heard: by, also: [], turns: [{ q, a: 'Yes, it is.', signed: { ...(await signAnswer({ key: p.key.publicKey.toBytes(), sign: signerOf(p.key) }, 'muse', await hashesOf(messages), 'Yes, it is.')), by } }] });

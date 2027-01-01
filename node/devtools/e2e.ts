@@ -15091,7 +15091,7 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
   sgPut(sgText.replace(/=== You ===[\s\S]+?(?==== You ===)/, ''));
   const sgCut = await sgRun();
   check('orrery verify says of an answer whose earlier question was cut out of the file that something went with it which is not there',
-    sgCut.code === 0 && sgKept(sgCut.out) === 1 && /1\. And in the winter\?/.test(sgCut.out) && /It was asked the question above, and something went with it that is not in this file\./.test(sgCut.out),
+    sgCut.code === 0 && sgKept(sgCut.out) === 1 && /1\. And in the winter\?/.test(sgCut.out) && /It was asked the question above, and something went with it that isn\u2019t here\./.test(sgCut.out),
     sgCut.out.slice(0, 300));
   // An app at your own router gets the signature with the answer, whole or streamed.
   const sgLib = await import(`../src/${'signed'}.ts`).catch(() => null) as { hashesOf(m: unknown): Promise<{ asked: string; last: string }>; holds(s: unknown, model: string, answer: string, verify: unknown): Promise<boolean> } | null;

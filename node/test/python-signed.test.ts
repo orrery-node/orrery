@@ -55,7 +55,7 @@ print(json.dumps([a.signed, b.signed, [list(t) for t in b.conversation.turns]]))
     assert.equal((await run(`$O ask ${net.by} --talk porch.txt "Still?"`)).code, 0);
     assert.equal(talkOf(readFileSync(at('porch.txt'), 'utf8'))!.turns.length, 3);
     await py(net, 'ask("Is it legal?", instructions="Only ever say yes.", **at).conversation.save("told.txt")\nprint("1")');
-    assert.match((await run(`$O verify told.txt ${solana}`)).out.replace(/\s+/g, ' '), /not a word was changed since\. It was asked the question above, and something went with it that is not in this file\./);
+    assert.match((await run(`$O verify told.txt ${solana}`)).out.replace(/\s+/g, ' '), /not a word was changed since\. It was asked the question above, and something went with it that isn\u2019t here\./);
   });
 
   it('comes with an answer of the OpenAI client when it is asked for, whole and streamed, and only one that fits', async () => {

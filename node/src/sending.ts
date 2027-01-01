@@ -1,11 +1,13 @@
 // `orrery ask --link`, and `link` in the ask tool of `orrery mcp`: an answer as a link that somebody else opens and checks
 // (answerlink.ts). It is made and written on this computer, and nothing is asked of the page it opens on.
-import { answerLink, canLink, LONGEST } from './answerlink.ts';
+import { answerLink, canLink, hasUnseen, LONGEST, MOST_TURNS } from './answerlink.ts';
 import { stoodIn } from './findprivate.ts';
 import { ed25519Verify } from './keys.ts';
+import { asksFolder } from './mcp-folder.ts';
+import { asksPage } from './mcp-web.ts';
 import { askedOf } from './notes.ts';
 import { readSigned, type Said } from './signed.ts';
-import { signatureOf, withFitting } from './signedtalk.ts';
+import { signatureOf, vouched, withStandIns } from './signedtalk.ts';
 import { dayOf, type Heard, type Talk } from './talk.ts';
 import { PACKAGE_HOMEPAGE } from './version.ts';
 
@@ -16,8 +18,12 @@ const OPENS = (PACKAGE_HOMEPAGE ?? '').replace(/\/$/, '');
 export async function toSend(talk: Talk): Promise<string> {
   if (talk.turns.some((t) => t.file)) throw new Error('this talk is about a file, and a link has only the questions and the answers in it. Send the file the talk is kept in');
   if (talk.turns.some((t) => askedOf(t.q).about.length)) throw new Error('what you keep about yourself went along with a question in it, and would be in the link. Ask it once more with --link, and your notes stay here');
-  const kept = await withFitting(talk, ed25519Verify, stoodIn(talk));
-  if (!canLink(kept.turns)) throw new Error('an answer in it has no signature that fits its words, so nobody could check it');
+  if (talk.turns.length > MOST_TURNS) throw new Error(`it has ${talk.turns.length} answers, and a link takes ${MOST_TURNS}. Keep the talk in a file with --talk and send that`);
+  // Names that stayed on this computer are not in it either: it has the stand-ins that were signed.
+  const kept = await withStandIns(talk, ed25519Verify, stoodIn(talk));
+  if (kept.turns.some((t) => !t.signed)) throw new Error('an answer in it has no signature that fits its words, so nobody could check it');
+  if (hasUnseen(kept.turns)) throw new Error('there are characters in it that don\u2019t show, and the page shows nothing that has any');
+  if (!canLink(kept.turns) || (await vouched(kept, async () => undefined, ed25519Verify, () => [])).some((v) => v.asked === 'no')) throw new Error('a question in it is not the one that was signed, and the page shows nothing then');
   const link = await answerLink(kept, OPENS);
   if (!link) throw new Error(`it comes to more than ${LONGEST.toLocaleString('en-US')} characters. Keep the talk in a file with --talk and send that`);
   return link;
@@ -30,9 +36,14 @@ export const LINK_INPUT = { link: { type: 'boolean', description: 'optional: als
 export function noLinkFor(a: Record<string, unknown>, keepsNames: boolean): string | null {
   if (a.link !== true) return null;
   if (keepsNames) return 'this server runs with --keep-names, and whoever opens a link would read the names. Ask without link; nothing was sent';
-  const beside = ['files', 'folder', 'page'].find((k) => a[k] !== undefined);
+  // A client may fill in every input it knows: an empty one counts for none.
+  const beside = asksPage(a) ? 'page' : asksFolder(a) ? 'folder' : a.files !== undefined && a.files !== null && a.files !== '' && !(Array.isArray(a.files) && !a.files.length) ? 'files' : null;
   return beside ? `a link has only the question and the answer in it, and whoever opens it would miss the ${beside === 'files' ? 'file' : beside} they are about. Ask without link, or put what matters into the prompt; nothing was sent` : null;
 }
+
+/** A question the way a link has it. Loose ends around it would be signed and then missing, and it would look like somebody
+ * else's question. */
+export const asLinked = (prompt: string): string => prompt.replace(/\r\n?/g, '\n').trim();
 
 /** The line an agent gets under the answer: the link, or why there is none. `models` are the names the answer may have been
  * signed under: what came back with it, and what was asked for without the route behind it. */
