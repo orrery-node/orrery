@@ -14962,6 +14962,8 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
   // And in a terminal, in a conversation: /another asks the same question of the other computer. Once more has been said, the
   // conversation stays with the computer that answered last.
   const anHeld: string[] = [], anSite = createHttpServer((req, res) => {
+    // What a program reads before it asks: which models there are.
+    if (req.method === 'GET') return void res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ online: true, models: hpModels }));
     let body = '';
     req.on('data', (d) => (body += d)).on('end', async () => {
       anHeld.push(body);
