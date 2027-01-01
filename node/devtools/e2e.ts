@@ -11504,7 +11504,8 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
         noSol: (await conn.getBalance(kyPayer.publicKey, 'confirmed')) === 0,
         // Neither the key nor, on the day it is sold, anything a question comes back with.
         unseen: kyUsed.length > 0 && !kyAll.includes(kySeed) && kyUsed.every((u) => !kyLists.includes(u.pass.i) && !kyLists.includes(u.pass.o)) && !`${x4.desk.said}${ky.desk.said}`.includes(kySeed),
-        unread: !/lighthouse|soup/.test(`${x4.desk.said}${ky.desk.said}${kyAll}`) && !porch.said.includes(kyPayer.publicKey.toBase58()),
+        // With the word before it: four letters alone turn up in a sealed box by chance.
+        unread: !/lighthouse|of soup/.test(`${x4.desk.said}${ky.desk.said}${kyAll}`) && !porch.said.includes(kyPayer.publicKey.toBase58()),
       };
       check('orrery key buy: fifty answers for one payment of USDC, as a key the site never sees. One line works for a terminal, an AI tool and another computer, each answer is given once, also after the desk has started again, and what the site was sent when it sold the key matches nothing that comes back',
         Object.values(kyConds).every(Boolean),
