@@ -4,7 +4,7 @@
 // for: which node, which model, how many tokens. It never holds a key that opens a question or an answer.
 //   `D` is the router the site runs (lib/demo). Its functions come in from the caller, so the rehearsal can hand over its own.
 import type { LiveEvent } from './live.ts';
-import { askable, PHOTO_OUT, pickOutside, PRESS_CAP_UNITS, PRESS_IN, PRESS_OUT, SOUND_OUT, turnsOf } from './newcomers.ts';
+import { askable, billions, ENOUGH_B, PHOTO_OUT, pickOutside, PRESS_CAP_UNITS, PRESS_IN, PRESS_OUT, SOUND_OUT, turnsOf } from './newcomers.ts';
 import type { Purse } from './holderday.ts';
 import { charsOf, LONG_BYTES, PHOTO_BYTES, QUESTION_BYTES, type SealKey } from './sealbox.ts';
 
@@ -92,6 +92,29 @@ export async function sealable(d: Passer, t: Tools, model: string | null, o: { t
   return keysOf(long ? forFile(d, nodes, model, long, o) : inTurn(d, nodes, model, o), t, o.team);
 }
 
+/** Fewer parameters than this, in billions, and a translation is not worth reading. */
+const WRITES_B = 3;
+/** One computer of each owner there is, with the model of it that writes another language best: for a paper none of them is
+ * to have all of. A wallet costs nothing, so what stands at one internet address counts as one owner. */
+export async function writers(d: Passer, t: Tools, o: Pick<Asking, 'team' | 'nowMs' | 'coolingUntil'> & { first: string }): Promise<SealTo[]> {
+  const size = (m: Offer): number => (m.id === o.first ? Infinity : billions(m.id) ?? ENOUGH_B), hosts = new Set<string>();
+  const picks = d.registry.usable().filter((e) => answers(e, o)).sort((x, y) => Number(o.team.includes(x.address)) - Number(o.team.includes(y.address))).flatMap((e): Picked[] => {
+    const [m] = (e.manifest?.models ?? []).filter((x) => [QUESTION_BYTES, LONG_BYTES].every((n) => fits(x, o.team.includes(e.address), n)) && hasRoom(x, LONG_BYTES) && size(x) >= WRITES_B).sort((x, y) => size(y) - size(x));
+    const host = hostOf(e.account.endpoint);
+    if (!m || hosts.has(host)) return [];
+    hosts.add(host);
+    return [{ e, model: m.id }];
+  });
+  return keysOf(picks, t, o.team, MOST_WRITERS);
+}
+/** More than these have next to nothing each, and every one of them has to be asked for its key first. */
+const MOST_WRITERS = 6;
+/** On this computer itself every node answers at the same address, so there the port tells them apart (ownersOf in node/src/router/scatter.ts). */
+function hostOf(endpoint: string): string {
+  const u = URL.canParse(endpoint) ? new URL(endpoint) : null;
+  return !u ? endpoint : /^(?:localhost|127\..*|\[::1\])$/.test(u.hostname) ? u.host : u.hostname;
+}
+
 type Asking = { /** The large box holds a recording and not a photo. */ sound?: boolean; team: readonly string[]; models: readonly string[]; nowMs: number; coolingUntil: (a: string) => number; /** A model whose server turned away a picture of the site's own (lib/notnow). */ blind?: (address: string, model: string) => boolean; /** None of the models that cost more than a press: for a box on another website. */ small?: boolean };
 /** The nodes for a typed question, the first one to try first: other people's before the team's, and of those that serve
  * the same model the one whose turn it is. */
@@ -144,8 +167,8 @@ export function oneForTools<T>(picks: readonly T[], can: (p: T) => boolean): rea
   return i > 2 ? [...picks.slice(0, 2), picks[i], ...picks.slice(2).filter((_, j) => j !== i - 2)] : picks;
 }
 
-async function keysOf(picks: readonly Picked[], t: Tools, team: readonly string[]): Promise<SealTo[]> {
-  const asked = await Promise.all(oneForTools(picks, ({ e, model: m }) => !e.noTools?.includes(m)).slice(0, 4).map(async ({ e, model: m }) => {
+async function keysOf(picks: readonly Picked[], t: Tools, team: readonly string[], most = 3): Promise<SealTo[]> {
+  const asked = await Promise.all(oneForTools(picks, ({ e, model: m }) => !e.noTools?.includes(m)).slice(0, most + 1).map(async ({ e, model: m }) => {
     try {
       const r = await t.fetchNode(at(e, '/v1/wire'), { timeoutMs: 4_000 });
       const w = (await r.json()) as { key?: unknown; sig?: unknown; mlkem?: unknown; mlkemSig?: unknown };
@@ -155,7 +178,7 @@ async function keysOf(picks: readonly Picked[], t: Tools, team: readonly string[
       return null;
     }
   }));
-  return asked.filter((x) => x !== null).slice(0, 3);
+  return asked.filter((x) => x !== null).slice(0, most);
 }
 
 /** The fields of a sealed question, or null for anything else. The box has one of three sizes, and nothing longer is

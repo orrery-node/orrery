@@ -76,6 +76,7 @@ export default function TranslatePage() {
           <h2><span className="lead">Whoever translates it has to read it.</span> It gets stand-ins for the names.</h2>
           <div>
             <p>A long paper goes in parts, and each part is a sealed question of its own. The computer that opens it hears from this site and not from you. A name your browser missed is in what it reads, so look at the words before they go. <Link href="/private">Who can read what</Link></p>
+            <p>Split it, and no computer gets more than half of the parts. Each of them has a wallet and an internet address of its own. Somebody who runs two under two names would still get both shares, and nobody can tell that from here. The smaller models on the network translate less well than the one this page asks first.</p>
             <p>A whole contract is quicker from a terminal: <code>orrery translate contract.pdf</code> sends its parts side by side and writes both languages into one page. <Link href="/docs#translate">How it works</Link></p>
             <p>Want to know what to do about the letter? Drop it on <Link href="/try">the question field</Link> and ask, in your own language. There are pages for <Link href="/contract">a contract</Link> and <Link href="/scam">an email you doubt</Link>, too.</p>
           </div>

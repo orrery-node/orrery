@@ -10,7 +10,8 @@ import { LETTER, LETTER_NAME } from '../../web/src/data/letter.ts';
 import { alsoFound, findPrivate, keepBack } from '../../web/src/lib/findprivate.ts';
 import { LONG_BYTES } from '../../web/src/lib/sealbox.ts';
 import { asRead, asWritten, ENGLISH, isNumbered, LANGUAGES, lookedAt, MOST_PARTS, paragraphsIn, partsOf, partText, readersOwn, saidIn, TRANSLATES, type To } from '../../web/src/lib/translate.ts';
-import { fillPaper, paperFrom, partOf, textOf, WRITES_WELL, type Heard, type Paper } from '../../web/src/lib/translated.ts';
+import { writers, type Passer, type Tools } from '../../web/src/lib/passon.ts';
+import { AT_ONCE, cutInto, fillPaper, mostEach, paperFrom, partOf, SHARED_IN, sharesOf, textOf, whoShares, WRITES_WELL, type Heard, type Paper, type SentTo } from '../../web/src/lib/translated.ts';
 import { staying, veil } from '../../web/src/lib/veil.ts';
 
 const src = (p: string) => readFileSync(new URL(`../../web/src/${p}`, import.meta.url), 'utf8');
@@ -19,20 +20,22 @@ const into = (name: string): To => LANGUAGES.find((l) => l.name === name)!;
 
 /** The site with some computers behind it. `say` is what a model writes about the request it was handed, or a refusal, and
  * `cut` how many tokens it says it wrote. */
-function site(say: (asked: string, by: string, nth: number) => string | { status: number; error: string }, o: { names?: string[]; has?: (model: string | null) => boolean; cut?: number } = {}) {
+function site(say: (asked: string, by: string, nth: number) => string | { status: number; error: string }, o: { names?: string[]; has?: (model: string | null) => boolean; cut?: number; /** Listed a moment ago and gone by now. */ off?: string[]; /** Takes the question and never answers. */ mute?: string[] } = {}) {
   const nodes = (o.names ?? ['Alder', 'Birch']).map((name) => ({ name, address: Keypair.generate().publicKey.toBase58(), key: Keypair.generate(), wire: { ...newEnclaveKey(), mlkem: mlkemKey() } }));
   const asked: { by: string; words: string; system: string; request: string }[] = [], bodies: string[] = [], to: (string | null)[] = [];
   const get = async (_: string, init: { body: string }): Promise<Response> => {
     bodies.push(init.body);
-    const b = JSON.parse(init.body) as { to?: string | null; not?: string[]; bytes?: number; sealed?: { to: string; box: string } & Record<string, string> };
+    const b = JSON.parse(init.body) as { to?: string | null; not?: string[]; bytes?: number; each?: true; node?: string; sealed?: { to: string; box: string } & Record<string, string> };
+    if (b.each) return Response.json({ nodes: nodes.map((n) => ({ address: n.address, name: n.name, model: `muse-of-${n.name}`, outside: true })) });
     if (!b.sealed) {
-      assert.equal(b.bytes, LONG_BYTES, 'a paper goes in the larger box');
+      if (!b.node) assert.equal(b.bytes, LONG_BYTES, 'a paper goes in the larger box');
       to.push(b.to ?? null);
       const up = o.has && !o.has(b.to ?? null) ? [] : nodes;
-      return Response.json({ nodes: up.filter((n) => !b.not?.includes(n.address)).map((n) => ({ address: n.address, name: n.name, model: b.to ?? 'muse', outside: true, context: 32_000, node: hex(n.key.publicKey.toBytes()), key: hex(n.wire.publicKey), sig: hex(signerOf(n.key)(wireMessage(n.wire.publicKey))), mlkem: n.wire.mlkem.ek.toString('base64'), mlkemSig: hex(signerOf(n.key)(mlkemMessage(n.wire.publicKey, n.wire.mlkem.ek))) })) });
+      return Response.json({ nodes: up.filter((n) => !b.not?.includes(n.address) && (!b.node || (n.address === b.node && !o.off?.includes(n.name)))).map((n) => ({ address: n.address, name: n.name, model: b.to ?? 'muse', outside: true, context: 32_000, node: hex(n.key.publicKey.toBytes()), key: hex(n.wire.publicKey), sig: hex(signerOf(n.key)(wireMessage(n.wire.publicKey))), mlkem: n.wire.mlkem.ek.toString('base64'), mlkemSig: hex(signerOf(n.key)(mlkemMessage(n.wire.publicKey, n.wire.mlkem.ek))) })) });
     }
     const n = nodes.find((x) => x.address === b.sealed!.to)!, opened = openRequest(n.wire, b.sealed as unknown as SealedBox), request = JSON.parse(opened.plaintext.toString('utf8')) as { messages: { role: string; content: string }[] };
     const words = request.messages.at(-1)!.content, said = say(words, n.name, asked.length);
+    if (o.mute?.includes(n.name)) { asked.push({ by: n.name, words, system: '', request: '' }); return new Response(`${JSON.stringify({ t: 'error', error: 'It broke off.' })}\n`); }
     if (typeof said !== 'string') return Response.json({ error: said.error }, { status: said.status });
     asked.push({ by: n.name, words, system: request.messages[0]!.content, request: JSON.stringify(request) });
     const box = (d: string) => encrypt(opened.key, padFrame(JSON.stringify({ choices: [{ delta: { content: d } }] }))).toString('base64'), third = Math.ceil(said.length / 3) || 1;
@@ -341,6 +344,84 @@ describe('names in letters of other languages', () => {
   });
 });
 
+describe('a paper no computer gets all of', () => {
+  const LETTERS = Array.from({ length: 8 }, (_, i) => `Absatz ${i + 1}. ${'Hier steht ein Satz, der etwas sagt. '.repeat(2 + (i % 3)).trim()}`).join('\n\n');
+  const shared = (text = LETTERS) => cutInto(paperOn(file(text)), SHARED_IN);
+  async function share(s: ReturnType<typeof site>, paper: Paper, sent: SentTo = new Map(), have: ReadonlyMap<number, string> = new Map()) {
+    const between = await whoShares(s.get as unknown as typeof fetch), name = new Map(between.map((w) => [w.address, w.name]));
+    let said = have;
+    const parts: Record<number, Heard> = {}, stopped = await fillPaper(paper, ENGLISH, have, { said: (x) => { said = x; }, on: (k, h) => { parts[k] = h; }, paid: () => undefined }, s.get as unknown as typeof fetch, { share: { between, sent }, pauseMs: 5 });
+    const who = (k: number) => (sent.get(k) ?? []).map((a) => name.get(a)!);
+    /** What each of them has read, out of their own hands and not out of the page's. */
+    const read = (by: string) => [...new Set(s.asked.filter((x) => x.by === by).flatMap((x) => [...x.words.matchAll(/^=== (\d+) ===$/gm)].map((m) => Number(m[1]) - 1)))].sort((a, b) => a - b);
+    return { said, parts, stopped, sent, who, read };
+  }
+  const three = ['Alder', 'Birch', 'Cedar'];
+  it('goes in at least four parts, which one answer would have had room for', () => {
+    const paper = paperOn(file(LETTERS)), cut = shared();
+    assert.deepEqual([paper.parts.length, cut.parts.length >= SHARED_IN, cut.parts.flat()], [1, true, paper.paragraphs.map((_, i) => i)]);
+    assert.deepEqual(cutInto(cut, 1), paper, 'and back again');
+    assert.equal(cutInto(paperOn(file('Nur ein Satz.')), SHARED_IN).parts.length, 1);
+    const letter = cutInto(paperOn({ name: LETTER_NAME, text: LETTER }), SHARED_IN), long = paperOn(file(Array.from({ length: 4 }, () => LONG).join('\n\n')));
+    assert.ok(letter.parts.length >= 3 && letter.parts.length <= AT_ONCE, `the letter on the page goes at once, in ${letter.parts.length}`);
+    assert.ok(long.parts.length > AT_ONCE);
+    assert.deepEqual(cutInto(long, SHARED_IN), long, 'a long one is in parts already');
+    assert.deepEqual([1, 2, 4, 5].map(mostEach), [1, 1, 2, 3]);
+  });
+  it('is written by several, each of whom reads its own parts and none more than half of them', async () => {
+    const s = site((w) => shout(w), { names: three }), paper = shared(), r = await share(s, paper);
+    assert.equal(r.stopped, null);
+    assert.equal(r.said.size, paper.paragraphs.length);
+    assert.deepEqual(three.flatMap(r.read).sort((a, b) => a - b), paper.paragraphs.map((_, i) => i), 'each paragraph was read once, by one of them');
+    for (const n of three) assert.ok(r.read(n).length > 0 && paper.parts.filter((p) => p.some((i) => r.read(n).includes(i))).length <= mostEach(paper.parts.length), n);
+    const shares = sharesOf(paper, r.sent);
+    assert.ok(Math.abs(shares.reduce((n, x) => n + x.share, 0) - 1) < 1e-9 && shares.every((x) => x.share < 0.7));
+    assert.deepEqual([shares.length, shares.reduce((n, x) => n + x.parts, 0)], [3, paper.parts.length]);
+    assert.ok(s.to.every((m) => /^muse-of-/.test(m ?? '')), 'each is asked for the model it was named with');
+  });
+  it('goes on with the next one when one is off, and that one was sent nothing', async () => {
+    const s = site((w) => shout(w), { names: three, off: ['Birch'] }), paper = shared(), r = await share(s, paper);
+    assert.deepEqual([r.stopped, r.said.size, r.read('Birch')], [null, paper.paragraphs.length, []]);
+    assert.ok([...r.sent.keys()].every((k) => !r.who(k).includes('Birch')));
+  });
+  it('counts a part for whoever was sent it, answer or not, and leaves one open before anybody gets more than half', async () => {
+    const s = site((w) => shout(w), { names: ['Alder', 'Birch'], mute: ['Birch'] }), paper = shared(), r = await share(s, paper), most = mostEach(paper.parts.length);
+    const parts = (n: string) => paper.parts.filter((p) => p.some((i) => r.read(n).includes(i))).length;
+    assert.ok(parts('Alder') <= most && parts('Birch') <= most, `${parts('Alder')} and ${parts('Birch')} of ${paper.parts.length}`);
+    assert.equal(r.said.size, paper.parts.filter((_, k) => r.who(k).includes('Alder')).flat().length);
+    assert.ok(Object.values(r.parts).filter((h) => h.is === 'missed').every((h) => /Each gets half of the paper at most/.test(h.why)) && Object.values(r.parts).some((h) => h.is === 'missed'));
+  });
+  it('asks for a paragraph that was left out where the rest of that part went, and for another language too', async () => {
+    let skip = true;
+    const s = site((w) => { const t = shout(w, (n) => skip && n === 1); if (/^=== 1 ===/m.test(w)) skip = false; return t; }, { names: three }), paper = shared(), r = await share(s, paper);
+    assert.deepEqual([r.stopped, r.said.size], [null, paper.paragraphs.length]);
+    const before = new Map([...r.sent].map(([k, to]) => [k, [...to]]));
+    assert.ok([...before.values()].every((to) => to.length === 1));
+    const again = await share(s, paper, r.sent);
+    assert.equal(again.said.size, paper.paragraphs.length);
+    assert.deepEqual(new Map(again.sent), before, 'each part went to the one that had read it');
+  });
+  it('stops for all of it when the site pays for no more', async () => {
+    const s = site((w, _, nth) => (nth ? { status: 429, error: 'Five questions per ten minutes from one address.' } : shout(w)), { names: three }), r = await share(s, shared());
+    assert.match(r.stopped ?? '', /^Five questions/);
+    assert.equal(r.sent.size, 2, 'the second one was on its way');
+  });
+  it('is offered one computer of each owner that writes more than a small one, with its best model', async () => {
+    const model = (id: string, more = {}) => ({ id, price: { input: 60_000, output: 300_000 }, context: 131_072, ...more }), wire = { key: 'k', sig: 's' };
+    const node = (name: string, endpoint: string, models: unknown[], more = {}) => ({ address: name, account: { endpoint, registeredAt: 1, nodeKey: Keypair.generate().publicKey }, manifest: { name, models }, wire, ...more });
+    const all = [
+      node('Seed', 'https://seed.example', [model('llama-3.3-70b'), model(WRITES_WELL), model('qwen3-235b')]), node('Cellar', 'https://cellar.example:7400', [model('qwen3-14b'), model('qwen3.6-35b-a3b'), model('bge-m3', { kind: 'embedding' })]),
+      node('Cellar two', 'https://cellar.example:7401', [model('qwen3-14b')]), node('Attic', 'http://127.0.0.1:1', [model('llama3.2-3b')]), node('Shed', 'http://127.0.0.1:2', [model('qwen2.5-0.5b-instruct')]),
+      node('Porch', 'http://127.0.0.1:3', [model('qwen3-14b', { context: 2_048 })]), node('Barn', 'http://127.0.0.1:4', [model('qwen3-14b')], { upstream: 'down' }), node('Loft', 'http://127.0.0.1:5', [model('phi-of-no-size')]),
+    ];
+    const read: string[] = [], d = { registry: { usable: () => all }, router: { trips: [] } } as unknown as Passer, t = { fetchNode: async (u: string) => { read.push(u); return Response.json(wire); } } as unknown as Tools;
+    const o = { team: ['Seed'], nowMs: Date.now(), coolingUntil: () => 0, first: WRITES_WELL };
+    assert.deepEqual((await writers(d, t, o)).map((w) => [w.name, w.model, w.outside]), [['Cellar', 'qwen3.6-35b-a3b', true], ['Attic', 'llama3.2-3b', true], ['Loft', 'phi-of-no-size', true], ['Seed', WRITES_WELL, false]]);
+    assert.ok(!read.some((u) => /7401|:2\/|:3\/|:4\//.test(u)), 'nobody else was asked for a key');
+    assert.deepEqual((await writers(d, t, { ...o, coolingUntil: (a) => (a === 'Cellar' ? Date.now() + 9_000 : 0) })).map((w) => w.name), ['Cellar two', 'Attic', 'Loft', 'Seed']);
+  });
+});
+
 describe('the page', () => {
   const box = src('components/TranslateBox.tsx'), page = src('app/translate/page.tsx');
   it('sends nothing but what lib/asksealed seals, and keeps nothing', () => {
@@ -353,6 +434,12 @@ describe('the page', () => {
     assert.match(box, /See what it reads/);
     assert.match(box, /It can miss one, so look before you send\./);
     assert.match(box, /others \? NOT_LATIN/, 'and that it knows no names in other letters');
+  });
+  it('offers to split only what nobody has all of yet, and sends nothing when there is one computer', () => {
+    assert.match(box, /role="switch" checked=\{split\} disabled=\{busy \|\| opening \|\| went \|\| !!readBy \|\| asOne\}/);
+    assert.match(box, /if \(!between \|\| between\.length < 2\) \{ setBusy\(false\); return; \}\n    \} else setWent\(true\);/);
+    assert.match(box, /if \(f\.photo\) setSplit\(false\);/);
+    assert.match(page, /two under two names would still get both shares/, 'and the page says what it cannot tell');
   });
   it('sends nothing of the paper before while another one is opening', () => {
     assert.match(box, /if \(busy \|\| opening \|\| !paper \|\| !left\) return;/);

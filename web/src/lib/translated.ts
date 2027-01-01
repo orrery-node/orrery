@@ -1,6 +1,6 @@
 // A whole paper into another language: its parts go out one after another, each a sealed question of its own, and what is
 // back stands under its number at once, while the rest is still being written. What an answer left out is asked for once more.
-import { askSealed, Said } from './asksealed.ts';
+import { Alone, askSealed, Said } from './asksealed.ts';
 import type { Attached } from './attach.ts';
 import type { Paid } from './live.ts';
 import { PRESS_OUT } from './newcomers.ts';
@@ -22,12 +22,48 @@ export const textOf = (paper: Paper, said: ReadonlyMap<number, string>): string 
 /** One part, ready to go: the names in it stay behind the way they do for the whole. */
 export const partOf = (paper: Paper, which: readonly number[], into: To): Attached => ({ name: paper.name, text: partText(paper.paragraphs, which), hidden: paper.hidden, row: true, into: into.name });
 
+/** A computer that takes part in it, with the model it is asked for. */
+export type Writer = { address: string; name: string; model: string; outside: boolean };
+/** This site pays for so many parts in ten minutes. */
+export const AT_ONCE = 5;
+/** A paper no computer is to read all of goes in so many parts, as far as it has paragraphs for that. */
+export const SHARED_IN = 4;
+/** No computer gets more of the parts than half of them, rounded up. */
+export const mostEach = (parts: number): number => Math.ceil(parts / 2);
+/** The same paper in other parts. One that is short enough is not cut into more of them than this site pays for at once. */
+export function cutInto(paper: Paper, least: number): Paper {
+  const ways = Array.from({ length: least }, (_, i) => partsOf(paper.paragraphs, least - i));
+  return { ...paper, parts: ways.find((p) => p.length <= AT_ONCE) ?? ways.at(-1)! };
+}
+/** One computer of each owner who can take a part now. Two are needed, or one would have all of it. */
+export async function whoShares(get: Fetch): Promise<Writer[]> {
+  const r = await get('/api/try', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ to: null, each: true }) });
+  const v = (await r.json().catch(() => ({}))) as { nodes?: Writer[]; error?: string };
+  if (!r.ok || !v.nodes) throw new Error(v.error ?? `Something went wrong (${r.status}).`);
+  return v.nodes.map((n) => ({ address: n.address, name: n.name, model: n.model, outside: n.outside }));
+}
+/** Which computers each part was sent to, the one that wrote it last. */
+export type SentTo = Map<number, string[]>;
+/** How much of the paper each of them was sent, in letters, and how many parts that is. Those with most of it first. */
+export function sharesOf(paper: Paper, sent: ReadonlyMap<number, readonly string[]>): { address: string; parts: number; share: number }[] {
+  const long = (k: number) => paper.parts[k]!.reduce((n, i) => n + paper.paragraphs[i]!.length, 0), all = paper.parts.reduce((n, _, k) => n + long(k), 0), by = new Map<string, { parts: number; letters: number }>();
+  for (const [k, to] of sent) for (const a of to) { const o = by.get(a) ?? { parts: 0, letters: 0 }; by.set(a, { parts: o.parts + 1, letters: o.letters + long(k) }); }
+  return [...by].map(([address, o]) => ({ address, parts: o.parts, share: o.letters / all })).sort((x, y) => y.share - x.share);
+}
+
 export type Heard = { is: 'asking' | 'reading' | 'done' | 'missed'; /** The computer that has it. */ by: string; why: string };
 type Fetch = Parameters<typeof askSealed>[3];
 /** Goes through the parts with something missing in them. `said` hears all there is by now each time there is more, `on` how
  * a part is getting on and `paid` what it cost. Says why it stopped, when it did. */
-export function fillPaper(paper: Paper, into: To, have: ReadonlyMap<number, string>, to: { said: (of: ReadonlyMap<number, string>) => void; on: (part: number, h: Heard) => void; paid: (p: Paid) => void; /** A paragraph that came without its number. */ bare?: (i: number) => void }, get: Fetch, o: { again?: (parts: number, waitMs: number) => void; pauseMs?: number } = {}): Promise<string | null> {
+export function fillPaper(paper: Paper, into: To, have: ReadonlyMap<number, string>, to: { said: (of: ReadonlyMap<number, string>) => void; on: (part: number, h: Heard) => void; paid: (p: Paid) => void; /** A paragraph that came without its number. */ bare?: (i: number) => void }, get: Fetch, o: { /** The parts go to these and nobody else, and none gets more than half of them. `sent` is written as it goes. */ share?: { between: readonly Writer[]; sent: SentTo }; again?: (parts: number, waitMs: number) => void; pauseMs?: number } = {}): Promise<string | null> {
   const here = staying(paper.hidden), whole = new Map(have), open = paper.parts.flatMap((which, k) => (which.some((i) => !whole.has(i)) ? [String(k)] : []));
+  const broke = new Set<string>();
+  /** Who may take this part: whoever wrote some of it already, then those with room for one more, the one with the fewest first
+   * and one that broke off last. A part counts for everyone it was sent to, whether an answer came or not. */
+  const turns = (k: number): Writer[] => {
+    const { between, sent } = o.share!, has = (w: Writer) => [...sent.values()].filter((to) => to.includes(w.address)).length, last = (w: Writer) => Number(broke.has(w.address)), mine = (w: Writer) => Number(!broke.has(w.address) && sent.get(k)?.at(-1) === w.address);
+    return between.filter((w) => sent.get(k)?.includes(w.address) || has(w) < mostEach(paper.parts.length)).sort((x, y) => mine(y) - mine(x) || last(x) - last(y) || has(x) - has(y));
+  };
   return throughAll(open, 1, async (key) => {
     const k = Number(key), tried: string[] = [];
     let left: number[] = [], by = '';
@@ -35,9 +71,9 @@ export function fillPaper(paper: Paper, into: To, have: ReadonlyMap<number, stri
     for (let go = 0; go < 2 && (left = paper.parts[k]!.filter((i) => !whole.has(i))).length; go++) {
       let words = '', heard = false, ended = false;
       const back = () => new Map([...saidIn(words, left)].map(([i, t]) => [i, asWritten(paper.paragraphs[i]!, t, here)] as const));
-      const ask = (model: string | null) => askSealed(asksInto(into), model, (e) => {
+      const ask = (model: string | null, one?: Writer) => askSealed(asksInto(into), model, (e) => {
         if (e.t === 'asking') { words = ''; by = e.name; tried.push(e.address); to.on(k, { is: 'asking', by, why: '' }); }
-        else if (e.t === 'reading') to.on(k, { is: 'reading', by, why: '' });
+        else if (e.t === 'reading') { if (one) o.share!.sent.set(k, [...(o.share!.sent.get(k) ?? []).filter((a) => a !== one.address), one.address]); to.on(k, { is: 'reading', by, why: '' }); }
         else if (e.t === 'text') {
           heard = true;
           words += e.d;
@@ -47,11 +83,23 @@ export function fillPaper(paper: Paper, into: To, have: ReadonlyMap<number, stri
           ended = e.outputTokens < PRESS_OUT;
           to.paid(e);
         }
-      }, get, undefined, partOf(paper, left, into), model ? [] : tried);
+      }, get, one && { node: one.address, turns: [] }, partOf(paper, left, into), model ? [] : tried);
+      const between = async () => {
+        for (const w of turns(k)) {
+          try {
+            return await ask(w.model, w);
+          } catch (e) {
+            // Half an answer is kept, and the rest of the part is asked for when its turn comes again.
+            if (!(e instanceof Alone) || heard) throw e instanceof Alone ? new Error(`${w.name} did not finish this part.`) : e;
+            broke.add(w.address);
+          }
+        }
+        throw new Error('No computer that may still take this part answered. Each gets half of the paper at most.');
+      };
       to.on(k, { is: 'asking', by: '', why: '' });
       try {
-        await ask(WRITES_WELL).catch((e: Error) => {
-          if (e instanceof Said || heard) throw e;
+        await (o.share ? between() : ask(WRITES_WELL)).catch((e: Error) => {
+          if (e instanceof Said || heard || o.share) throw e;
           return ask(null).catch((other: Error) => { throw other instanceof Said || heard ? other : e; });
         });
       } finally {

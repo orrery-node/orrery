@@ -10029,7 +10029,7 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
     type BsEvent = { t: string; d?: string; cost?: string | null; sealed?: string | null; name?: string };
     const bsPage = await import(`../../web/src/lib/${'asksealed'}.ts`).catch(() => null) as { askSealed(q: string, model: string | null, on: (e: BsEvent) => void, get: (url: string, init: { body: string }) => Promise<Response>, past?: { node: string | null; turns: BsTurn[] }, file?: BsFile, not?: string[], lines?: unknown): Promise<void> } | null;
     const bsSite = await import(`../../web/src/lib/${'passon'}.ts`).catch(() => null) as {
-      LONGEST?: { question: number; answer: number }; sealable(d: unknown, t: unknown, model: string | null, o: Record<string, unknown>): Promise<unknown[]>; readSealed(v: unknown): unknown; passOn(d: unknown, t: unknown, s: unknown, say: (e: BsEvent) => void, o: { team: string[]; turnedAway?: (address: string, model: string) => void }): Promise<string>;
+      writers?(d: unknown, t: unknown, o: Record<string, unknown>): Promise<unknown[]>; LONGEST?: { question: number; answer: number }; sealable(d: unknown, t: unknown, model: string | null, o: Record<string, unknown>): Promise<unknown[]>; readSealed(v: unknown): unknown; passOn(d: unknown, t: unknown, s: unknown, say: (e: BsEvent) => void, o: { team: string[]; turnedAway?: (address: string, model: string) => void }): Promise<string>;
     } | null;
     const { sealRequest: bsSeal, padRequest: bsPad } = await import('../src/seal.ts');
     const { costOf: bsCost } = await import('../src/pricing.ts');
@@ -10044,7 +10044,8 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
     let bsAway: ((address: string, model: string) => void) | undefined;
     const bsGet = async (_: string, init: { body: string }) => {
       bsHeld.push(init.body);
-      const b = JSON.parse(init.body) as { to?: string | null; node?: string; not?: string[]; bytes?: number; sealed?: unknown };
+      const b = JSON.parse(init.body) as { to?: string | null; each?: true; node?: string; not?: string[]; bytes?: number; sealed?: unknown };
+      if (b.each) return Response.json({ nodes: await bsSite!.writers!(bsD, bsTools, { team: [], nowMs: Date.now(), coolingUntil: () => 0, first: 'llama-3.3-70b' }) });
       if ('to' in b) return Response.json({ nodes: await bsSite!.sealable(bsD, bsTools, b.to ?? null, { team: [], models: [], nowMs: Date.now(), coolingUntil: () => 0, ...(b.node ? { only: b.node } : {}), ...(b.not ? { not: b.not } : {}), ...(b.bytes ? { bytes: b.bytes } : {}) }), longest: bsSite!.LONGEST });
       const sealed = bsSite!.readSealed(b.sealed);
       return new Response(new ReadableStream<Uint8Array>({
@@ -10147,6 +10148,18 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       && tlLooks.length === 2 && tlLooks[0] === '3: 1.374,50 is not in the translation' && /^3: 1,347\.50 is in the translation and not in the original$/.test(tlLooks[1]!)
       && tlPaid.length === 2 && bsSigned() - tlBefore === tlPaid.reduce((n, c) => n + bsUnits(c), 0n) && tlBoxes.length === 2 && new Set(tlBoxes).size === 1 && !inPlain(/zeppelin|Pfeiffenberger|Krummbein|January/i, bsHeld.slice(tlFrom)),
       `${tlStopped ?? `${tlSaid.size} paragraphs from ${tlHeard.length} answers, $${tlPaid.join(' and $')}`} \u00b7 marked: ${tlLooks.join('; ') || 'nothing'} \u00b7 boxes of ${[...new Set(tlBoxes)].join(' and ')} characters`);
+    // With the switch on that page: no computer gets more than half of the parts, and each that wrote some is paid for its own.
+    const spMod = tlMod as unknown as { whoShares?(get: typeof bsGet): Promise<{ address: string; name: string; model: string }[]>; cutInto(p: TlPaper, least: number): TlPaper; sharesOf(p: TlPaper, sent: Map<number, string[]>): { address: string; parts: number; share: number }[]; fillPaper(p: TlPaper, to: unknown, have: Map<number, string>, on: { said(x: Map<number, string>): void; on(k: number, h: { is: string; why: string }): void; paid(p: { cost?: string | null; provider: { address: string } }): void }, get: typeof bsGet, o: { pauseMs: number; share: { between: unknown[]; sent: Map<number, string[]> } }): Promise<string | null> } | null;
+    const spPaper = spMod?.whoShares && tlMod ? spMod.cutInto(tlMod.paperFrom({ name: 'Zeppelinvertrag.pdf', text: Array.from({ length: 8 }, (_, i) => `Absatz ${i + 1} [in capitals]. Der Zeppelin von Frau Odilia Krummbein darf ${i + 2} Tage auf dem Dach stehen.`).join('\n\n') }, (text) => tlFinds(text, text, [])), 4) : null;
+    const spOf = () => new Map(channels.list().map((c) => [c.provider, c.cumulative] as const)), spBefore = spOf(), spFrom = bsHeld.length, spSent = new Map<number, string[]>(), spPaid: { address: string; cost: bigint }[] = [], spWhy: string[] = [];
+    let spSaid = new Map<number, string>();
+    const spWho = spPaper ? await spMod!.whoShares!(bsGet) : [];
+    const spStopped = spPaper ? await spMod!.fillPaper(spPaper, tlLook!.ENGLISH, new Map(), { said: (x) => { spSaid = x; }, on: (k, h) => { if (h.is === 'missed') spWhy.push(`${k + 1}: ${h.why}`); }, paid: (p) => { spPaid.push({ address: p.provider.address, cost: bsUnits(p.cost) }); } }, bsGet, { pauseMs: 5, share: { between: spWho, sent: spSent } }).catch((e: Error) => e.message) : 'the site has no such switch';
+    const spShares = spPaper ? spMod!.sharesOf(spPaper, spSent) : [], spAfter = spOf(), spNames = new Map(spWho.map((w) => [w.address, `${w.name} with ${w.model}`]));
+    check('a contract is cut up on the site\u2019s page between computers with different wallets: every paragraph comes back, none of them is sent more than half of the parts, each is paid for the parts it wrote and nobody else is, and the site holds none of it',
+      spStopped === null && spSaid.size === 8 && [...spSaid].every(([i, t]) => t.includes(`ABSATZ ${i + 1} `)) && spShares.length >= 2 && spShares.every((x) => x.parts <= Math.ceil(spPaper!.parts.length / 2)) && Math.abs(spShares.reduce((n, x) => n + x.share, 0) - 1) < 1e-9
+      && spPaid.length === spPaper!.parts.length && [...new Set([...spBefore.keys(), ...spAfter.keys()])].every((a) => (spAfter.get(a) ?? 0n) - (spBefore.get(a) ?? 0n) === spPaid.filter((p) => p.address === a).reduce((n, p) => n + p.cost, 0n)) && !inPlain(/zeppelin|Krummbein|Absatz/i, bsHeld.slice(spFrom)),
+      `${spStopped ?? `${spSaid.size} paragraphs in ${spPaper!.parts.length} parts`}${spWhy.length ? ` \u00b7 ${spWhy.join('; ')}` : ''} \u00b7 ${spShares.map((x) => `${spNames.get(x.address) ?? 'another'}: ${x.parts} parts, ${Math.round(x.share * 100)}%`).join(' \u00b7 ')}`);
     // A visitor drops a file on the page. It is read and sealed in the browser with the question, and so is the next question about it.
     const atPage = await import(`../../web/src/lib/${'attach'}.ts`).catch(() => null) as { attach(name: string, bytes: Uint8Array): BsFile | Promise<BsFile> } | null;
     const atText = Array.from({ length: 120 }, (_, i) => `${i + 1}. The keeper of the aquarium shall count the sea otters twice on Sundays.`).join('\n');
