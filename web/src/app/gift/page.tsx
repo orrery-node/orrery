@@ -75,7 +75,7 @@ export default function GiftPage() {
           <h2><span className="lead">What it can&apos;t hide.</span> So you know before you send one.</h2>
           <div>
             <p>Like any website, this one sees the internet address a question comes from. The app you send the link with can see the link. And the computer that answers reads the question. It isn&apos;t told who asked, or who paid.</p>
-            <p>If you use the same key in a terminal too, it doesn&apos;t know which numbers you gave away, and may use one of them first. From version 1.24.0 <Link href="/docs#paid"><code>orrery key give 5</code></Link> makes the link in a terminal, and takes them from the end of its list.</p>
+            <p>If you use the same key in a terminal too, it doesn&apos;t know which numbers you gave away, and may use one of them first. <Link href="/docs#paid"><code>orrery key give 5</code></Link> makes the link in a terminal, and takes them from the end of its list.</p>
           </div>
         </section>
       </main>

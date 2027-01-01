@@ -6,7 +6,14 @@
 export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
-export const UNRELEASED: Change[] = [
+export const UNRELEASED: Change[] = [];
+
+export const RELEASES: Release[] = [
+  {
+    version: '1.24.0',
+    at: '2027-01-01T08:52:22Z',
+    headline: 'Send an AI answer somebody can check. `orrery ask --link "\u2026"` puts the question, the answer and the signature of the computer that gave it into a link, and whoever opens it sees whether a word was changed. Your agent passes one on with `link: true`. `orrery key give 5` is private AI as a present: five answers of your key in a link, with no account and no wallet on the other side. A desk takes a payment from any Solana wallet, and tells its price to a program that only asks for it. And models that listen can be sold on the network like any other.',
+    changes: [
   { who: 'provider', text: 'One payment is good for one answer or one key, however it is signed. A wallet can write many signatures under the same payment, so a desk now knows a payment by what was signed, and looks a transfer up in its book of sold keys before it signs another list. It also calls a payment late only on the word of a server that has read as far as the one that said so, and sells no key for an hour to an address whose payments failed twice on Solana. If you run a desk with `--charge`, update it.' },
   { who: 'everyone', text: 'An answer of your key is never let go of while it is still out. When a terminal and a browser have the same key and pick the same number at once, the second one takes another and keeps that one. A gift or an app gets none that a question is out with, every gift link stays on orrerynode.com/gift until you put it away, and a model that only thinks uses one answer and not three. orrerynode.com/key names the models a key can be used with, read from the desk that sells it, and a browser that keeps nothing says so before you pay.' },
   { who: 'everyone', text: 'Add private AI to Cursor or VS Code in one click. The buttons on orrerynode.com/agents open the editor with the command already in it, it shows you that command before it adds it, and your agent then has a private model to ask, with no wallet, no account and no API key. A folder of files it may ask about and never see is one line more.' },
@@ -30,9 +37,8 @@ export const UNRELEASED: Change[] = [
   { who: 'everyone', text: 'Private AI in your web app, and its users bring the answers. Import one file, `https://orrerynode.com/app.js`, and call `connect({ answers: 20 })` in a click. A window of orrerynode.com opens, whoever uses your app says how many answers it may use, and your app gets that many signed numbers, each good for one answer. It never sees the key they came from and can\u2019t take more. Questions are sealed on your page to the computer that answers, so you guard no API key, pay no AI bill and keep nobody\u2019s prompts on a server. The OpenAI library takes it as it is: `new OpenAI({ ...ai, dangerouslyAllowBrowser: true })`. orrerynode.com/apps has it at work, and /docs#apps the rest.' },
   { who: 'everyone', text: 'An AI agent with a wallet can find private AI by itself. orrerynode.com/openapi.json says in the form such programs read what an answer costs ($0.02 in USDC on Solana, after the free ones), how long a question may be and how one is sealed, with the one command that does it. No account and no API key on either side, and half of what comes in goes to the people who hold $OREY.' },
   { who: 'everyone', text: 'Your private AI history on your phone and your computer, with no account between them. Open the talks you keep on orrerynode.com, press \u201cTake them to another device\u201d and point your phone at the code. Your browser locks them in one box before anything leaves, the site holds it for up to ten minutes without a key, and the link works once. The phone puts them under a passkey of its own. Do it again a week later, in either direction, and only what is new is added: a talk both have stays there once, as the one that went on, and where it went on differently on each, both are kept. A few hundred talks fit into one link, and the page says how many went. On a phone\u2019s Home Screen, paste the link into the question field.' },
-];
-
-export const RELEASES: Release[] = [
+    ],
+  },
   {
     version: '1.23.0',
     at: '2026-12-31T08:36:53Z',
