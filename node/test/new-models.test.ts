@@ -4,21 +4,22 @@ import { describe, it } from 'node:test';
 import { DAY_USD, Largest, LARGEST_CAP, LARGEST_USD, Programs, PROGRAMS_CAP } from '../../web/src/lib/free.ts';
 import { KEPT } from '../../web/src/lib/models.ts';
 import { askable, PRESS_IN, PRESS_OUT, thinksLong } from '../../web/src/lib/newcomers.ts';
-import { DAY_CAP, isLarge, listens, LONGEST, OURS_CAP_UNITS } from '../../web/src/lib/passon.ts';
+import { DAY_CAP, draws, isLarge, listens, LONGEST, OURS_CAP_UNITS, PICTURE_CAP_UNITS } from '../../web/src/lib/passon.ts';
 
 // The models of the site's own node on /try: each is one the node sells, each costs less than what the site signs for one
 // answer, and the largest have a part of the day of their own.
 const read = (p: string) => readFileSync(new URL(`../../${p}`, import.meta.url), 'utf8');
 const listIn = (p: string, name: string) => [...new RegExp(`${name} = \\[([^\\]]+)\\]`).exec(read(p))![1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
-type Sold = { id: string; context: number; maxOutput: number; price: { input: number; output: number } };
+type Sold = { id: string; kind?: string; context: number; maxOutput: number; price: { input: number; output: number } };
 const sold = (JSON.parse(read('node/deploy/seed-provider.json')) as { models: Sold[] }).models, listed = listIn('web/src/lib/demo.ts', 'DEMO_MODELS'), shown = listIn('web/src/components/TryBox.tsx', 'const MODELS');
 const NEW = ['glm-5.4', 'kimi-k3.1-pro', 'minimax-m4', 'glm-5.3', 'deepseek-v4.1-flash', 'qwen4-35b-a3b'];
 
 describe('the models this site asks its own node for', () => {
   it('are the ones that node sells, on the page and in the route alike, the same one first when nobody picks', () => {
-    // One more writes down what somebody says, and is not among those to pick from.
+    // One more writes down what somebody says and one draws. Neither is among those to pick from.
     assert.deepEqual(sold.filter((m) => listens(m.id)).map((m) => m.id), ['mimo-v2.6-flash']);
-    assert.deepEqual([...listed].sort(), sold.filter((m) => !listens(m.id)).map((m) => m.id).sort());
+    assert.deepEqual(sold.filter((m) => draws(m.id)).map((m) => [m.id, m.kind]), [['krea-2-turbo', 'image']]);
+    assert.deepEqual([...listed].sort(), sold.filter((m) => !listens(m.id) && !draws(m.id)).map((m) => m.id).sort());
     assert.deepEqual([...shown].sort(), [...listed].sort());
     assert.equal(listed[0], 'gpt-oss-120b');
     assert.deepEqual(shown.slice(0, NEW.length), NEW, 'the newest stand first in the list somebody picks from');
@@ -27,10 +28,12 @@ describe('the models this site asks its own node for', () => {
   });
 
   it('each cost less than what this site signs for one answer, a question with a file in it too', () => {
-    for (const m of sold) {
+    for (const m of sold.filter((m) => !draws(m.id))) {
       assert.ok(askable(m, PRESS_IN, PRESS_OUT, Number(OURS_CAP_UNITS)), m.id);
       assert.ok(askable(m, LONGEST.question / 4, PRESS_OUT, Number(OURS_CAP_UNITS)), `${m.id} with a file`);
     }
+    // A picture is a thousand tokens out, whatever is on it, and has an amount of its own.
+    for (const m of sold.filter((m) => draws(m.id))) assert.ok(m.price.input * PRESS_IN + m.price.output * 1_000 <= Number(PICTURE_CAP_UNITS) * 1_000_000, m.id);
   });
 
   it('are told to think briefly where they think at length, and the others are not told anything', () => {

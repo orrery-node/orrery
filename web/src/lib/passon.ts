@@ -79,7 +79,7 @@ const fits = (m: Offer, ours: boolean, bytes: number = QUESTION_BYTES, sound?: b
 /** Whether this site pays this model for a picture: 1,000 tokens out each (IMAGE_TOKENS in node/src/manifest.ts). */
 const drawsFor = (m: Offer): boolean => m.kind === 'image' && draws(m.id) && !m.holdersOnly && Number(m.price.output) > 0 && Number(m.price.input) * PRESS_IN + Number(m.price.output) * 1_000 <= Number(PICTURE_CAP_UNITS) * 1_000_000;
 /** A model of which one typed question costs more than a press. */
-export const isLarge = (m: Offer): boolean => !askable(m, PRESS_IN, PRESS_OUT, PRESS_CAP_UNITS);
+export const isLarge = (m: Offer): boolean => m.kind !== 'image' && !askable(m, PRESS_IN, PRESS_OUT, PRESS_CAP_UNITS);
 /** Whether a model is sure to read all of so many bytes and still answer, at three bytes to a token (roomIn in ask.ts). */
 const hasRoom = (m: Offer, bytes: number) => !m.context || (bytes === PHOTO_BYTES ? m.context >= PHOTO_IN + PHOTO_OUT : (m.context - PRESS_OUT) * 3 >= bytes);
 /** How long a node has to begin on a typed question while whoever asked has another one to go to, and how long its stream
