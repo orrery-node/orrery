@@ -2,11 +2,13 @@
 // They dial in and keep a few connections open here (wire-door.ts); a request for <this node>/n/<their node key>/… goes
 // down one of them and the answer comes back the same way. This node reads neither: both are sealed to the other
 // node's key. It learns which node was asked, how much and when, and says nothing of who asked: a caller's address stops here.
-import { request as httpRequest, type IncomingMessage, type ServerResponse } from 'node:http';
+import { createHmac, randomBytes } from 'node:crypto';
+import { request as httpRequest, type IncomingHttpHeaders, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { PublicKey } from '@solana/web3.js';
 import { ed25519Verify } from '../keys.ts';
 import { DOOR_HEADER, DOOR_PATH, DOOR_PROOF_MS, doorAccept, doorMessage, doorPasses, DoorSocket, isDoorWork, readDoorProof, addressThrough } from '../wire-door.ts';
+import { FROM_HEADER, networkOf } from '../place.ts';
 import { MOST_MS } from '../reading.ts';
 import { SIGN_MS } from './stop.ts';
 
@@ -37,6 +39,8 @@ type Carried = {
   bytes: number;
   queue: ((s: DoorSocket | null) => void)[];
   hints: number;
+  /** The mark of the network it dialed in from (place.ts). */
+  from: string;
   looking?: Promise<void>;
 };
 
@@ -52,6 +56,16 @@ export function carryLines(c: CarryState): string[] {
 
 /** What a request may bring to the node it is for: nothing that says who asked. */
 const TO_NODE = /^(content-type|content-length|accept|x-orrery-[a-z0-9-]+)$/;
+const NEAR = /^(?:10\.|127\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|169\.254\.|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|f[cd][0-9a-f]{2}:|fe80:|::1$)/;
+/** The network a node dials in from. Where something stands in front of this node, the connection is that one's, and the
+ * address is what it wrote down: the last entry of x-forwarded-for is the only one a caller cannot make up, and
+ * cf-connecting-ip counts where this node's host says that its edge writes it. */
+export function dialedFrom(socket: string | undefined, headers: IncomingHttpHeaders, edge = false): string {
+  const a = (socket ?? '').toLowerCase().replace(/^::ffff:(?=\d+\.)/, '');
+  const said = !a || NEAR.test(a) ? (edge && String(headers['cf-connecting-ip'] ?? '').trim()) || String(headers['x-forwarded-for'] ?? '').split(',').pop()!.trim() : '';
+  return networkOf(said || a);
+}
+
 const HOP = new Set(['connection', 'keep-alive', 'transfer-encoding', 'upgrade', 'trailer', 'te', 'proxy-authenticate', 'proxy-authorization']);
 
 const say = (res: ServerResponse, status: number, code: string, message: string) => {
@@ -65,18 +79,25 @@ export class Carry {
   private readonly nodes = new Map<string, Carried>();
   private readonly firstSeen = new Map<string, number>();
   private readonly host: string;
+  private readonly secret: Uint8Array;
   private day = { start: 0, bytes: 0 };
   private reads = { start: 0, n: 0 };
   private timer: NodeJS.Timeout;
 
-  constructor(private readonly o: { url: string; config?: CarryConfig | boolean; listedAs: (listing: string) => Promise<ListedAs>; log: (line: string) => void; now?: () => number }) {
+  constructor(private readonly o: { url: string; config?: CarryConfig | boolean; listedAs: (listing: string) => Promise<ListedAs>; log: (line: string) => void; now?: () => number; /** Whose marks these are: known to this node alone, and the same after a restart. */ secret?: Uint8Array; edge?: boolean }) {
     const c = typeof o.config === 'object' ? o.config : {};
     this.max = c.nodes ?? CARRY_NODES;
     this.bytesPerDay = (c.gbPerDay ?? CARRY_GB_PER_DAY) * 1024 ** 3;
     if (!Number.isInteger(this.max) || this.max < 1 || !(this.bytesPerDay > 0)) throw new Error('"carry" in provider.json is true, or { "nodes": <how many>, "gbPerDay": <how much> }');
     this.host = new URL(o.url).host.toLowerCase();
+    this.secret = createHmac('sha256', o.secret ?? randomBytes(32)).update('orrery:from').digest();
     this.timer = setInterval(() => this.tick(), 25_000);
     this.timer.unref?.();
+  }
+
+  /** Two nodes at one address get the same mark here, and only this node could say which address that is. */
+  private markOf(req: IncomingMessage): string {
+    return createHmac('sha256', this.secret).update(dialedFrom(req.socket.remoteAddress, req.headers, this.o.edge)).digest().subarray(0, 9).toString('base64url');
   }
 
   private now(): number {
@@ -133,6 +154,7 @@ export class Carry {
     const seen = await this.look(p.node, p.listing, this.nodes.get(p.node));
     if (socket.destroyed) return;
     let n = this.nodes.get(p.node);
+    const from = this.markOf(req);
     if (!seen.listed) {
       const first = this.firstSeen.get(p.node) ?? this.now();
       if (this.firstSeen.size > 1_000) this.firstSeen.delete(this.firstSeen.keys().next().value!);
@@ -146,11 +168,12 @@ export class Carry {
         if (!out) return no(503, 'carry_full', `this node carries ${this.max} others already; try another`);
         this.drop(out[0]);
       }
-      n = { listing: p.listing, ...seen, since: this.now(), waiting: new Set(), answering: 0, answers: 0, bytes: 0, queue: [], hints: 0 };
+      n = { listing: p.listing, ...seen, since: this.now(), waiting: new Set(), answering: 0, answers: 0, bytes: 0, queue: [], hints: 0, from };
       this.nodes.set(p.node, n);
       this.o.log(`carrying ${addressThrough(this.o.url, p.node)}${seen.listed ? '' : ' (not on Solana yet: only its own checks pass)'}`);
     } else if (seen.listed && !n.listed) this.o.log(`${addressThrough(this.o.url, p.node)} is on Solana now: routers are let through to it`);
     n.listing = p.listing;
+    n.from = from;
     n.listed = seen.listed;
     n.checkedAt = seen.checkedAt;
     if (n.waiting.size >= WAITING) return no(429, 'door_enough', `${WAITING} connections are waiting for this node already`);
@@ -274,6 +297,7 @@ export class Carry {
       clearTimeout(t);
       const back: Record<string, string | string[]> = {};
       for (const [k, v] of Object.entries(r.headers)) if (v !== undefined && !HOP.has(k)) back[k] = v;
+      back[FROM_HEADER] = n.from;
       res.writeHead(r.statusCode ?? 502, back);
       r.pipe(res);
       if ((r.statusCode ?? 500) < 400 && req.method === 'POST') n.answers++;

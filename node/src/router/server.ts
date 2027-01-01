@@ -2658,7 +2658,7 @@ export class Router {
     // A piece of a job nobody is to have all of: to whoever was sent the least of it so far. When all of it would go to one
     // owner it goes to nobody. A node that is cooling down is somebody too: it is asked later, and the job waits for it.
     const everyone = scatter ? rank(offers, route, estIn, estOut, new Stats(), 0, offOf) : ranked;
-    const owners = scatter ? ownersOf([...everyone, ...ranked].map((c) => ({ address: c.entry.address, wallet: c.entry.account.authority.toBase58(), endpoint: c.entry.account.endpoint }))) : null, ownerOf = (c: Candidate): string => owners!.get(c.entry.address)!;
+    const owners = scatter ? ownersOf([...everyone, ...ranked].map((c) => ({ address: c.entry.address, wallet: c.entry.account.authority.toBase58(), endpoint: c.entry.account.endpoint, from: c.entry.from }))) : null, ownerOf = (c: Candidate): string => owners!.get(c.entry.address)!;
     const few = scatter ? within(everyone) : ranked, near = scatter ? ranked.filter((c) => few.some((f) => f.entry.address === c.entry.address && f.offer.id === c.offer.id)) : ranked, size = scatter ? JSON.stringify(body.messages ?? body.prompt ?? body.input ?? '').length : 0;
     if (scatter && scatter.pieces > 1 && !this.scattered.went(scatter.name) && new Set(few.map(ownerOf)).size < 2) {
       const mine = new Set(few.map((c) => c.entry.account.authority.toBase58()));

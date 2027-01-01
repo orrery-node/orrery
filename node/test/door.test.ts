@@ -79,6 +79,23 @@ test('a node that nothing outside can reach answers through one that can, and ne
   assert.match(h.log[0], /carries this node: routers reach it at http:\/\/127\.0\.0\.1:\d+\/n\//);
 });
 
+test('the carrier marks where a node dialed in from, without saying where that is, and no node writes its own mark', async () => {
+  const c = await carrier(), own = (_: IncomingMessage, res: ServerResponse) => void res.writeHead(200, { 'x-orrery-from': 'made-up-mark' }).end('{}');
+  const one = home(c.url, own), two = home(c.url, own);
+  const mark = async (h: typeof one) => (await fetch(`${h.at}/v1/wire`)).headers.get('x-orrery-from');
+  for (const h of [one, two]) { list(c, h); h.through.start(); }
+  await until(() => [one, two].every((h) => h.through.state().open === SPARES));
+  const [a, b] = [await mark(one), await mark(two)];
+  assert.match(a!, /^[A-Za-z0-9_-]{12}$/);
+  assert.equal(a, b, 'both dialed in from this computer');
+  assert.notEqual(a, 'made-up-mark');
+  // The same secret gives the same mark after a restart, and another carrier gives another one.
+  const of = (secret: Uint8Array, ip: string) => (new Carry({ url: c.url, secret, log: () => {}, listedAs: async () => null }) as unknown as { markOf(r: unknown): string; close(): void });
+  const marks = [[1, '203.0.113.7'], [1, '203.0.113.7'], [1, '203.0.113.8'], [2, '203.0.113.7']].map(([s, ip]) => { const x = of(new Uint8Array(64).fill(s as number), ip as string), m = x.markOf({ socket: { remoteAddress: ip }, headers: {} }); x.close(); return m; });
+  assert.equal(marks[0], marks[1]);
+  assert.equal(new Set(marks).size, 3);
+});
+
 test('an answer streams through as it is written, and more requests than waiting connections all get one', async () => {
   const c = await carrier();
   const h = home(c.url, async (_req, res, body) => {

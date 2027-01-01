@@ -5,6 +5,7 @@
 //   `D` is the router the site runs (lib/demo). Its functions come in from the caller, so the rehearsal can hand over its own.
 import type { LiveEvent } from './live.ts';
 import { askable, billions, ENOUGH_B, PHOTO_OUT, pickOutside, PRESS_CAP_UNITS, PRESS_IN, PRESS_OUT, SOUND_OUT, turnsOf } from './newcomers.ts';
+import { FROM_HEADER, markIn, placeOf } from './place.ts';
 import type { Purse } from './holderday.ts';
 import { charsOf, LONG_BYTES, PHOTO_BYTES, QUESTION_BYTES, type SealKey } from './sealbox.ts';
 
@@ -95,25 +96,26 @@ export async function sealable(d: Passer, t: Tools, model: string | null, o: { t
 /** Fewer parameters than this, in billions, and a translation is not worth reading. */
 const WRITES_B = 3;
 /** One computer of each owner there is, with the model of it that writes another language best: for a paper none of them is
- * to have all of. A wallet costs nothing, so what stands at one internet address counts as one owner. */
+ * to have all of. A wallet costs nothing, so those that stand at one place count as one owner (lib/place), and the first of
+ * them that answers now takes part: one that wrote something for this site lately before one that is only listed. A part of
+ * such a paper is no longer than a typed question, and a model with room for that much will do. */
 export async function writers(d: Passer, t: Tools, o: Pick<Asking, 'team' | 'nowMs' | 'coolingUntil'> & { first: string }): Promise<SealTo[]> {
-  const size = (m: Offer): number => (m.id === o.first ? Infinity : billions(m.id) ?? ENOUGH_B), hosts = new Set<string>();
-  const picks = d.registry.usable().filter((e) => answers(e, o)).sort((x, y) => Number(o.team.includes(x.address)) - Number(o.team.includes(y.address))).flatMap((e): Picked[] => {
-    const [m] = (e.manifest?.models ?? []).filter((x) => [QUESTION_BYTES, LONG_BYTES].every((n) => fits(x, o.team.includes(e.address), n)) && hasRoom(x, LONG_BYTES) && size(x) >= WRITES_B).sort((x, y) => size(y) - size(x));
-    const host = hostOf(e.account.endpoint);
-    if (!m || hosts.has(host)) return [];
-    hosts.add(host);
-    return [{ e, model: m.id }];
+  const size = (m: Offer): number => (m.id === o.first ? Infinity : billions(m.id) ?? ENOUGH_B), wrote = new Set((d.router.trips as Timed[]).filter((x) => x.ttftMs != null).map((x) => x.provider));
+  const last = (e: Entry) => Number(o.team.includes(e.address)), idle = (e: Entry) => Number(!wrote.has(e.address));
+  const picks = d.registry.usable().filter((e) => answers(e, o)).sort((x, y) => last(x) - last(y) || idle(x) - idle(y)).flatMap((e): Picked[] => {
+    const [m] = (e.manifest?.models ?? []).filter((x) => [QUESTION_BYTES, LONG_BYTES].every((n) => fits(x, o.team.includes(e.address), n)) && hasRoom(x, QUESTION_BYTES) && size(x) >= WRITES_B).sort((x, y) => size(y) - size(x));
+    return m ? [{ e, model: m.id }] : [];
   });
-  return keysOf(picks, t, o.team, MOST_WRITERS);
+  const places = new Set<string>();
+  return (await Promise.all(picks.map(async (p) => ({ p, k: await keyOf(p, t, o.team) })))).flatMap(({ p, k }) => {
+    const place = k && placeOf(p.e.account.endpoint, k.from);
+    if (!k || !place || places.has(place)) return [];
+    places.add(place);
+    return [k.to];
+  }).slice(0, MOST_WRITERS);
 }
-/** More than these have next to nothing each, and every one of them has to be asked for its key first. */
+/** More than these have next to nothing each. */
 const MOST_WRITERS = 6;
-/** On this computer itself every node answers at the same address, so there the port tells them apart (ownersOf in node/src/router/scatter.ts). */
-function hostOf(endpoint: string): string {
-  const u = URL.canParse(endpoint) ? new URL(endpoint) : null;
-  return !u ? endpoint : /^(?:localhost|127\..*|\[::1\])$/.test(u.hostname) ? u.host : u.hostname;
-}
 
 type Asking = { /** The large box holds a recording and not a photo. */ sound?: boolean; team: readonly string[]; models: readonly string[]; nowMs: number; coolingUntil: (a: string) => number; /** A model whose server turned away a picture of the site's own (lib/notnow). */ blind?: (address: string, model: string) => boolean; /** None of the models that cost more than a press: for a box on another website. */ small?: boolean };
 /** The nodes for a typed question, the first one to try first: other people's before the team's, and of those that serve
@@ -167,18 +169,21 @@ export function oneForTools<T>(picks: readonly T[], can: (p: T) => boolean): rea
   return i > 2 ? [...picks.slice(0, 2), picks[i], ...picks.slice(2).filter((_, j) => j !== i - 2)] : picks;
 }
 
+/** The key a node is sealed to, asked of it right now: null for one that does not answer. `from`: what its carrier says of
+ * where it dialed in from (lib/place). */
+async function keyOf({ e, model: m }: Picked, t: Tools, team: readonly string[]): Promise<{ to: SealTo; from?: string } | null> {
+  try {
+    const r = await t.fetchNode(at(e, '/v1/wire'), { timeoutMs: 4_000 });
+    const w = (await r.json()) as { key?: unknown; sig?: unknown; mlkem?: unknown; mlkemSig?: unknown };
+    if (!r.ok || typeof w.key !== 'string' || typeof w.sig !== 'string') return null;
+    return { from: markIn(r.headers.get(FROM_HEADER)), to: { address: e.address, name: e.manifest?.name || `${e.address.slice(0, 4)}\u2026`, model: m, outside: !team.includes(e.address), context: e.manifest?.models.find((x) => x.id === m)?.context || null, ...(e.noTools?.includes(m) ? { tools: false as const } : {}), key: w.key, sig: w.sig, ...(typeof w.mlkem === 'string' && typeof w.mlkemSig === 'string' ? { mlkem: w.mlkem, mlkemSig: w.mlkemSig } : {}), node: hex(e.account.nodeKey.toBytes()) } };
+  } catch {
+    return null;
+  }
+}
 async function keysOf(picks: readonly Picked[], t: Tools, team: readonly string[], most = 3): Promise<SealTo[]> {
-  const asked = await Promise.all(oneForTools(picks, ({ e, model: m }) => !e.noTools?.includes(m)).slice(0, most + 1).map(async ({ e, model: m }) => {
-    try {
-      const r = await t.fetchNode(at(e, '/v1/wire'), { timeoutMs: 4_000 });
-      const w = (await r.json()) as { key?: unknown; sig?: unknown; mlkem?: unknown; mlkemSig?: unknown };
-      if (!r.ok || typeof w.key !== 'string' || typeof w.sig !== 'string') return null;
-      return { address: e.address, name: e.manifest?.name || `${e.address.slice(0, 4)}\u2026`, model: m, outside: !team.includes(e.address), context: e.manifest?.models.find((x) => x.id === m)?.context || null, ...(e.noTools?.includes(m) ? { tools: false as const } : {}), key: w.key, sig: w.sig, ...(typeof w.mlkem === 'string' && typeof w.mlkemSig === 'string' ? { mlkem: w.mlkem, mlkemSig: w.mlkemSig } : {}), node: hex(e.account.nodeKey.toBytes()) };
-    } catch {
-      return null;
-    }
-  }));
-  return asked.filter((x) => x !== null).slice(0, most);
+  const asked = await Promise.all(oneForTools(picks, ({ e, model: m }) => !e.noTools?.includes(m)).slice(0, most + 1).map((p) => keyOf(p, t, team)));
+  return asked.flatMap((x) => (x ? [x.to] : [])).slice(0, most);
 }
 
 /** The fields of a sealed question, or null for anything else. The box has one of three sizes, and nothing longer is

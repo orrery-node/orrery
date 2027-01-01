@@ -15,6 +15,7 @@ import { fetchCrls } from '../tee/crl.ts';
 import { fetchTcbInfo } from '../tee/tcb.ts';
 import { ed25519Verify, home, writePrivate } from '../keys.ts';
 import { readTrips } from '../spend.ts';
+import { FROM_HEADER, markIn } from '../place.ts';
 import { insideMessage, mlkemFrom, mlkemMessage, wireMessage } from '../seal.ts';
 import { checkManifest, holderHoursLastEnd, holderHoursText, holdersFirstNow, holdersFirstView, holdersWindowUntil, manifestHash, modelsFirstPending, utcMinute, type Manifest, type ModelOffer, type Weights, type WeightsSeen } from '../manifest.ts';
 import { TICKER } from '../brand.ts';
@@ -42,6 +43,8 @@ export type ProviderEntry = {
   listedManifest?: Manifest;
   problem: string | null;
   checkedAt: number;
+  /** Where a node that is reached through another one dialed in from: the mark its carrier gives that network (place.ts). */
+  from?: string;
   tee: { verified: boolean; dev: boolean; reason: string; enclaveKey: Buffer; unchecked?: string[]; held?: HeldImage | null; source?: ImageSource | null } | null;
   /** When this router last checked the node's enclave report itself (checkTee); unset before the first check. */
   teeAt?: number;
@@ -93,7 +96,7 @@ export type TeePolicy = { allowDev: boolean; measurements: string[]; minFirmware
 
 /** A node's /v1/wire answer, read: the wire key if the node key on its listing signed it, and whether the node reads
  * payment inside the seal, which counts only with the node key's signature over that too, as does its ML-KEM key. */
-export type Wire = { key: Buffer; inside: boolean; mlkem: Buffer | null };
+export type Wire = { key: Buffer; inside: boolean; mlkem: Buffer | null; /** The mark of a carrier (place.ts). */ from?: string };
 export function readWire(j: { key?: string; sig?: string; inside?: boolean; insideSig?: string; mlkem?: unknown; mlkemSig?: unknown }, nodeKey: PublicKey): Wire | null {
   const key = Buffer.from(j.key ?? '', 'hex'), sig = Buffer.from(j.sig ?? '', 'hex');
   if (key.length !== 32 || !ed25519Verify(nodeKey.toBytes(), wireMessage(key), sig)) return null;
@@ -446,6 +449,7 @@ export class Registry {
     if (p.active && (!same || (!entry.wire && this.pins.has(p.nodeKey.toBase58())))) {
       const w = await this.wireKey(p, entry.manifest?.inside === true);
       entry.wire = w?.key ?? null;
+      entry.from = w?.from;
       entry.wireMlkem = w?.mlkem ?? null;
       entry.wireInside = !!w?.inside;
     }
@@ -583,6 +587,7 @@ export class Registry {
     if (!e) return;
     const w = await this.wireKey(e.account, e.manifest?.inside === true);
     e.wire = w?.key ?? null;
+    e.from = w?.from;
     e.wireMlkem = w?.mlkem ?? null;
     e.wireInside = !!w?.inside;
   }
@@ -595,6 +600,7 @@ export class Registry {
       if (!r.ok) return null;
       const w = readWire((await r.json()) as Parameters<typeof readWire>[0], p.nodeKey);
       if (!w) return null;
+      w.from = markIn(r.headers.get(FROM_HEADER));
       const nodeKey = p.nodeKey.toBase58();
       if (w.inside) this.pin(nodeKey);
       // Shown signed before and missing now: what changed is more likely the platform in front than the node.
