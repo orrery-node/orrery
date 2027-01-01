@@ -116,11 +116,11 @@
   line-height: 20px;
   color: var(--fg-3);
 }
-.hold__gets {
+.hold__gets dl {
   margin: 0;
   border-top: 1px solid var(--line-2);
 }
-.hold__gets > div {
+.hold__gets dl > div {
   padding: 24px 0;
   border-bottom: 1px solid var(--line-2);
 }
@@ -160,6 +160,23 @@
 .hold__next b {
   font-weight: 500;
   color: var(--fg);
+}
+.hold__show {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 20px;
+  margin-top: 24px;
+}
+.hold__show p {
+  flex: 1 1 280px;
+  margin: 0;
+  font-size: 15px;
+  line-height: 24px;
+  color: var(--fg-2);
+}
+.hold__show p:empty {
+  display: none;
 }
 .hold__none {
   margin-top: 40px;
