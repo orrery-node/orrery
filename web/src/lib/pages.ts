@@ -39,6 +39,7 @@ export const PAGES: Page[] = [
   { path: '/agents', is: 'A private model for Claude Code, Codex or Cursor' },
   { path: '/integrations', is: 'Orrery in coding agents, chat apps and the OpenAI SDKs' },
   { path: '/bill', is: 'Check an AI bill against Solana in the browser' },
+  { path: '/holders', is: `What holding $${TICKER} gets you, for any amount` },
   { path: '/burn', is: `Nodes that buy and burn ${TICKER} with a share of their income` },
   { path: '/docs', is: 'Install, settings, the protocol' },
   { path: '/roadmap', is: 'What runs today and what is next' },
