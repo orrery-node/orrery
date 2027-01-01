@@ -169,8 +169,11 @@ export async function askSealed(question: string, model: string | null, on: (e: 
       if (signed) on({ t: 'signed', signed });
       return on(paid);
     }
-    if (paid) failed = 'The model spent its whole budget thinking and never answered. Ask again, or pick another model.';
-    else if (!broke) failed = 'The answer broke off. Ask again.';
+    if (paid) {
+      failed = 'The model spent its whole budget thinking and never answered. Ask again, or pick another model.';
+      // The next computer is asked at no cost to whoever asks for nothing. Where this one was paid for, `on` throws and it ends here.
+      on({ t: 'thought' });
+    } else if (!broke) failed = 'The answer broke off. Ask again.';
   }
   throw alone ? new Alone(`${failed} A follow-up goes to no other computer, so nothing else was asked.`) : new Error(failed);
 }

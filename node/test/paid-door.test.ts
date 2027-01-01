@@ -142,7 +142,7 @@ describe('a site that names a price once its free questions are used', () => {
       tag: async (url: string, error: string) => ({ x402Version: 2, error, resource: { url, description: 'A key', mimeType: 'application/json' }, accepts: [TERMS] }),
       receipt: () => toHeader({ success: true, transaction: 'T'.repeat(88), amount: '1000000' }),
     } as never, prepaid = new Prepaid({ secret: new Uint8Array(32).fill(9), dir: mkdtempSync(join(tmpdir(), 'orrery-door-')), log: () => undefined, charge });
-    const real = createDesk({ offers: () => ({ nodes: 1, models: [] }), log: () => undefined, channels: { todaySpent: () => 0n }, perAnswer: 1n, perDay: 1n } as never, { origins: [], models: [], perVisitor: 5, charge, prepaid });
+    const real = createDesk({ registry: { usable: () => [{ wire: 'x', manifest: { models: ['gpt-oss-120b', '<b>'].map((id) => ({ id, price: { input: 1, output: 1 } })) } }] }, log: () => undefined, channels: { todaySpent: () => 0n }, perAnswer: 10_000n, perDay: 1n } as never, { origins: [], models: [], perVisitor: 5, charge, prepaid });
     const server = serveDesk(real, { behindProxy: true, log: () => undefined }).listen(0, '127.0.0.1');
     after(() => { server.closeAllConnections(); server.close(); });
     await new Promise((up) => server.once('listening', up));
@@ -158,6 +158,7 @@ describe('a site that names a price once its free questions are used', () => {
     };
     const site = new URL(SITE), key = newKey(site.host, 50), said = (await keysAt(site, get as never))!;
     assert.deepEqual([said.charge, said.packs[0]], ['0.02', { answers: 50, usd: '1.00' }]);
+    assert.deepEqual(((await keysNow(behind, fetch, 5_000_000)) as { models?: string[] }).models, ['gpt-oss-120b'], 'the page that sells keys names what they can be used with');
     await assert.rejects(signedFor(key, site, said, get as never), /orrerynode\.com has not been paid for this key/);
     const first = await signedFor(key, site, said, get as never, { sign: async () => 'paid', signed: () => true, landed: () => undefined } as never), again = await signedFor(key, site, said, get as never);
     assert.deepEqual([first.passes.length, first.charged!.transaction, again.charged], [50, 'T'.repeat(88), null]);

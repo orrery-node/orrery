@@ -72,6 +72,7 @@ export const keepList = (store: Store | null, line: string, passes: SentPass[]):
 export function dropList(store: Store | null, line: string): void {
   const { [line]: _, ...rest } = lists(store);
   try { if (Object.keys(rest).length) store?.setItem(LISTS, JSON.stringify(rest)); else store?.removeItem(LISTS); } catch { /* nothing was kept */ }
+  keepOut(store, line, {});
 }
 
 /** Which numbers of a key were handed out from this browser, in short. It outlives the key: somebody who forgets it here and
@@ -86,22 +87,43 @@ export function keepSigned(store: Store | null, line: string, passes: SentPass[]
   const gone = new Set(handed(store)[nameOf(line)]);
   return keepList(store, line, passes.filter((p) => !gone.has(short(p)))) && listOfKey(store, line) !== null;
 }
+/** The numbers a question went out with and that have not come back, by key, with the time. Nobody knows yet whether their
+ * answer comes, so none of them is given away, and another tab asks with others. One that was out when its tab was closed
+ * stays here until a question is asked with it. */
+export const OUT = 'orrery.out/1';
+type Out = Record<string, Record<string, number>>;
+const outNow = (store: Store | null): Out => { const all = read<Out>(store, OUT, {}); return typeof all === 'object' && !Array.isArray(all) ? all : {}; };
+export const isOut = (store: Store | null, line: string, p: SentPass): number | null => outNow(store)[nameOf(line)]?.[short(p)] ?? null;
+function keepOut(store: Store | null, line: string, mine: Record<string, number>): void {
+  const { [nameOf(line)]: _, ...others } = outNow(store), next = Object.keys(mine).length ? { ...others, [nameOf(line)]: mine } : others;
+  try { if (Object.keys(next).length) store?.setItem(OUT, JSON.stringify(next)); else store?.removeItem(OUT); } catch { /* nothing was kept */ }
+}
+/** It goes out with a question at `at`, and null when it is back or used up. */
+export function goesOut(store: Store | null, line: string, p: SentPass, at: number | null): void {
+  const { [short(p)]: _, ...rest } = outNow(store)[nameOf(line)] ?? {};
+  keepOut(store, line, at === null ? rest : { ...rest, [short(p)]: at });
+}
+const toGive = (store: Store | null, line: string): SentPass[] => { const gone = outNow(store)[nameOf(line)] ?? {}; return (listOfKey(store, line) ?? []).filter((p) => !(short(p) in gone)); };
+/** How many answers of a key can be given away right now. */
+export const givable = (store: Store | null, line: string): number => toGive(store, line).length;
+
 /** So many answers off a key's list, any of them. They are off it before an app sees them, so none is handed out twice, and
  * nothing is taken when there are fewer than that. */
 export function takeFrom(store: Store | null, line: string, n: number, chance: () => number = Math.random): SentPass[] {
-  const all = listOfKey(store, line) ?? [], taken: SentPass[] = [];
+  const all = toGive(store, line), taken: SentPass[] = [];
   if (n < 1 || all.length < n) return [];
   const was = handed(store), name = nameOf(line);
   while (taken.length < n) taken.push(...all.splice(Math.floor(chance() * all.length), 1));
-  return write(store, HANDED, { ...was, [name]: [...(was[name] ?? []), ...taken.map(short)] }) && keepList(store, line, all) ? taken : [];
+  return write(store, HANDED, { ...was, [name]: [...(was[name] ?? []), ...taken.map(short)] }) && keepList(store, line, listOfKey(store, line)!.filter((p) => !taken.some((t) => t.i === p.i))) ? taken : [];
 }
 
 /** A key this browser can ask with, or a gift out of somebody's key (lib/gift): how many answers are left here, and how many
  * it came with. */
 export type AtHand = { line: string; left: number; total: number };
-/** The one with the fewest left, so that one is finished before the next is begun. A list is here only once its key was paid for. */
-export function keyAtHand(store: Store | null, only: 'ork' | 'gift' | null = null): AtHand | null {
-  const all = Object.entries(lists(store)).filter(([line, l]) => /^(ork|gift)-\d+-/.test(line) && (!only || line.startsWith(only)) && Array.isArray(l) && l.length > 0).map(([line, l]) => ({ line, left: l.length, total: Number(line.split('-')[1]) }));
+/** The one with the fewest left, so that one is finished before the next is begun. A list is here only once its key was paid for.
+ * `can`: only among those it says yes to. */
+export function keyAtHand(store: Store | null, only: 'ork' | 'gift' | null = null, can: (line: string, l: SentPass[]) => boolean = () => true): AtHand | null {
+  const all = Object.entries(lists(store)).filter(([line, l]) => /^(ork|gift)-\d+-/.test(line) && (!only || line.startsWith(only)) && Array.isArray(l) && l.length > 0 && can(line, l)).map(([line, l]) => ({ line, left: l.length, total: Number(line.split('-')[1]) }));
   return all.sort((a, b) => a.left - b.left)[0] ?? null;
 }
 /** This number was used, here or somewhere else. It is off the list, and no app is handed it when the list is signed again. */
@@ -110,6 +132,7 @@ export function spendOne(store: Store | null, line: string, p: SentPass): void {
   if (!mine.includes(short(p))) write(store, HANDED, { ...was, [name]: [...mine, short(p)] });
   const l = listOfKey(store, line);
   if (l) keepList(store, line, l.filter((x) => x.i !== p.i));
+  goesOut(store, line, p, null);
 }
 
 /** Which website was given how many, for the person to look up. Only this browser has it. */

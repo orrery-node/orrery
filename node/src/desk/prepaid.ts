@@ -14,7 +14,9 @@ import { dayKey, good, sign, type Key, type Pass, type SentPass } from './pass.j
 
 type Sale = { day: string; answers: number; tx: string; units: string };
 type Book = { sold: Record<string, Sale>; pending: Record<string, Sale & { at: number }> };
-export type Sold = { status: number; body: Record<string, unknown>; price?: Bought; payment?: Payment; tx?: string };
+export type Sold = { status: number; body: Record<string, unknown>; price?: Bought; payment?: Payment; tx?: string; /** The transfer failed on Solana, and the desk paid its fee for nothing. */ bounced?: true };
+/** A transfer that bought another key already. */
+class Spent extends Error {}
 type Till = Pick<Charge, 'amount' | 'seller' | 'able' | 'take' | 'free' | 'trouble' | 'settle' | 'fate'>;
 
 const b64 = (b: Uint8Array) => Buffer.from(b).toString('base64');
@@ -116,8 +118,13 @@ export class Prepaid {
     let paid: Awaited<ReturnType<Till['settle']>>;
     try {
       // Written down before the transfer is sent, so a desk that stops right then still knows what was bought.
-      paid = await this.o.charge.settle(payment, (tx) => { this.book.pending[id] = { ...sale, tx, at: this.now() }; this.save(); });
+      paid = await this.o.charge.settle(payment, (tx) => {
+        if (this.bought(tx)) throw new Spent();
+        this.book.pending[id] = { ...sale, tx, at: this.now() };
+        this.save();
+      });
     } catch (e) {
+      if (e instanceof Spent) return unpaid('That payment bought another key already. Nothing was charged for this one.');
       delete this.book.pending[id];
       this.o.charge.free(payment);
       this.o.log(`a key was not sold, because what was bought could not be written down: ${(e as Error).message}`);
@@ -130,9 +137,14 @@ export class Prepaid {
     delete this.book.pending[id];
     if ('signature' in paid) this.sold(id, { ...sale, tx: paid.signature });
     try { this.save(); } catch (e) { this.o.log(`what was bought is written down with the next sale: ${(e as Error).message}`); }
-    if ('why' in paid) return unpaid(`${big(paid.why)}. Buy it again with a new payment.`);
+    if ('why' in paid) return { ...unpaid(`${big(paid.why)}. Buy it again with a new payment.`), ...(paid.failed ? { bounced: true as const } : {}) };
     this.o.log(`${payment.payer.toBase58()} bought a key with ${answers.toLocaleString('en-US')} answers for $${usdOf(payment.units)} (${paid.signature})`);
     return { ...done, payment, tx: paid.signature };
+  }
+
+  /** Whether a transfer stands in the book: the payments being worked for are forgotten when the desk starts again. */
+  private bought(tx: string): boolean {
+    return [this.book.sold, this.book.pending].some((b) => Object.values(b).some((s) => s.tx === tx));
   }
 
   private sold(id: string, { day, answers, tx, units }: Sale): void {
@@ -164,6 +176,11 @@ export class Prepaid {
     if (!p || !mark || had() || !(await good(await this.key, p)) || had()) return false;
     this.out.add(mark);
     return true;
+  }
+  /** Whether a question with this one is being answered right now. It may come back, so nobody should let go of it yet. */
+  busy(v: unknown): boolean {
+    const p = Prepaid.read(v);
+    return !!p && this.out.has(Prepaid.mark(p));
   }
   back(v: unknown): void {
     const p = Prepaid.read(v);

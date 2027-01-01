@@ -161,6 +161,7 @@ type Unpaid = UsageRecord & { owedAfter: bigint };
  * leaves halfway changes nothing: the node did the work, so the answer is read to its end and paid. */
 export async function carry(t: Till, s: Sealed, say: (e: DeskEvent) => void, silentMs = SILENT_MS, looks: { firstMs?: number; everyMs?: number; mostMs?: number } = {}): Promise<Carried> {
   const e = t.registry.entries.get(s.to), offer = e?.manifest?.models.find((m) => m.id === s.model), size = Math.min(sizeOf(s.box), BOXES.at(-1)!);
+  if (e?.wire && offer && !offer.kind && !offer.holdersOnly && !pays(offer, t.perAnswer, t.longest)) return say({ t: 'error', error: 'A long answer of this model costs more than is paid for one here. Pick another model.' }), 'refused';
   if (!e || !offer || !e.wire || !pays(offer, t.perAnswer, t.longest)) return say({ t: 'error', error: 'That node is not on the list any more. Ask again.' }), 'refused';
   // What is inside cannot be checked, so what it can cost is worked out from the longest answer the node gives anyone, and
   // two bytes to a token.

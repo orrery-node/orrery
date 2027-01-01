@@ -48,6 +48,13 @@ describe('making one', () => {
     forgetMade(store, m.link);
     assert.deepEqual([madeHere(store), store.m.has(MADE)], [[], false]);
   });
+  it('keeps every link that was made here until its owner puts it away', () => {
+    const store = shelf();
+    keepList(store, key, Array.from({ length: 250 }, (_, k) => ({ i: Buffer.from(String(k).padStart(32, '0')).toString('base64'), o: Buffer.alloc(64, 7).toString('base64') })));
+    const all = Array.from({ length: 50 }, () => makeGift(store, key, 5, O)!);
+    assert.deepEqual([madeHere(store).length, listOfKey(store, key)!.length, new Set(madeHere(store).map((m) => m.link)).size], [50, 0, 50]);
+    assert.ok(madeHere(store).some((m) => m.link === all[0].link), 'the first one too: its answers are on no key any more');
+  });
   it('makes none out of a key with fewer left, and reads nothing out of a spoiled list', () => {
     const store = shelf();
     keepList(store, key, some(4));

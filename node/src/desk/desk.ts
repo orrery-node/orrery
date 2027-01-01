@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { Keypair, PublicKey } from '@solana/web3.js';
-import { ANSWER_TOKENS, BOXES, BOX_BYTES, USUAL, type Longest } from '../ask.ts';
+import { ANSWER_TOKENS, BOXES, BOX_BYTES, BUSY, USUAL, type Longest } from '../ask.ts';
 import { USDC_MAINNET } from '../brand.ts';
 import { rpcConnection } from '../chain/connect.ts';
 import { symbolOf } from '../chain/tokenname.ts';
@@ -286,13 +286,19 @@ export function createDesk(till: Till, rules: DeskRules, now: () => number = Dat
       // The usual x402 client sends the name of a response header with its request, so a browser asks for that one too.
       if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: { ...shared, 'access-control-allow-methods': 'GET, POST', 'access-control-allow-headers': costs ? `content-type, ${PAYMENT_HEADER}, access-control-expose-headers` : 'content-type', 'access-control-max-age': '86400' } });
       if (selling) {
-        if (req.method === 'GET') return json(200, await prepaid.state());
+        // The models its answers can come from: none that could cost more than this desk pays for one.
+        if (req.method === 'GET') return json(200, { ...(await prepaid.state()), models: offers().models });
         if (req.method !== 'POST') return json(405, { error: 'A key is bought with POST.' });
-        const visitor = visitorOf(from), before = recent(shownBy, visitor), text = await req.text().catch(() => '');
+        const visitor = visitorOf(from), before = recent(shownBy, visitor), pays = req.headers.get(PAYMENT_HEADER), text = await req.text().catch(() => '');
         if (text.length > mostList) return json(413, { error: 'That is not the list of a key.' });
         if (before.length >= SOLD) return json(429, { error: 'Too many keys were asked for from this address. Try again in an hour.' });
+        if (pays && recent(bounced, visitor).length >= BOUNCED) return json(429, { error: 'Payments from this address did not go through. It can buy a key again in an hour. Nothing was charged.' });
         shownBy.set(visitor, [...before, now()]);
-        const s = await prepaid.sell(read(text), req.headers.get(PAYMENT_HEADER));
+        const s = await prepaid.sell(read(text), pays);
+        if (s.bounced) {
+          bounced.set(visitor, [...recent(bounced, visitor), now()]);
+          till.log('a payment for a key failed on Solana after it was sent');
+        }
         if (s.status === 503 && !s.price) till.log(`a key was asked for and not sold: ${String(s.body.error)}`);
         return json(s.status, s.body, s.price ? { [PRICE_HEADER]: toHeader(await rules.charge!.tag(url.href, String(s.body.error), s.price)) } : s.payment && s.tx ? { [RECEIPT_HEADER]: rules.charge!.receipt(s.payment, s.tx) } : {});
       }
@@ -338,6 +344,8 @@ export function createDesk(till: Till, rules: DeskRules, now: () => number = Dat
       // A pass is used up here and given back when no answer comes. The desk cannot tell whose it is.
       if (holds && recent(strange, who).length >= STRANGE) return json(429, { error: `Too many ${inAdvance ? 'used answers of keys' : 'used passes'} from this address. Try again in an hour.` });
       if (inAdvance ? !(await prepaid.take(body.pass)) : holds && !(await holders!.take(body.pass))) {
+        // Not used up, so it is said with a status of its own: whoever asks takes another one and keeps this.
+        if (inAdvance && prepaid.busy(body.pass)) return json(BUSY, { error: 'A question with that answer of your key is being answered right now.' });
         strange.set(who, [...recent(strange, who), now()]);
         return json(409, { error: inAdvance ? 'That answer was given already.' : 'That pass is used, or it is from another day.' });
       }

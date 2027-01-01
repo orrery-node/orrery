@@ -47,6 +47,7 @@ export const forget = () => { here = []; stuck = false; try { localStorage.remov
 const out = new Set();
 /** One answer for one question. It is used once the model has answered, and stays with the app when nobody did. */
 function oneAnswer() {
+  const busy = [];
   let mine = null;
   return {
     next() {
@@ -61,7 +62,9 @@ function oneAnswer() {
       out.delete(p.i);
       mine = null;
     },
-    done() { if (mine) out.delete(mine.i); },
+    /** Another window is asking with this one. It stays with the app, and this question takes another. */
+    busy(p) { busy.push(p.i); mine = null; },
+    done() { for (const i of mine ? [...busy, mine.i] : busy) out.delete(i); },
   };
 }
 
