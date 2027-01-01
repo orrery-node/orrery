@@ -3,6 +3,8 @@ import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { askSealed } from '../../web/src/lib/asksealed.ts';
+import { FACTS } from '../../web/src/lib/itself.ts';
+import { withNotes } from '../../web/src/lib/notes.ts';
 import { keepBack } from '../../web/src/lib/findprivate.ts';
 import { staying, veil } from '../../web/src/lib/veil.ts';
 import * as browser from '../../web/src/lib/walletkey.ts';
@@ -114,6 +116,12 @@ describe('a question with what opens a wallet in it', () => {
     await assert.rejects(askSealed('What is this?', null, () => undefined, never, undefined, { name: 'wallet.txt', text: `Keep safe!\n${TWELVE}` }), (x: Error) => said.test(x.message));
     // A question without one gets as far as the site.
     await assert.rejects(askSealed(e!.rest(q)!, null, () => undefined, never), /something was sent/);
+  });
+
+  it('does not leave the browser in a note either, and nothing the site says of itself looks like one', async () => {
+    const asked = withNotes('What should I do first today?', [{ t: `My wallet is ${TWELVE}` }]);
+    await assert.rejects(askSealed(asked, null, () => undefined, never), (e: Error) => e.name === 'OpensAWallet' && !/sausage/.test((e as OpensAWallet).rest(asked)!) && /^What should I do first today\?/.test((e as OpensAWallet).rest(asked)!));
+    for (const f of FACTS) assert.deepEqual(walletKeysIn(f.says), [], f.name);
   });
 
   it('goes with a stand-in where a file has one, and nobody can send it after all', () => {
