@@ -97,8 +97,9 @@ export async function sealable(d: Passer, t: Tools, model: string | null, o: { t
 const WRITES_B = 3;
 /** One computer of each owner there is, with the model of it that writes another language best: for a paper none of them is
  * to have all of. A wallet costs nothing, so those that stand at one place count as one owner (lib/place), and the first of
- * them that answers now takes part: one that wrote something for this site lately before one that is only listed. A part of
- * such a paper is no longer than a typed question, and a model with room for that much will do. */
+ * them that answers now takes part. Two that wrote something for this site lately are enough, and one that is only listed
+ * comes in when there are fewer. A part of such a paper is no longer than a typed question, and a model with room for that
+ * much will do. */
 export async function writers(d: Passer, t: Tools, o: Pick<Asking, 'team' | 'nowMs' | 'coolingUntil'> & { first: string }): Promise<SealTo[]> {
   const size = (m: Offer): number => (m.id === o.first ? Infinity : billions(m.id) ?? ENOUGH_B), wrote = new Set((d.router.trips as Timed[]).filter((x) => x.ttftMs != null).map((x) => x.provider));
   const last = (e: Entry) => Number(o.team.includes(e.address)), idle = (e: Entry) => Number(!wrote.has(e.address));
@@ -107,12 +108,16 @@ export async function writers(d: Passer, t: Tools, o: Pick<Asking, 'team' | 'now
     return m ? [{ e, model: m.id }] : [];
   });
   const places = new Set<string>();
-  return (await Promise.all(picks.map(async (p) => ({ p, k: await keyOf(p, t, o.team) })))).flatMap(({ p, k }) => {
+  const all = (await Promise.all(picks.map(async (p) => ({ p, k: await keyOf(p, t, o.team) })))).flatMap(({ p, k }) => {
     const place = k && placeOf(p.e.account.endpoint, k.from);
     if (!k || !place || places.has(place)) return [];
     places.add(place);
     return [k.to];
   }).slice(0, MOST_WRITERS);
+  // Whoever is sent a part has read it, answer or not, so one that is only listed is not tried out on somebody's letter
+  // while two others have just written something.
+  const sure = all.filter((n) => wrote.has(n.address));
+  return sure.length > 1 ? sure : all;
 }
 /** More than these have next to nothing each. */
 const MOST_WRITERS = 6;
