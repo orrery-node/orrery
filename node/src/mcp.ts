@@ -29,6 +29,7 @@ import { NOTES_INPUT, NOTES_LINE, ownLines } from './mcp-notes.ts';
 import { asksPage, NotOpened, PAGE_INPUT, PAGE_LINE, unaddressed, type Web } from './mcp-web.ts';
 import type { Note } from './notes.ts';
 import { NotRead, pagesWithin, shelfText, withPages, type Shelf } from './shelf.ts';
+import { walletSaid } from './walletkey.ts';
 
 type Json = Record<string, unknown>;
 type Fetch = (url: string, init?: { method?: string; headers?: Record<string, string>; body?: string }) => Promise<{ ok: boolean; status: number; headers: { get(name: string): string | null }; json(): Promise<unknown>; text?(): Promise<string> }>;
@@ -620,6 +621,8 @@ async function call(name: string, a: Json, router: string, fetchFn: Fetch, agent
       // A web page can be of any length, so of a long one the parts closest to the question go.
       const pages = veiled ? veiled.pages : read, fits = pages?.map((p) => (p.web ? pagesWithin(String(a.prompt), [p], LARGEST) : { pages: [p], said: [] })), system = veiled && typeof a.system === 'string' ? veiled.words[1] : a.system, prompt = veiled ? [veiled.words[0] + veiled.under, veiled.note].filter(Boolean).join('\n\n') : `${a.prompt}${own.under}`;
       const messages = all ? all.out(ROUTER_PARTS).messages : [...(typeof system === 'string' ? [{ role: 'system', content: system }] : []), { role: 'user', content: fits ? withPages(String(prompt), fits.flatMap((f) => f.pages)) : prompt }];
+      const wallet = walletSaid((messages as { content: unknown }[]).map((m) => m.content), ' Ask again without it.');
+      if (wallet) return text(wallet.message, true);
       const headers = callHeaders(a, agent, opts);
       const noSuchNode = await pinNode(a, headers, router, fetchFn);
       if (noSuchNode) return text(noSuchNode, true);

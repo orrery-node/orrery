@@ -32,7 +32,8 @@ import { eachLine, wordsIn, type LiveEvent } from '@/lib/live';
 import { BOX_HEADER, inTheBox } from '@/lib/onpage';
 import { newcomerHeaders, pickOutside, PRESS_OUT, pressHeaders, thinksLong, waitsOf } from '@/lib/newcomers';
 import { signCard } from '@/lib/card';
-import { capFor, DAY_CAP, dueFor, isFile, isLarge, isPicture, listens, LONGEST, OURS_CAP_UNITS, passOn, readSealed, sealable, whoListens, type Passer, type Tools } from '@/lib/passon';
+import { capFor, DAY_CAP, dueFor, isFile, isLarge, isPicture, listens, LONGEST, OURS_CAP_UNITS, passOn, readSealed, sealable, whoListens, writers, type Passer, type Tools } from '@/lib/passon';
+import { WRITES_WELL } from '@/lib/translated';
 import { charsOf, PHOTO_BYTES, QUESTION_BYTES } from '@/lib/sealbox';
 import { askNewcomerFirst, cappedHeaders, pickNewcomer } from '@/lib/newcomers';
 import { MOST, Sets } from '@/lib/sets';
@@ -145,6 +146,17 @@ async function sealTargets(model: string | null, only: string | null, bytes: num
   let l = listed.get(key);
   if (!l) listed.set(key, (l = { at: now, nodes: sealable({ ...d, registry: { usable: () => offered(d, file && !photo) } } as unknown as Passer, await toolsFor(), model, { team: TEAM_NODES, models: DEMO_MODELS, nowMs: now, coolingUntil: only ? cooling(d) : notThereYet(d, model), ...(only ? { only } : {}), not, ...(file ? { bytes: photo ? PHOTO_BYTES : LONGEST.question } : {}), blind: (a, m) => (sound ? d.notNow.deaf(a, m) : d.notNow.blind(a, m)), sound, small }) }));
   return json(200, { nodes: shortestLine(await l.nodes, (a) => turns.ahead(a)), longest: LONGEST });
+}
+
+/** One computer of each owner, for a paper that is cut up between them (lib/translated). */
+async function eachOwner(): Promise<Response> {
+  const d = await demo();
+  if (!d) return json(503, { error: 'The demo router is offline right now. Your own router works: npx -y orrery-node router.' });
+  sweepIfDue();
+  const now = Date.now(), key = 'one of each';
+  let l = listed.get(key);
+  if (!l || now - l.at > 10_000) listed.set(key, (l = { at: now, nodes: writers({ ...d, registry: { usable: () => offered(d, true) } } as unknown as Passer, await toolsFor(), { team: TEAM_NODES, nowMs: now, coolingUntil: cooling(d), first: WRITES_WELL }) }));
+  return json(200, { nodes: await l.nodes });
 }
 
 /** Questions with a file in them that are out right now. A computer at home may read one for minutes, so two at once leave
@@ -409,7 +421,8 @@ export async function POST(req: Request) {
   if (fromElsewhere(req)) return readable(await fromAnApp(req));
   const words = await readUpTo(req, MOST_BODY);
   if (words === null) return json(413, { error: 'That is more than one question holds.' });
-  const body = parsed(words) as { prompt?: unknown; model?: unknown; live?: unknown; to?: unknown; node?: unknown; not?: unknown; bytes?: unknown; sound?: unknown; sealed?: unknown; pass?: unknown; more?: unknown; set?: unknown } | null;
+  const body = parsed(words) as { prompt?: unknown; model?: unknown; live?: unknown; to?: unknown; node?: unknown; not?: unknown; bytes?: unknown; each?: unknown; sound?: unknown; sealed?: unknown; pass?: unknown; more?: unknown; set?: unknown } | null;
+  if (body && 'to' in body && body.each === true) return eachOwner();
   if (body && 'to' in body) return sealTargets(typeof body.to === 'string' ? body.to : null, typeof body.node === 'string' ? body.node : null, typeof body.bytes === 'number' ? body.bytes : 0, body.not, req.headers.has(BOX_HEADER), body.sound === true);
   if (body && 'sealed' in body) return sealed(req, body.sealed, body.pass, body.more, body.set);
   const prompt = typeof body?.prompt === 'string' ? body.prompt.trim() : '';

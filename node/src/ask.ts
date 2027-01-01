@@ -16,6 +16,7 @@ import { readWire } from './router/registry.ts';
 import type { Said, Signature } from './signed.ts';
 import { signatureOf } from './signedtalk.ts';
 import { ed25519Verify } from './keys.ts';
+import { holdWallet } from './walletkey.ts';
 
 /** The sizes a question leaves in. Whatever was asked is padded to the smallest one that holds it, so its length says which
  * of the three it was and no more. The smallest is the usual one, and the only one a site carries unless it says so
@@ -411,6 +412,7 @@ export async function askSite(o: SiteAsk): Promise<Answer> {
   const host = o.site.host, on = o.on ?? (() => {});
   const asks = o.note ? `${o.question}\n\n${o.note}` : o.question;
   const beside = typeof o.attached === 'function' ? o.attached(PICKED) : o.attached;
+  holdWallet([asks, beside ?? '', ...(o.past?.turns ?? []).flatMap((t) => [t.q, t.a])], ' Take it out and ask again, or add --keep-names, and [key 1] goes in its place.');
   const most = BOXES.at(-1)!, whole = beside ? `${asks}\n\n${beside}` : asks, only = o.past?.node ? { only: o.past.node } : o.answered?.length ? { not: o.answered } : {};
   const name = o.model ?? 'x'.repeat(24), tooLong = !!o.attached && request(name, whole, [], USUAL.answer, o.effort).length > most;
   let size = tooLong ? most : boxed(name, whole, [], { ...USUAL, question: most }, Infinity, o.effort).text.length;

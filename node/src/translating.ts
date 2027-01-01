@@ -22,9 +22,9 @@ export function languageIn(typed: string | undefined, computers: string): To {
 
 export type Paper = { name: string; paragraphs: string[]; parts: number[][] };
 /** `hidden`: the names that were found in all of it, so none is cut in two. */
-export function paperOf(name: string, text: string, hidden: readonly Hidden[] = []): Paper {
+export function paperOf(name: string, text: string, hidden: readonly Hidden[] = [], /** In how many parts at least, where nobody is to read all of it. */ least = 1): Paper {
   const paragraphs = paragraphsIn(text, [...hidden]);
-  return { name, paragraphs, parts: partsOf(paragraphs) };
+  return { name, paragraphs, parts: partsOf(paragraphs, least) };
 }
 
 /** What stands for what, for as long as this paper is being read. */

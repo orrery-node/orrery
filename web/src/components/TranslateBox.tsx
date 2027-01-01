@@ -6,7 +6,7 @@ import { LETTER, LETTER_NAME } from '@/data/letter';
 import type { Paid } from '@/lib/live';
 import { openFile } from '@/lib/openfile';
 import { asksInto, ENGLISH, LANGUAGES, lookedAt, MOST_PARTS, readersOwn, UNNUMBERED, type To } from '@/lib/translate';
-import { fillPaper, paperFrom, partOf, textOf, type Heard, type Paper } from '@/lib/translated';
+import { AT_ONCE, cutInto, fillPaper, mostEach, paperFrom, partOf, SHARED_IN, sharesOf, shownWith, textOf, whoShares, type Heard, type Paper, type SentTo, type Writer } from '@/lib/translated';
 import { inOtherLetters, listOf, pieces, staying } from '@/lib/veil';
 import { showPhoto } from './showPhoto';
 
@@ -14,9 +14,11 @@ import { showPhoto } from './showPhoto';
 type Read = { name: string; text: string; photo?: string };
 const KINDS = '.pdf,.docx,.eml,.txt,.md,application/pdf,message/rfc822,text/plain,image/*';
 const NOT_LATIN = 'It knows names in Latin letters only, and any other name goes along as it is written. Look before you send.';
-/** This site pays for so many in ten minutes. */
-const AT_ONCE = 5;
 const COUNT = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+const ALONE = 'Only one computer that can translate is up right now, so there is nobody to split it with. Try again in a minute.';
+/** One colour for each computer, always with its name beside it. */
+const TONES = ['var(--green)', 'var(--violet)', 'var(--sol-blue)', 'var(--look)', 'var(--fg-2)', 'var(--dim)'];
+const asks: typeof fetch = (url, init) => fetch(url, init);
 const cap = (s: string) => s.replace(/^./, (c) => c.toUpperCase());
 /** What finds names is loaded with the paper. Without it nothing goes: nobody could say what is in it. */
 const finder = () => import('@/lib/findprivate').catch(() => { throw new Error('Your browser could not load the part that finds names. Reload the page and add the paper again.'); });
@@ -28,6 +30,8 @@ export default function TranslateBox() {
   const [said, setSaid] = useState<ReadonlyMap<number, string>>(new Map()), [parts, setParts] = useState<Record<number, Heard>>({}), [paid, setPaid] = useState<Paid[]>([]), [bare, setBare] = useState<ReadonlySet<number>>(new Set());
   const [readBy, setReadBy] = useState<string | null>(null), [words, setWords] = useState(''), [busy, setBusy] = useState(false), [opening, setOpening] = useState(false), [over, setOver] = useState(false), [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null), [note, setNote] = useState<string | null>(null);
+  /** `went`: one computer was sent this paper, all of it, before anybody thought of splitting it. */
+  const [split, setSplit] = useState(false), [went, setWent] = useState(false), [who, setWho] = useState<Writer[] | null>(null), [sent, setSent] = useState<SentTo>(new Map());
   const input = useRef<HTMLInputElement>(null), own = useRef<To>(ENGLISH), chose = useRef(false), latest = useRef(0);
 
   const empty = () => { setSaid(new Map()); setParts({}); setPaid([]); setBare(new Set()); setNote(null); setError(null); };
@@ -40,7 +44,10 @@ export default function TranslateBox() {
       if (mine !== latest.current) return;
       const next = paperFrom(f, (text) => alsoFound(text, text, []));
       empty();
-      setPaper(next);
+      setSent(new Map());
+      setWent(false);
+      if (f.photo) setSplit(false);
+      setPaper(split && !f.photo ? cutInto(next, SHARED_IN) : next);
       setReadBy(f.photo ?? null);
       setSample(made_up);
       setWords('');
@@ -89,16 +96,39 @@ export default function TranslateBox() {
     setError(null);
     setNote(null);
     setBusy(true);
+    let between: Writer[] | null = null;
+    if (split) {
+      if (who && who.length < 2) setWho(null);
+      between = await whoShares(asks).catch((e: Error) => { setError(e.message); return null; });
+      const shown = shownWith(who ?? [], between ?? [], sent);
+      if (between) setWho(shown);
+      if (between && between.length < 2 && shown.length > 1) setError(ALONE);
+      if (!between || between.length < 2) { setBusy(false); return; }
+    }
+    const went_to: SentTo = new Map(sent);
     const stopped = await fillPaper(paper, to, have, {
       said: setSaid,
-      on: (k, h) => setParts((x) => ({ ...x, [k]: h })),
+      on: (k, h) => { setParts((x) => ({ ...x, [k]: h })); if (between) setSent(new Map(went_to)); else if (h.is === 'reading') setWent(true); },
       paid: (p) => setPaid((x) => [...x, p]),
       bare: (i) => setBare((x) => new Set([...x, i])),
-    }, (url, init) => fetch(url, init), { again: (n, ms) => setNote(`${n === 1 ? 'One part is' : `${cap(COUNT[n] ?? String(n))} parts are`} missing something. Asking once more${ms ? ` in ${ms / 1000} seconds` : ''}.`) }).catch((e: Error) => e.message);
+    }, asks, { ...(between ? { share: { between, sent: went_to } } : {}), again: (n, ms) => setNote(`${n === 1 ? 'One part is' : `${cap(COUNT[n] ?? String(n))} parts are`} missing something. Asking once more${ms ? ` in ${ms / 1000} seconds` : ''}.`) }).catch((e: Error) => e.message);
     setNote(null);
     setError(stopped);
     setBusy(false);
   };
+
+  const splits = (on: boolean) => {
+    if (!paper || busy) return;
+    empty();
+    // Who was sent a part has read it, whatever the switch says now.
+    setSplit(on);
+    setPaper(cutInto(paper, on ? SHARED_IN : 1));
+    const before = who ?? [];
+    if (!on) return;
+    setWho(null);
+    whoShares(asks).then((up) => setWho(shownWith(before, up, sent)), (e: Error) => setError(e.message));
+  };
+  const asOne = !!paper && !split && cutInto(paper, SHARED_IN).parts.length < 2, shares = paper && split ? sharesOf(paper, sent) : [], named = new Map(who?.map((w, i) => [w.address, { ...w, tone: TONES[i % TONES.length]! }]) ?? []);
 
   const here = staying(paper?.hidden), such = here.find((h) => h.kind === 'name') ?? here[0];
   const looks = useMemo(() => new Map(paper ? [...said].flatMap(([i, t]) => { const l = [...(bare.has(i) ? [UNNUMBERED] : []), ...lookedAt(paper.paragraphs[i]!, t, made, paper.hidden)]; return l.length ? [[i, l] as const] : []; }) : []), [paper, said, made, bare]);
@@ -136,6 +166,33 @@ export default function TranslateBox() {
         )}
       </div>
 
+      {paper && (
+        <div className="trl__split">
+          <label>
+            <input type="checkbox" role="switch" checked={split} disabled={busy || opening || went || !!readBy || asOne} onChange={(e) => splits(e.target.checked)} />
+            <b>Split it between computers</b>
+          </label>
+          <p role={split ? 'status' : undefined}>{readBy ? `${readBy} has read all of it already.` : went ? 'One computer was sent all of this paper. Split the next one before it goes.' : asOne ? 'It is one paragraph, so there is nothing to split.' : !split ? 'Each part goes to another one, and none of them gets more than half.'
+            : !who ? 'Looking for the computers that can take a part.' : who.length < 2 ? ALONE
+            : whole && shares.length ? `None of them has the whole paper. ${named.get(shares[0]!.address)?.name ?? 'One of them'} was sent the most of it, ${Math.round(shares[0]!.share * 100)}%.`
+            : `None of them gets more than ${COUNT[mostEach(paper.parts.length)] ?? mostEach(paper.parts.length)} of the ${COUNT[paper.parts.length] ?? paper.parts.length} parts. Each has a wallet and an internet address of its own.`}</p>
+          {split && who && who.length > 1 && (<>
+            <ol aria-hidden="true" style={{ gridTemplateColumns: paper.parts.map((which) => `minmax(0, ${which.reduce((n, i) => n + paper.paragraphs[i]!.length, 0)}fr)`).join(' ') }}>
+              {paper.parts.map((_, k) => {
+                const at = named.get(sent.get(k)?.at(-1) ?? ''), is = parts[k]?.is;
+                return <li key={k} data-is={at ? is : undefined} style={at && { '--tone': at.tone } as React.CSSProperties} />;
+              })}
+            </ol>
+            <ul aria-label="What each computer was sent">
+              {[...named.values()].map((w) => {
+                const s = shares.find((x) => x.address === w.address);
+                return <li key={w.address} style={{ '--tone': w.tone } as React.CSSProperties}><b>{w.name}</b><small>{w.model}</small>{s && <span>{Math.round(s.share * 100)}%</span>}</li>;
+              })}
+            </ul>
+          </>)}
+        </div>
+      )}
+
       {paper && readBy && <p className="trl__note">{readBy} read this off your photo, and saw what you left uncovered. It can misread a number, so compare it with the paper.</p>}
       {error && <p className="trl__error" role="alert">{error}</p>}
       {note && <p className="trl__note" role="status">{note}</p>}
@@ -154,6 +211,7 @@ export default function TranslateBox() {
               <li key={i} data-look={look ? '' : undefined}>
                 <p className="trl__from">{pieces(p, here).map((x, n) => (typeof x === 'string' ? <Fragment key={n}>{x}</Fragment> : <mark key={n} title={`Goes as ${x.as}`}>{x.words.find((w) => p.includes(w)) ?? x.show}</mark>))}</p>
                 <div className="trl__to">
+                  {split && first && named.has(sent.get(k)?.at(-1) ?? '') && <p className="trl__who" style={{ '--tone': named.get(sent.get(k)!.at(-1)!)!.tone } as React.CSSProperties}>Part {k + 1} of {paper.parts.length}, {named.get(sent.get(k)!.at(-1)!)!.name}</p>}
                   {t ? <p lang={made.code} dir="auto">{t}</p> : firstOpen && h ? <p className="trl__is">{h.is === 'asking' ? (h.by ? `Sealing it to ${h.by}` : 'Picking a computer') : h.is === 'reading' ? `${h.by} is reading it` : h.is === 'missed' ? h.why : ''}</p> : first && i === 0 && !busy && !begun ? <p className="trl__is">The {to.name.split(',')[0]} will stand here.</p> : null}
                   {look && <small>Look at this one again: {look.join('. ')}.</small>}
                 </div>

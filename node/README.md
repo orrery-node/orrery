@@ -58,6 +58,8 @@ git diff | npx -y orrery-node ask --paid-by orrerynode.com "What could break her
 
 Without a question it is a conversation, and an empty line ends it. `/another` asks your question of a second computer, so you can hold one answer against the other. `--effort low` has the model think less before it answers, which is quicker and costs less, and `--effort high` more. With `--keep-names` the names, emails, phone numbers, addresses and account numbers in your question and in what you pipe in stay on your computer: the node reads `Person A`, and you see the answer with the real ones back. It can miss a name, so `--look` prints the words as they would go and sends nothing. A site pays for short answers, a few in ten minutes; with your own router running, `orrery ask "<question>"` goes through it and has no limit but yours.
 
+What opens a wallet goes to nobody, from 1.25.0: words that look like a recovery phrase, or a secret key of Solana or Bitcoin, stop the question on your computer, and you read why. With `--keep-names` the node reads `[key 1]` in their place. The words are told by the list of 2,048 English ones that wallets share and by the check built into the last of them. It can miss a phrase in another language or in a photo, so never paste one on purpose.
+
 Put a page's address beside the question and the question is about that page:
 
 ```bash
@@ -176,6 +178,14 @@ npx -y orrery-node batch requests.jsonl --budget 0.50
 ```
 
 Each request goes through your own router, sealed to the node that answers it, and your wallet pays for the answers. They land in `requests.results.jsonl` as they come. Stopped halfway? The same command asks only what has no answer yet, and tries the ones that failed again. One file can mix models, and chat, responses and embeddings; `--model` asks one for everything. `--keep-names` has the nodes read stand-ins for the names, and `--check` names the answers with an amount, a date or a quote in them that is not in what was sent.
+
+**Nobody has all of it.** Every other AI service reads your whole contract, because there is one of it. Here there are many computers with many owners. `--scatter` gives each piece of a job to the owner who was sent the least of it so far:
+
+```bash
+npx -y orrery-node translate contract.pdf --into English --scatter --model glm-5.4,qwen3.6-35b-a3b
+```
+
+One model often has one owner, so name two or three, and each piece goes to one of them. At the end it says how that went: `to the computers of 4 owners. The most any one of them was sent is 27% of it`. It goes with `ask --each` and with `batch` too, and your own app gets it from your router with one header on every request of the job, its name, how many pieces it has and which one this is: `x-orrery-scatter: my-contract-1/12/3`. Nobody is ever sent more than half of the pieces, rounded up: with one owner nothing goes out, and when the others are away the rest waits. No owner is asked who takes more than three times the lowest price. An owner is a wallet, and nodes at one internet address count as one. Somebody with two wallets and two addresses looks like two owners, and your router can't tell. From 1.25.0.
 
 ## Private AI on your own website
 

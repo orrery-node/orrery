@@ -55,6 +55,7 @@ import { Doors, numberOf } from './doors.ts';
 import { apiKeyOf, TaskBook, taskFromKey } from './tasks.ts';
 import { privateJobsLine, privateJobsSealedLine, privateOnlySpendLine, noPrivateJobsLine, privateSinceLine } from '../spend.ts';
 import { AgentBook, agentBlocked, agentFromKey, agentQuoteLine, strictestWeights } from './agents.ts';
+import { HAD_HALF, oneOwnerLine, ownersOf, readScatter, SCATTER_HEADER, Scattered, TIMES, within } from './scatter.ts';
 import { privateFitAt, privateModelRows, privateOnlyModelRows, asksKeepPlace, holderOnlyModelRows, holderPriceNews, holderPriceQuoteLine, holderQuoteLine, holderSlotsQuoteLine, ROUTES, applyAlias, burning, openTo, parseCeiling, parseModel, rank, Stats, stripWeights, underCeiling, weightsFit, weightsQuoteLine, weightsRefusal, stripRoot, rootFits, rootRefusal, privateRootRefusal, rootQuoteLine, type Alias, type Candidate, type Ceiling, type Route, type WeightsAsk, nearFirst, stripNear, nearQuoteLine, holderModelRows, weightsModelRows, type WeightsFitAt, rootModelRows, type RootFitAt, holderOnlyQuoteLine, holderOnlyRefusal, keptForHoldersRefusal, earliestAt, nodeOpensToAllAt, opensToAllAt, lanOnlyRefusal, LAN_ONLY_NOT_LISTENING, stripHolder, stripLan, lanQuoteLine, lanModelRows, lanOnlyGone, lanJustListening, operatorFirst, tiedAtTop, TIEBREAK_ROUTES } from './policy.ts';
 import { LOOK_AGAIN_SECS, modelOpenedLine, openedLine, Registry, rpcLeftOutLine, type ProviderEntry } from './registry.ts';
 import { consolePage } from './console.ts';
@@ -549,6 +550,8 @@ export class Router {
   /** Whether the wallet that runs a node holds $OREY, by operator, and when that was read. */
   private operatorHeld = new Map<string, { holds: boolean; at: number }>();
   private operatorReading = new Map<string, Promise<boolean>>();
+  /** Which owner was sent how much of a job that is to be read by several (x-orrery-scatter). */
+  private scattered = new Scattered();
   /** The pairs whose tie the log has already explained, so it says each once. */
   private tieSaid = new Set<string>();
   /** Holder checks answered for apps since the router started, and how many found a holder. */
@@ -1491,6 +1494,10 @@ export class Router {
         return send(res, 200, { peers: [...this.peerSaid].filter(([g, p]) => !this.met.has(g) && p.signed && p.by && !p.refused && p.at > 0).map(([g, p]) => ({ url: g.split('#')[0], by: p.by })), relay: this.relay ? { port: (this.relay.server.address() as { port: number } | null)?.port ?? null, open: this.relay.open, full: this.relay.full, holders: !!this.o.holders, ...(this.o.relayHoldersOnly && this.o.holders ? { holdersOnly: true } : {}) } : null });
       }
       if (req.method === 'GET' && url.pathname === '/orrery/tasks') return send(res, 200, { tasks: this.tasks.list().map((t) => ({ name: t.name, budget: usd(t.budget), spent: usd(t.spent), left: usd(t.budget > t.spent ? t.budget - t.spent : 0n), answers: t.answers, sealed: t.sealed, ...(t.private ? { private: true, ...(t.privateAt !== undefined ? { privateAt: t.privateAt } : {}) } : {}), ...(t.images?.length ? { images: t.images } : {}), firstAt: t.firstAt, lastAt: t.lastAt })) });
+      if (req.method === 'GET' && url.pathname === '/orrery/scattered') {
+        const went = this.scattered.went(url.searchParams.get('job') ?? '');
+        return went ? send(res, 200, went) : send(res, 404, { error: { message: 'this router sent no piece of a job by that name in the last hour', type: 'no_such_job' } });
+      }
       if (req.method === 'GET' && url.pathname === '/orrery/quote') {
         // What one request would cost at every provider of a model, from the lists on chain; nothing is sent or paid.
         // A model listed for embeddings, reranking or speech has no output to price, and speech is billed on its text: the
@@ -2232,10 +2239,12 @@ export class Router {
   /** A request may name fallbacks, as "a|b" or an OpenRouter-style models array: when no provider of one model can
    * serve it (none listed, over the price ceiling, all cooling down or all failed before answering), the next is tried. */
   private async serve(body: Record<string, unknown>, req: IncomingMessage, res: ServerResponse, anth: Shape | null) {
-    const list = Array.isArray(body.models) && body.models.length && body.models.every((m) => typeof m === 'string') ? (body.models as string[]) : typeof body.model === 'string' ? body.model.split('|').map((m) => m.trim()).filter(Boolean) : [];
+    const list = Array.isArray(body.models) && body.models.length && body.models.every((m) => typeof m === 'string') ? (body.models as string[]) : typeof body.model === 'string' ? body.model.split(req.headers[SCATTER_HEADER] === undefined ? '|' : /[|,]/).map((m) => m.trim()).filter(Boolean) : [];
     if (!list.length) throw new Unserved('model is required', 400, 'bad_request');
     const rest: Record<string, unknown> = { ...body };
     delete rest.models;
+    // A piece of a job for several owners: the models named are as good as each other, because one model may have one owner.
+    if (list.length > 1 && req.headers[SCATTER_HEADER] !== undefined) return this.serveOne({ ...rest, model: list[0] }, req, res, anth, list.slice(1, 8));
     let last: Unserved | null = null;
     // Nodes asked for this request that did not answer, across its models: counted once the request has no answer at all.
     let asked = 0;
@@ -2315,7 +2324,7 @@ export class Router {
     return false;
   }
 
-  private async serveOne(body: Record<string, unknown>, req: IncomingMessage, res: ServerResponse, anth: Shape | null) {
+  private async serveOne(body: Record<string, unknown>, req: IncomingMessage, res: ServerResponse, anth: Shape | null, others: string[] = []) {
     const began = performance.now();
     if (typeof body.model !== 'string') throw new Unserved('model is required', 400, 'bad_request');
     if (asksCheck(req.headers['x-orrery-check'])) this.checkAskedOf.add(res);
@@ -2398,10 +2407,20 @@ export class Router {
     if (listed !== null) this.listedOf.set(res, listed);
     const model = asked.model, route: Route = this.o.privateOnly || taskPrivate || credential || listed !== null || maxCheckAge !== null || imagePin !== null || keyPin !== null ? 'privacy' : agentRoute ?? asked.route;
     const pin = req.headers['x-orrery-provider'] ? String(req.headers['x-orrery-provider']) : null;
+    const scatter = readScatter(req.headers[SCATTER_HEADER]);
+    if (scatter === 'unreadable') throw new Unserved(`${SCATTER_HEADER} is a name of 8 to 64 letters, digits, - or _, a slash, how many pieces the job has, and if you like another slash and which one this is: ${SCATTER_HEADER}: my-contract-1/12/3`, 400, 'bad_scatter');
+    if (scatter && pin) throw new Unserved(`${SCATTER_HEADER} gives the pieces to several owners, and x-orrery-provider names one node: leave one of them out`, 400, 'bad_scatter');
     const wantsStream = body.stream === true;
     const estIn = estimateInputTokens(body);
     const estOut = workOf(anth) ? workOut(anth, body) : Number(body.max_completion_tokens ?? body.max_tokens ?? 1_024);
-    let offers = this.o.registry.offers(model);
+    // The other models a scattered piece may go to, each asked for in the same way as the first: one word such as :private
+    // behind the first and not behind the second would send a part of the job in the open.
+    const alike = others.map((raw) => {
+      const root = stripRoot(raw), weights = stripWeights(root.raw), holder = stripHolder(weights.raw), lan = stripLan(holder.raw), a = parseModel(applyAlias(lan.raw, this.o.aliases), (ROUTES as readonly string[]).includes(header) ? (header as Route) : this.o.route);
+      if (a.route !== asked.route || root.root !== rootAsked.root || weights.weights !== weightsAsked.weights || holder.holder !== holderAsked.holder || lan.lan !== lanAsked.lan) throw new Unserved(`with ${SCATTER_HEADER} every model is asked for in the same way: put the same word behind each of them, or behind none`, 400, 'bad_scatter');
+      return a.model;
+    });
+    let offers = [model, ...alike.filter((m, i) => m !== model && alike.indexOf(m) === i)].flatMap((m) => this.o.registry.offers(m));
     if (pin) offers = offers.filter((o) => o.entry.address.startsWith(pin));
     // A listing that says what its model is for gets only that kind of request; one that does not takes any, as before.
     const wantKind = workOf(anth) ?? 'chat';
@@ -2539,7 +2558,8 @@ export class Router {
       if (!AgentBook.valid(agentName)) throw new Unserved('x-orrery-agent is a name of letters, digits and ._:- up to 64 characters', 400, 'bad_request');
       // An agent given a list of models uses those only: refused before any node is asked or anything is owed.
       const menu = this.o.agentModels?.get(agentName);
-      if (menu && !menu.has(model)) throw new Unserved(`agent ${agentName} may use ${[...menu].join(', ')}; ${model} is not one of them`, 403, 'agent_model');
+      const off = menu && [model, ...alike].find((m) => !menu.has(m));
+      if (off) throw new Unserved(`agent ${agentName} may use ${[...menu].join(', ')}; ${off} is not one of them`, 403, 'agent_model');
       const a = this.agents!.left(agentName);
       if (a) {
         agentLeft = a.left;
@@ -2589,17 +2609,17 @@ export class Router {
     }
     const keys = prefixes(model, body.messages);
     const sticky = this.affinity.find(keys);
-    const ranked0 = rank(offers, route, estIn, estOut, this.stats, this.o.minReputation, offOf, (e) => (sticky && e.address === sticky.address ? sticky.tokens : 0), (e) => this.priorOf(e));
+    const ranked0 = rank(offers, route, estIn, estOut, this.stats, scatter ? 0 : this.o.minReputation, offOf, (e) => (sticky && e.address === sticky.address ? sticky.tokens : 0), (e) => this.priorOf(e));
     // Nodes the route cannot tell apart at the top: the one whose operator holds $OREY is asked first.
     const tie = await this.operatorTie(ranked0, route);
     const order = tie.order;
     if (tie.won) this.tieWonOf.set(res, tie.won.node.entry.address);
     const ordered = this.o.lanFirst ? nearFirst(order) : order;
     // A node keeping this wallet's place for its next step at this model goes first, ahead of anything ranked higher.
-    const back = this.placeBack(ordered);
+    const back = scatter ? null : this.placeBack(ordered);
     // One new conversation in a few goes first to a node in its first days; when it does not answer, the route's own order
     // is asked as ever.
-    const fresh = back ? null : this.newcomerTurn(offers, ordered[0], route, estIn, estOut, offOf, body.messages);
+    const fresh = back || scatter ? null : this.newcomerTurn(offers, ordered[0], route, estIn, estOut, offOf, body.messages);
     if (fresh) {
       this.newcomerOf.set(res, fresh.entry.address);
       this.log(`${model}: ${fresh.entry.manifest?.name ?? fresh.entry.address.slice(0, 6)} first, in its first week on the network`);
@@ -2635,12 +2655,24 @@ export class Router {
     if (!ranked.length) throw new Unserved(route === 'burn' ? `no provider of ${model} has a burn pledge this router has verified on chain` : `every provider for ${model} is cooling down`, 503, 'no_provider');
     if (this.o.channels.overBudget(ranked[0].expected)) throw new Unserved('daily spending cap reached (orrery router --daily-cap)', 429, 'budget');
 
+    // A piece of a job nobody is to have all of: to whoever was sent the least of it so far. When all of it would go to one
+    // owner it goes to nobody. A node that is cooling down is somebody too: it is asked later, and the job waits for it.
+    const everyone = scatter ? rank(offers, route, estIn, estOut, new Stats(), 0, offOf) : ranked;
+    const owners = scatter ? ownersOf([...everyone, ...ranked].map((c) => ({ address: c.entry.address, wallet: c.entry.account.authority.toBase58(), endpoint: c.entry.account.endpoint }))) : null, ownerOf = (c: Candidate): string => owners!.get(c.entry.address)!;
+    const few = scatter ? within(everyone) : ranked, near = scatter ? ranked.filter((c) => few.some((f) => f.entry.address === c.entry.address && f.offer.id === c.offer.id)) : ranked, size = scatter ? JSON.stringify(body.messages ?? body.prompt ?? body.input ?? '').length : 0;
+    if (scatter && scatter.pieces > 1 && !this.scattered.went(scatter.name) && new Set(few.map(ownerOf)).size < 2) {
+      const mine = new Set(few.map((c) => c.entry.account.authority.toBase58()));
+      const else_ = this.o.registry.offering().filter((e) => !mine.has(e.account.authority.toBase58())).flatMap((e) => (e.manifest?.models ?? []).filter((m) => m.kind === undefined || m.kind === wantKind).map((m) => m.id));
+      throw new Unserved(oneOwnerLine([model, ...alike], few.map((c) => c.entry.manifest?.name ?? c.entry.address.slice(0, 6)), everyone.length - few.length, [...new Set(else_)].filter((m) => m !== model && !alike.includes(m))), 409, 'one_owner');
+    }
+    if (scatter && !near.length) throw new Unserved(`every node that takes less than ${TIMES} times the lowest price for ${model} is cooling down, so this piece waits`, 503, 'no_provider', { 'retry-after': '3' });
+
     const tried: string[] = [];
     const state: StreamState = { started: false, stream: null, text: '', tools: false, routeMs: performance.now() - began, frameMs };
-    const top = ranked.slice(0, fresh ? 4 : 3);
+    const top = scatter ? this.scattered.order(scatter, size, near, ownerOf) : ranked.slice(0, fresh ? 4 : 3);
     // On the auto and speed routes a provider already answering another request hands this one to the next of the top
     // three that is free; the price and reputation routes wait their turn.
-    const free = route === 'auto' || route === 'speed' ? [...top.filter((c) => !this.busy(c.entry.address)), ...top.filter((c) => this.busy(c.entry.address))] : top;
+    const free = !scatter && (route === 'auto' || route === 'speed') ? [...top.filter((c) => !this.busy(c.entry.address)), ...top.filter((c) => this.busy(c.entry.address))] : top;
     // A node that said in the last 30 s that every slot was answering goes after the others on every route: asked
     // first, it would hold the request in its queue until it turned it away again.
     const full = (c: (typeof top)[number]) => (this.fullUntil.get(c.entry.address) ?? 0) > Date.now();
@@ -2672,6 +2704,11 @@ export class Router {
           }
           continue;
         }
+        // Nobody is to have more than half of this job, however many others are away.
+        if (scatter && !this.scattered.takes(scatter, ownerOf(cand))) {
+          if (round === 0) tried.push(`${cand.entry.manifest?.name ?? cand.entry.address.slice(0, 6)}: ${HAD_HALF}`);
+          continue;
+        }
         // A node that turned away a request paid in headers since the last read of the map gets none paid that way.
         if (this.insideOnly.skips(cand.entry.address, this.o.registry.refreshedAt, paysInside(cand.entry, cand.sealed))) {
           if (round === 0) tried.push(`${cand.entry.manifest?.name ?? cand.entry.address.slice(0, 6)}: ${INSIDE_ONLY_SKIPPED}`);
@@ -2679,6 +2716,7 @@ export class Router {
           continue;
         }
         try {
+          if (scatter) this.scattered.sent(scatter, { owner: ownerOf(cand), name: cand.entry.manifest?.name ?? cand.entry.address.slice(0, 6) }, size);
           const b = prefill === null ? body : { ...body, messages: [...((body.messages as unknown[]) ?? []), { role: 'assistant', content: prefill }] };
           await this.inLane(cand.entry.address, (door) => this.forward({ ...cand, door }, b, wantsStream, res, route, tried.length, false, anth, state, prefill !== null));
           if (prefill === null) this.affinity.remember(keys, cand.entry.address);

@@ -36,7 +36,13 @@ export default function Notes({ notes, came, onKeep, onCame, onClose, kept }: { 
   useEffect(here, [!came]);
   const every = notes.filter((n) => n.every), warned = (t: string) => flagged[t] && <small>&ldquo;{flagged[t]}&rdquo; would tell the computer that answers who you are. Leave it out if you can.</small>;
   const { fresh, room } = joined(notes, came ?? []);
-  const add = () => { onKeep((n) => joined(n, tidy([{ t: now }])).all); setNow(''); };
+  const [no, setNo] = useState(''), add = async () => {
+    const { called, walletKeysIn } = await import('@/lib/walletkey'), [key] = walletKeysIn(now);
+    if (key) return setNo(`That looks like ${called(key)}. It opens the wallet for whoever reads it, so it was not kept here.`);
+    setNo('');
+    onKeep((n) => joined(n, tidy([{ t: now }])).all);
+    setNow('');
+  };
   return (
     <section className="notes" aria-label="Your notes">
       {came ? (
@@ -65,12 +71,13 @@ export default function Notes({ notes, came, onKeep, onCame, onClose, kept }: { 
             </ul>
           )}
           {notes.length < MOST_NOTES && (
-            <form className="ask__own" onSubmit={(e) => { e.preventDefault(); add(); }}>
+            <form className="ask__own" onSubmit={(e) => { e.preventDefault(); void add(); }}>
               <label className="sr" htmlFor="note-new">Another line</label>
               <input id="note-new" value={now} maxLength={NOTE_CHARS} autoComplete="off" placeholder={notes.length ? 'Another line' : 'I rent an apartment in Texas'} onChange={(e) => setNow(e.target.value)} />
               <button className="pill" type="submit" disabled={!now.trim()}>Add</button>
             </form>
           )}
+          {no && <p className="notes__no" role="alert">{no}</p>}
           {fitting(every, '').length < every.length && <p className="notes__no">One question has no room for all the lines marked Every time. It takes the first ones that fit.</p>}
           {!kept && <p className="notes__no">This browser keeps nothing for this site, so the notes are gone when you close the page.</p>}
           <p className="notes__fine">orrerynode.com never gets these lines: they leave inside the sealed question. The computer that answers reads the ones that go along, and is not told who you are. The same line in two questions can show it that one person asked both. A follow-up adds none.</p>

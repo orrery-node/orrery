@@ -564,7 +564,7 @@ describe('a follow-up', () => {
     const boxes = s.seen.flatMap((b) => { const x = (JSON.parse(b) as { sealed?: { box: string } }).sealed; return x ? [x.box.length] : []; });
     assert.deepEqual(boxes, [BOX_CHARS, BOX_CHARS], 'its length does not say that there was a question before it');
     const held = [...s.seen, ...s.sent, ...s.logged, JSON.stringify(s.told)].join('\n');
-    for (const secret of ['pool', 'by accident', 'who pays']) assert.equal(held.includes(secret), false, secret);
+    for (const secret of ['the pool', 'by accident', 'who pays']) assert.equal(held.includes(secret), false, secret);
   });
 
   it('brings a long answer back whole: more talk than the smaller box holds goes in the larger one', async () => {

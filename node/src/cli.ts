@@ -58,6 +58,7 @@ import { lookedLine, lookUp } from './amounts.ts';
 import { datedLine, lookUpDays, lookUpDaysOf } from './days.ts';
 import { lookUpQuotes, quotedLine, VERSIONS } from './quotes.ts';
 import { batchRows, MOST_AT_ONCE, runBatch } from './batch.ts';
+import { modelsOf, scattering } from './scattering.ts';
 import { asksFor, cellsIn, columnsIn, eachLine, filesIn, jobOf, lookedUp, orderIn, pathIn, saidOf, Sheet, throughAll, type Order, type TwoWays, type Whose } from './each.ts';
 import { kindOf, papersIn, Shelf, statementsIn, wordsIn, type Papers } from './shelf.ts';
 import { isAddress, pageAt, wordsOf } from './webpage.ts';
@@ -88,6 +89,7 @@ import { fromDevice, fromSomebody, linkIn, toDevice } from './moving.ts';
 import { along, canKeep, keep as keepNotes, notesFile, notesTo, ownNotes, pastMost, textIn as notesAsWritten } from './ownnotes.ts';
 import { joined, MOST_NOTES, NOTE_CHARS, tidy, withNotes, type Note } from './notes.ts';
 import { findPrivate } from './findprivate.ts';
+import { called, walletKeysIn } from './walletkey.ts';
 import { dayOf, type Heard, type Talk, type Turn as TalkTurn } from './talk.ts';
 import { ANSWER_TOKENS, askSite, deskAt, forTerminal, inWords, noOther, plain, SiteSaid, type Turn } from './ask.ts';
 import { listedOn, offersOf } from './site.ts';
@@ -194,7 +196,7 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
       --talk <file>    keeps the talk in a file on this computer and goes on with it the next time: the question goes back to the computer that heard the rest, with what was said. It is plain text, with the file you asked about in it and the real names. orrerynode.com/try saves and opens the same file. When that computer is off, --another lets another one read the talk and go on: ${CLI} ask --talk boss.txt "And what do I say on Monday?"
       --phone          with --talk: draws a code in the terminal to point a phone at, and the whole talk opens there and goes on. It is locked on this computer. The site named with --paid-by holds the box for up to ten minutes and has no key to it, because the key is in the link alone, and the link works once. The other way round, --talk takes the link that Continue on another device gives in a browser, and keeps the talk in a file here: ${CLI} ask --paid-by orrerynode.com --talk boss.txt --phone
       --link           the question and the answer as a link for somebody else, signed by the computer that gave it. They are in the link itself, made on this computer, and orrerynode.com, where it opens, gets none of it. Change a word and the page shows nothing. ${CLI} verify '<link>' checks one without the page. Your notes stay here. With --talk the whole talk is in it, up to ${MOST_TURNS} answers, and without a question it makes one of a talk you kept. With --keep-names it has the stand-ins and not the names: ${CLI} ask --paid-by orrerynode.com --link "Can you see the Great Wall from the Moon?"
-      --each <folder>  the same question about every file in a folder, each file sealed and asked about on its own, and the answers in one table. --columns "vendor, date, total" names what to look for, --out invoices.csv is the table, and the same command goes on where it stopped. A number or a date that is not in its file is named in the last column: ${CLI} ask --each ~/invoices --columns "vendor, date, total" --out invoices.csv
+      --each <folder>  the same question about every file in a folder, each file sealed and asked about on its own, and the answers in one table. --columns "vendor, date, total" names what to look for, --out invoices.csv is the table, and the same command goes on where it stopped. A number or a date that is not in its file is named in the last column. --scatter gives no computer's owner more of the folder than it has to: ${CLI} ask --each ~/invoices --columns "vendor, date, total" --out invoices.csv
       --budget <usd>  with --each and your own router: the most all of it may cost
       a lab report (the PDF of a blood test) first gets the results in it that are outside their range printed, with what each test measures. The tests, their numbers and ranges go with a question, and no other line of the report ever does: ${CLI} ask < results.pdf
       an itemized hospital bill first gets the charges worth asking the billing office about printed, with why. With no question it asks what to say to them. Only charges, codes and sums go, and no other line of the bill ever does: ${CLI} ask < bill.pdf
@@ -210,6 +212,7 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
   ${CLI} translate <file> --into <language>    a whole paper in another language: a PDF, a Word file, an email or text. The names, addresses and account numbers it finds stay on this computer, the parts of the paper go to the nodes side by side, each sealed, and when they are back every number, date and name is looked up again here, with no AI. What doesn't match is named by its paragraph
       --out letter.html  writes a page with the original and the translation beside each other. Any other name gets the translation as text
       --look           prints the words as they would go, and sends nothing
+      --scatter        no computer's owner gets all of it: each part goes to the one who was sent the least of it so far, nobody gets more than half of the parts, and it says at the end who was sent the most. One model often has one owner: --model glm-5.4,qwen3.6-35b-a3b names two
       --budget <usd>   the most all of it may cost. --model <id>, --private (only to a verified enclave), --effort <low, medium or high, default low>
       --paid-by <site> with no wallet: that site pays, for a short paper: ${CLI} translate letter.pdf --into English --paid-by orrerynode.com
   ${CLI} batch <requests.jsonl>    asks everything in a file of requests, the kind OpenAI's Batch API takes: one JSON object on each line, with a custom_id, a url and a body. It goes through your own router and your wallet pays for each answer. The answers land in requests.results.jsonl as they come, in the format that API gives back, and the same command goes on where the last one ended
@@ -218,6 +221,7 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
       --private        only to nodes in an enclave your router verified, and nowhere else
       --keep-names     the names, emails, phone numbers, addresses and account numbers stay on this computer: the nodes read stand-ins, and the answers have the real ones back
       --check          looks up every amount, date and quote of an answer in what was sent, and names the answers that need a second look
+      --scatter        no computer's owner gets more than half of the file: each request goes to the one who was sent the least of it so far
       --out <file> --router <url> --json
   ${CLI} check <file…>            holds an answer from any AI against the file it is about: every quote, clause number, amount of money and date in it is looked up on this computer, with no AI and with nothing sent. Copy the answer first: pbpaste | ${CLI} check lease.pdf
       --answer <file>  the answer is in a file and not in a pipe
@@ -282,7 +286,7 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
       --agent-weights <name=original|open,…>  the builds each named agent may be answered by, as if its requests ended in :original or :open, e.g. auditor=original (env ORRERY_AGENT_WEIGHTS)
       --private-only            seal every request to a verified enclave or refuse it; no suffix or header can turn it off. /v1/models then lists only the models such an enclave serves (?private_only=0 for all)
       --payment-inside          send every request only to a node that reads the channel and the voucher inside the seal, or refuse it; no header can turn it off (env ORRERY_PAYMENT_INSIDE=1)
-      --seal-secrets            a request whose text carries what looks like an API key, an access token or a private key goes sealed to a verified enclave, or is not sent (env ORRERY_SEAL_SECRETS=1)
+      --seal-secrets            a request whose text carries what looks like an API key, an access token, a private key or the recovery phrase of a wallet goes sealed to a verified enclave, or is not sent (env ORRERY_SEAL_SECRETS=1)
       --seal-words <file>       the same for your own list: one term a line (a codename, a client, /pattern/), # for a comment (env ORRERY_SEAL_WORDS)
       --patience <seconds>      how long a request waits and asks again when no node can be reached (default 8, 0 fails at once)
       --frame-ms <ms>           sealed answers come back one 4 KiB frame per beat, so their tokens do not show on the wire (default 100, 0 off)
@@ -1544,23 +1548,24 @@ async function askEach() {
   if (!site) for (const [f, what] of [['invite', 'a site that answers only some people'], ['holder', 'a site that answers the holders of a token'], ['pay', 'a site that charges for its answers']]) if (has(f)) throw new Error(`--${f} goes with --paid-by and ${what}`);
   const budget = flag('budget');
   if (has('budget') && (site || !(Number(budget) > 0))) throw new Error(site ? '--budget holds your own router to a sum. With --paid-by the site pays, and says when it has paid enough' : '--budget takes the most all of it may cost, in dollars: --budget 0.05');
+  if (site && has('scatter')) throw new Error('--scatter needs your own router, which knows whose computer each node is. With --paid-by the site says who can answer');
   const head = columns ? ['file', ...columns, 'check'] : ['file', 'answer'], sheet = new Sheet(out, head), todo = files.filter((f) => !sheet.has(f)), had = files.length - todo.length;
   const wide = process.stderr.columns || 80, ink = process.stderr.isTTY ? inkOf(process.env) : PLAIN, said = (label: string, t: string) => { if (!json) process.stderr.write(`${row(label, t, wide, ink)}\n`); };
   const mine = site ? inviteTo(site) : null, at = (flag('router') ?? process.env.ORRERY_ROUTER_URL ?? `http://127.0.0.1:${ROUTER_PORT}`).replace(/\/$/, '');
   const models = site ? null : await routerModels(at);
   if (!site && !models) throw new Error(`no router answers at ${at}. Start yours with ${startRouter(!!walletFlag())}, or let a site pay for a few files: ${CLI} ask --paid-by orrerynode.com --each ${flag('each')}`);
-  const model = flag('model') ?? (models ? pickModel(models) : null);
+  const wanted = flag('model') ?? (models ? pickModel(models) : null), model = has('scatter') && wanted ? modelsOf(wanted) : wanted;
   if (!site && !model) throw new Error(`the router lists no model yet; see ${CLI} models`);
   const conn = rpcConnection(rpc()), listedKey = listedOn(conn), purse = purseOf(conn), book = site ? bookTo(site) : null, holding = site && !book ? await holdingTo(site) : null;
-  const task = jobOf('each', budget), asks = asksFor(question, columns);
+  const scatter = has('scatter') && todo.length ? await scattering(at, files.length, `${flag('each')} has one file in it, which`) : null, task = jobOf('each', budget), asks = asksFor(question, columns);
   const read = new Map<string, number>(), look: { file: string; wrong: string[]; twoWays: TwoWays[]; check: string }[] = [], wordless: string[] = [], orders = new Set<Order>();
   const longest = Math.max(...files.map((f) => f.length));
   let units = 0, done = 0, keptHere = 0, who: Who | undefined;
   said('files', `${files.length}${had ? `, and ${out} has ${had === files.length ? 'all of them' : `${had} of them`} already` : ''}. Each is sealed and asked about on its own`);
   if (!json) process.stderr.write('\n');
-  const toOne = async (about: string, asked: string, note?: string): Promise<{ answer: string; by: string; model: string; cost: string | null }> => {
+  const toOne = async (file: string, about: string, asked: string, note?: string): Promise<{ answer: string; by: string; model: string; cost: string | null }> => {
     if (!site) {
-      const { text, receipt } = await askRouter(at, model!, [...(note ? [{ role: 'system', content: note }] : []), { role: 'user', content: `${asked}\n\nThe file:\n${about}` }], () => undefined, task, effort ? { reasoning_effort: effort } : {});
+      const { text, receipt } = await askRouter(at, model!, [...(note ? [{ role: 'system', content: note }] : []), { role: 'user', content: `${asked}\n\nThe file:\n${about}` }], () => undefined, { ...task, ...scatter?.on(files.indexOf(file)) }, effort ? { reasoning_effort: effort } : {});
       return { answer: plain(text), by: receipt?.node ?? 'the node that answered', model: receipt?.model ?? model!, cost: receipt?.cost ?? null };
     }
     const r = await askSite({ site, ...mine!.with, ...(book ? { pass: book } : holding ? { pass: holding.pass } : {}), question: asked, attached: `The file:\n${about}`, ...(note ? { note } : {}), ...(effort ? { effort } : {}), model, listedKey, get: fetchPeer, ...(purse ? { pay: purse.forOne() } : {}) });
@@ -1586,7 +1591,7 @@ async function askEach() {
     let cells: string[] | null = null, got: Awaited<ReturnType<typeof toOne>> | null = null;
     // A model now and then answers beside the point. It is asked once more, and paid once more.
     for (let tries = 0; !cells && tries < 2; tries++) {
-      got = await toOne(about, asked, kept?.note());
+      got = await toOne(file, about, asked, kept?.note());
       units += Math.round(Number(got.cost ?? 0) * 1e6);
       read.set(got.by, (read.get(got.by) ?? 0) + 1);
       const whole = kept ? kept.whole(got.answer) : got.answer;
@@ -1603,7 +1608,7 @@ async function askEach() {
     if (json) return console.log(JSON.stringify({ file, ...(columns ? { row: Object.fromEntries(columns.map((c, i) => [c, cells![i] || null])), check } : { answer: cells[0] }), model: got!.model, node: got!.by, cost: got!.cost }));
     process.stderr.write(`${eachLine(`${done + had} of ${files.length}`, file, columns ? cells : [cells[0].replace(/\s+/g, ' ')], wide, ink, longest)}\n`);
   };
-  const about = (e: Error): Whose => ((e instanceof SiteSaid && e.status < 500) || (e instanceof Refused && [402, 429].includes(e.status)) ? 'every file' : e instanceof Refused && e.status === 400 ? 'this file' : e instanceof Beside ? 'not again' : 'who knows');
+  const about = (e: Error): Whose => ((e instanceof SiteSaid && e.status < 500) || (e instanceof Refused && [402, 409, 429].includes(e.status)) ? 'every file' : e instanceof Refused && e.status === 400 ? 'this file' : e instanceof Beside ? 'not again' : 'who knows');
   const stopped = todo.length ? await throughAll(todo, site ? 2 : 4, one, {
     about,
     missed: (file, why) => { if (!json) process.stderr.write(`${eachLine('', file, [why], wide, ink, longest)}\n`); },
@@ -1620,6 +1625,8 @@ async function askEach() {
   if (!json) process.stderr.write('\n');
   const most = Math.max(0, ...read.values()), asked = [...read.values()].reduce((n, x) => n + x, 0);
   if (done) said('paid', `$${(units / 1e6).toFixed(6)} ${site ? `by ${site.host}` : 'from your wallet'}, ${read.size === 1 ? `to ${[...read.keys()][0]}` : `to ${read.size} computers. None of them read more than ${most} of the ${asked}`}`);
+  const went = await scatter?.went();
+  if (went) said('scattered', went.said);
   if (done && has('keep-names')) said('kept here', keptHere ? `${keptHere} names and numbers. The nodes read stand-ins` : 'nothing: no names or numbers were found');
   const open = look.filter((l) => l.check);
   if (open.length) said('look at', `${open.slice(0, 6).map((l) => `${l.file}, ${l.check}`).join('. ')}${open.length > 6 ? `. And ${open.length - 6} more in the last column` : ''}`);
@@ -1641,6 +1648,7 @@ async function translatePaper() {
   if (out && existsSync(expand(out))) throw new Error(`${out} is there already. Name another file, or move that one`);
   const into = languageIn(flag('into'), Intl.DateTimeFormat().resolvedOptions().locale), effort = effortAsked() ?? 'low', priv = has('private'), budget = flag('budget'), site = has('paid-by') ? deskAt(flag('paid-by')) : null;
   if (site && priv) throw new Error('--private needs your own router, which checks the enclave itself. With --paid-by each part is sealed to the node that answers');
+  if (site && has('scatter')) throw new Error('--scatter needs your own router, which knows whose computer each node is. With --paid-by the site says who can answer');
   if (has('budget') && (site || !(Number(budget) > 0))) throw new Error(site ? '--budget holds your own router to a sum. With --paid-by the site pays, and says when it has paid enough' : '--budget takes the most all of it may cost, in dollars: --budget 0.05');
   if (!site) for (const [f, what] of [['invite', 'a site that answers only some people'], ['holder', 'a site that answers the holders of a token'], ['pay', 'a site that charges for its answers']]) if (has(f)) throw new Error(`--${f} goes with --paid-by and ${what}`);
   let had: Buffer;
@@ -1650,7 +1658,7 @@ async function translatePaper() {
   const names = keeper(), n = (k: number, one: string) => `${k.toLocaleString('en-US')} ${one}${k === 1 ? '' : 's'}`;
   // All of it is read for names first: somebody who signs on the last page is named on the first.
   names.out(asRead(text));
-  const paper = paperOf(name, text, names.list()), others = inOtherLetters(text) ? ' Names are looked for in Latin letters only, and this paper is written in others.' : '';
+  const paper = paperOf(name, text, names.list(), has('scatter') ? 4 : 1), others = inOtherLetters(text) ? ' Names are looked for in Latin letters only, and this paper is written in others.' : '';
   if (has('look')) {
     console.log(paper.parts.map((which) => partFor(paper, which, into, names).text).join('\n\n'));
     process.stderr.write(`\n${names.list().map((h) => `${h.as}  ${h.show}`).join('\n') || 'no names or numbers were found'}\n\nThese are the words as they would go, ${paper.parts.length === 1 ? 'in one part' : `in ${paper.parts.length} parts`}. Nothing was sent.${others} It can miss a name: look before you send.\n`);
@@ -1659,18 +1667,18 @@ async function translatePaper() {
   const wide = process.stderr.columns || 80, ink = process.stderr.isTTY ? inkOf(process.env) : PLAIN, said = (label: string, t: string) => { if (!json) process.stderr.write(`${row(label, t, wide, ink)}\n`); };
   const mine = site ? inviteTo(site) : null, at = (flag('router') ?? process.env.ORRERY_ROUTER_URL ?? `http://127.0.0.1:${ROUTER_PORT}`).replace(/\/$/, ''), models = site ? null : await routerModels(at);
   if (!site && !models) throw new Error(`no router answers at ${at}. Start yours with ${startRouter(!!walletFlag())}, or let a site pay for a short one: ${how} --paid-by orrerynode.com`);
-  const named = flag('model') ?? (models ? pickModel(models, { private: priv }) : null), refused = priv && models ? privateRefusal(models, named ?? undefined) : null;
+  const named = flag('model') ?? (models ? pickModel(models, { private: priv }) : null), refused = priv && models ? privateRefusal(models, has('scatter') ? named?.split(/[,|]/)[0] : named ?? undefined) : null;
   if (refused) throw new Error(refused);
   if (!site && !named) throw new Error(`the router lists no model yet; see ${CLI} models`);
-  const model = priv && !/:/.test(named!) ? `${named}:private` : named, conn = rpcConnection(rpc()), listedKey = listedOn(conn), purse = purseOf(conn), holding = site ? await holdingTo(site) : null, task = jobOf('translate', budget, priv);
+  const model = has('scatter') && named ? modelsOf(named, priv) : priv && !/:/.test(named!) ? `${named}:private` : named, conn = rpcConnection(rpc()), listedKey = listedOn(conn), purse = purseOf(conn), holding = site ? await holdingTo(site) : null, scatter = has('scatter') ? await scattering(at, paper.parts.length, name) : null, task = jobOf('translate', budget, priv);
   const whole = new Map<number, string>(), bare = new Set<number>(), read = new Map<string, number>(), at0 = Date.now();
   let units = 0, asked = 0, first = site && !named ? WRITES_WELL : undefined, tells: Record<string, unknown> = { reasoning_effort: effort };
   said('paper', `${name}, ${n(paper.paragraphs.length, 'paragraph')} into ${into.name}`);
   said('kept here', names.said() ? `${names.said()}. The nodes read stand-ins such as ${standsFor(names.list())}` : 'nothing: no names or numbers were found');
   if (others) said('', others.trim());
-  const toOne = async (p: Part): Promise<{ answer: string; cut: boolean }> => {
+  const toOne = async (p: Part, part: number): Promise<{ answer: string; cut: boolean }> => {
     const bySite = (m: string | null | undefined) => askSite({ site: site!, ...mine!.with, ...(holding ? { pass: holding.pass } : {}), question: `${p.system}\n\n${p.asks}`, attached: p.text, model: m, effort, listedKey, get: fetchPeer, ...(purse ? { pay: purse.forOne() } : {}) }).then((a) => { mine!.took(); return { answer: a.answer, cut: a.cut, by: a.node.name, cost: a.charged?.usd ?? a.cost }; });
-    const byRouter = () => askRouter(at, model!, [{ role: 'system', content: p.system }, { role: 'user', content: `${p.asks}\n\n${p.text}` }], () => undefined, task, tells).then((a) => ({ answer: plain(a.text), cut: a.finish === 'length' || !a.whole, by: a.receipt?.node ?? 'the node that answered', cost: a.receipt?.cost ?? null }));
+    const byRouter = () => askRouter(at, model!, [{ role: 'system', content: p.system }, { role: 'user', content: `${p.asks}\n\n${p.text}` }], () => undefined, { ...task, ...scatter?.on(part) }, tells).then((a) => ({ answer: plain(a.text), cut: a.finish === 'length' || !a.whole, by: a.receipt?.node ?? 'the node that answered', cost: a.receipt?.cost ?? null }));
     const r = site
       // The larger model first. When no computer that has it is up, whichever the site picks.
       ? await bySite(first ?? model).catch((e: Error) => { if (!first || e instanceof SiteSaid) throw e; first = undefined; return bySite(model); })
@@ -1683,25 +1691,27 @@ async function translatePaper() {
   };
   let done = 0;
   const stopped = await throughAll(paper.parts.map((_, k) => String(k)), site ? 1 : 4, async (key) => {
-    const left = await fill(paper, paper.parts[Number(key)]!, into, names, whole, toOne, bare);
+    const left = await fill(paper, paper.parts[Number(key)]!, into, names, whole, (p) => toOne(p, Number(key)), bare);
     if (left.length) throw new Beside(`${left.length === 1 ? `paragraph ${left[0]! + 1}` : `${left.length} paragraphs from ${left[0]! + 1} on`} did not come back`);
     done++;
     if (paper.parts.length > 1) said(`${done} of ${paper.parts.length}`, `paragraphs ${paper.parts[Number(key)]![0]! + 1} to ${paper.parts[Number(key)]!.at(-1)! + 1}`);
   }, {
-    about: (e: Error): Whose => ((e instanceof SiteSaid && e.status < 500) || (e instanceof Refused && [402, 429].includes(e.status)) ? 'every file' : e instanceof Refused && e.status === 400 ? 'this file' : e instanceof Beside ? 'not again' : 'who knows'),
+    about: (e: Error): Whose => ((e instanceof SiteSaid && e.status < 500) || (e instanceof Refused && [402, 409, 429].includes(e.status)) ? 'every file' : e instanceof Refused && e.status === 400 ? 'this file' : e instanceof Beside ? 'not again' : 'who knows'),
     missed: (key, why) => said('missed', `part ${Number(key) + 1}: ${why.replace(/\.$/, '')}`),
     again: (k, waits) => said('again', `${n(k, 'part')} got no answer and ${k === 1 ? 'is' : 'are'} asked about once more${waits ? `, in ${waits / 1000} seconds` : ''}`),
   });
+  const went = await scatter?.went();
   if (!whole.size) throw new Error(stopped ? stopped.replace(/\.$/, '') : `nothing of ${name} came back translated. Ask again, or name another model with --model`);
   const look = toLookAt(paper, whole, into, names.list(), bare), gone = paper.paragraphs.length - whole.size;
   if (out) writeFileSync(expand(out), /\.html?$/i.test(out) ? besideEachOther(paper, whole, into, look) : textOf(paper, whole));
-  if (json) console.log(JSON.stringify({ paper: name, into: into.name, model, paragraphs: paper.paragraphs.map((p, i) => ({ from: p, to: whole.get(i) ?? null, look: look.find((l) => l.at === i)?.says ?? [] })), keptHere: names.list().length, cost: (units / 1e6).toFixed(6) }));
+  if (json) console.log(JSON.stringify({ paper: name, into: into.name, model, paragraphs: paper.paragraphs.map((p, i) => ({ from: p, to: whole.get(i) ?? null, look: look.find((l) => l.at === i)?.says ?? [] })), keptHere: names.list().length, cost: (units / 1e6).toFixed(6), ...(went ? { scattered: went.went } : {}) }));
   else if (!out) process.stdout.write(`${process.stdout.isTTY ? '\n' : ''}${textOf(paper, whole)}${process.stdout.isTTY ? '\n' : ''}`);
   const real = look.filter((l) => whole.has(l.at));
   said('looked up', real.length ? `every number, date and name. Look at ${real.length === 1 ? 'this one' : 'these'} again:` : `every number, date and name${gone ? ' of what came back' : ''}: all there. Whether a sentence says the same is more than this can tell`);
   if (!json) for (const l of real.slice(0, 8)) process.stderr.write(`${row('', `paragraph ${l.at + 1}: ${l.says.join('. ')}`, wide, ink)}\n`);
   if (real.length > 8) said('', `and ${real.length - 8} more${out ? '' : '. --out letter.html has all of them beside the original'}`);
   said('paid', `$${(units / 1e6).toFixed(6)} ${site ? `by ${site.host}` : 'from your wallet'}, for ${n(asked, 'answer')} from ${read.size === 1 ? [...read.keys()][0] : `${read.size} computers`} in ${Math.max(1, Math.round((Date.now() - at0) / 1000))} s`);
+  if (went) said('scattered', went.said);
   if (out) said('written', `${out}${/\.html?$/i.test(out) ? ', both beside each other' : ''}`);
   if (gone) throw new Error(`${n(gone, 'paragraph')} of ${paper.paragraphs.length} ${gone === 1 ? 'is' : 'are'} not translated${out && /\.html?$/i.test(out) ? `, and ${gone === 1 ? 'has' : 'have'} nothing beside ${gone === 1 ? 'it' : 'them'}` : ` and ${gone === 1 ? 'stands' : 'stand'} there the way ${gone === 1 ? 'it was' : 'they were'}`}${stopped ? `: ${stopped.replace(/\.$/, '')}` : ''}`);
 }
@@ -1715,10 +1725,10 @@ async function askBatch() {
   if (!Number.isInteger(atOnce) || atOnce < 1 || atOnce > MOST_AT_ONCE) throw new Error(`--at-once takes a number from 1 to ${MOST_AT_ONCE}`);
   const at = (flag('router') ?? process.env.ORRERY_ROUTER_URL ?? `http://127.0.0.1:${ROUTER_PORT}`).replace(/\/$/, ''), models = await routerModels(at);
   if (!models) throw new Error(`no router answers at ${at}. Start yours with ${startRouter(!!walletFlag())}`);
-  const refused = has('private') ? privateRefusal(models, flag('model')) : null;
+  const refused = has('private') ? privateRefusal(models, has('scatter') ? flag('model')?.split(/[,|]/)[0] : flag('model')) : null;
   if (refused) throw new Error(refused);
   const json = has('json'), tty = !!process.stderr.isTTY, say = json ? { row() {}, line() {} } : batchRows(tty ? inkOf(process.env) : PLAIN, process.stderr.columns || 80, tty);
-  const r = await runBatch({ file, out, router: at, model: flag('model'), budget, atOnce, isPrivate: has('private'), keepNames: has('keep-names'), check: has('check') }, say);
+  const r = await runBatch({ file, out, router: at, model: flag('model'), budget, atOnce, isPrivate: has('private'), keepNames: has('keep-names'), check: has('check'), scatter: has('scatter') }, say);
   if (json) console.log(JSON.stringify(r));
   if (r.failed || r.stopped) process.exitCode = 1;
   if (r.stopped && !json) throw new Error(`stopped after ${(r.had + r.answered).toLocaleString('en-US')} of ${r.requests.toLocaleString('en-US')}: ${r.stopped.replace(/\.$/, '')}. The same command goes on where this ended`);
@@ -1810,6 +1820,8 @@ async function notesCommand() {
   }
   if (what === 'add') {
     if (!words) throw new Error(`what should it know? ${CLI} notes add "I rent an apartment in Texas"`);
+    const opens = walletKeysIn(words)[0];
+    if (opens) throw new Error(`that looks like ${called(opens)}. It opens the wallet for whoever reads it, so it was not kept`);
     if (words.length > NOTE_CHARS) throw new Error(`a note is one line of up to ${NOTE_CHARS} characters, and this one has ${words.length}. Split it: a question takes along only the lines it needs`);
     if (notes.length >= MOST_NOTES) throw new Error(`there are ${MOST_NOTES} notes, which is all that are kept. Take one out first: ${CLI} notes remove <number>`);
     wrote(tidy([...notes, { t: words, ...(has('every') ? { every: true as const } : {}) }]));

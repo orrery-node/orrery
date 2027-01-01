@@ -5,6 +5,7 @@ import { besides } from './charges.ts';
 import { FIRST, LAST, MAYBE, NOBODY, RARELY } from './names.ts';
 import { addressed, KIN, sendersIn } from './chat.ts';
 import { pieces, standIns, staying, type Found, type Hidden, type Kind } from './veil.ts';
+import { called, walletKeysIn } from './walletkey.ts';
 
 const luhn = (s: string): boolean => [...s].reverse().reduce((n, c, i) => { const d = +c * (i % 2 ? 2 : 1); return n + (d > 9 ? d - 9 : d); }, 0) % 10 === 0;
 /** The check an IBAN carries inside it. */
@@ -222,6 +223,12 @@ export function findPrivate(text: string): Found[] {
     else got.set(key, { at, found: { kind, show: s, words: [s] } });
     return got.get(key)!.found;
   };
+  // First of all what opens a wallet: twelve plain words would otherwise be read as nothing at all.
+  for (const k of walletKeysIn(text)) {
+    const s = text.slice(k.at, k.end);
+    got.set(`key ${s.toLowerCase()}`, { at: k.at, found: { kind: 'key', show: called(k), words: [s], never: true } });
+    rest = rest.slice(0, k.at) + '\u0001'.repeat(s.length) + rest.slice(k.end);
+  }
   for (const { kind, re, at, is } of RULES) {
     rest = rest.replace(re, (...a: unknown[]) => {
       const m = a[0] as string, s = (at ? (a[at] as string) : m).replace(/[\s.,;:-]+$/, ''), start = a.find((x, i) => i > 0 && typeof x === 'number') as number;
