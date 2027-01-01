@@ -155,7 +155,7 @@ async function eachOwner(): Promise<Response> {
   sweepIfDue();
   const now = Date.now(), key = 'one of each';
   let l = listed.get(key);
-  if (!l || now - l.at > 10_000) listed.set(key, (l = { at: now, nodes: writers({ ...d, registry: { usable: () => offered(d, true) } } as unknown as Passer, await toolsFor(), { team: TEAM_NODES, nowMs: now, coolingUntil: cooling(d), first: WRITES_WELL }) }));
+  if (!l || now - l.at > 10_000) listed.set(key, (l = { at: now, nodes: writers({ ...d, registry: { usable: () => offered(d, true) } } as unknown as Passer, await toolsFor(), { team: TEAM_NODES, nowMs: now, coolingUntil: notThereYet(d, null), first: WRITES_WELL }) }));
   return json(200, { nodes: await l.nodes });
 }
 

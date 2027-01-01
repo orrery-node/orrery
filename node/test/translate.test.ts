@@ -422,8 +422,26 @@ describe('a paper no computer gets all of', () => {
     const read: string[] = [], d = { registry: { usable: () => all }, router: { trips: [] } } as unknown as Passer, t = { fetchNode: async (u: string) => { read.push(u); return Response.json(wire); } } as unknown as Tools;
     const o = { team: ['Seed'], nowMs: Date.now(), coolingUntil: () => 0, first: WRITES_WELL };
     assert.deepEqual((await writers(d, t, o)).map((w) => [w.name, w.model, w.outside]), [['Cellar', 'qwen3.6-35b-a3b', true], ['Attic', 'llama3.2-3b', true], ['Loft', 'phi-of-no-size', true], ['Seed', WRITES_WELL, false]]);
-    assert.ok(!read.some((u) => /7401|:2\/|:3\/|:4\//.test(u)), 'nobody else was asked for a key');
+    assert.ok(!read.some((u) => /:2\/|:3\/|:4\//.test(u)), 'nobody who cannot take a part was asked for a key');
     assert.deepEqual((await writers(d, t, { ...o, coolingUntil: (a) => (a === 'Cellar' ? Date.now() + 9_000 : 0) })).map((w) => w.name), ['Cellar two', 'Attic', 'Loft', 'Seed']);
+    const off = { fetchNode: async (u: string) => { if (u.startsWith('https://cellar.example:7400')) throw new Error('off'); return Response.json(wire); } } as unknown as Tools;
+    assert.deepEqual((await writers(d, off, o)).map((w) => w.name), ['Cellar two', 'Attic', 'Loft', 'Seed'], 'one that is listed and off leaves its place to the other');
+    const lately = { ...d, router: { trips: [{ provider: 'Attic', ttftMs: null }, { provider: 'Cellar two', ttftMs: 900 }] } } as unknown as Passer;
+    assert.deepEqual((await writers(lately, t, o)).map((w) => w.name), ['Cellar two', 'Attic', 'Loft', 'Seed'], 'who wrote something here lately goes before who is only listed');
+  });
+  it('offers those who are reached through another one beside it, one for each address they dialed in from', async () => {
+    const model = (id: string, more = {}) => ({ id, price: { input: 60_000, output: 300_000 }, context: 4_096, ...more }), at = new Map<string, string | null>();
+    const node = (name: string, from: string | null | undefined, id = 'llama3.2-3b') => {
+      const k = Keypair.generate().publicKey, endpoint = from === undefined ? 'https://front.example' : `https://front.example/n/${k.toBase58()}`;
+      if (from !== undefined) at.set(endpoint, from);
+      return { address: name, account: { endpoint, registeredAt: 1, nodeKey: k }, manifest: { name, models: [model(id)] }, wire: {} };
+    };
+    const t = { fetchNode: async (u: string) => Response.json({ key: 'k', sig: 's' }, { headers: at.get(u.replace(/\/v1\/wire$/, '')) ? { 'x-orrery-from': at.get(u.replace(/\/v1\/wire$/, ''))! } : {} }) } as unknown as Tools;
+    const who = async (...all: ReturnType<typeof node>[]) => (await writers({ registry: { usable: () => all }, router: { trips: [] } } as unknown as Passer, t, { team: ['Front'], nowMs: Date.now(), coolingUntil: () => 0, first: WRITES_WELL })).map((w) => w.name);
+    const front = node('Front', undefined, WRITES_WELL);
+    assert.deepEqual(await who(front, node('Attic', 'mark-of-one-'), node('Barn', 'mark-of-two-')), ['Attic', 'Barn', 'Front']);
+    assert.deepEqual(await who(front, node('Attic', 'mark-of-one-'), node('Barn', 'mark-of-one-')), ['Attic', 'Front'], 'two under one roof');
+    assert.deepEqual(await who(front, node('Attic', null), node('Barn', null)), ['Attic', 'Front'], 'a carrier that does not say');
   });
 });
 

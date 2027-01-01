@@ -2042,7 +2042,7 @@ export class ProviderNode {
   /** Lends this node's address to nodes that have none, from now on (carry.ts). */
   private startCarry(): void {
     this.carry = new Carry({
-      url: this.cfg.publicUrl, config: this.cfg.carry, log: (l) => this.log(l),
+      url: this.cfg.publicUrl, config: this.cfg.carry, log: (l) => this.log(l), secret: this.node.secretKey, edge: process.env.RENDER === 'true',
       listedAs: async (listing) => {
         const info = await this.conn.getAccountInfo(new PublicKey(listing));
         if (!info) return null;

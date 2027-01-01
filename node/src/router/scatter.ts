@@ -2,6 +2,7 @@
 // owner who was sent the least of that job so far, and to none of them more than half of the pieces. This keeps the count,
 // in memory and for an hour. It knows how many bytes went to whom, never what was in them.
 import { randomBytes } from 'node:crypto';
+import { placeOf } from '../place.ts';
 
 /** On a request: the name of the job its piece belongs to, after a slash how many pieces the job has, and after another
  * which one this is. A piece that is asked about twice then goes back to where it was read already. */
@@ -35,14 +36,14 @@ export function within<T extends { expected: bigint; offer: { id: string } }>(c:
   return c.filter((x) => x.expected <= least.get(x.offer.id)! * TIMES);
 }
 
-/** An owner is the wallet a node is listed under. Nodes that answer at one address on the internet are one owner too,
- * whatever their wallets are. */
-export function ownersOf(nodes: readonly { address: string; wallet: string; endpoint: string }[]): Map<string, string> {
-  // On this computer itself every node answers at the same address, so there only the wallet tells them apart.
-  const host = (e: string): string => { try { const u = new URL(e); return /^(?:localhost|127\..*|\[::1\])$/.test(u.hostname) ? u.host : u.hostname; } catch { return e; } };
+/** An owner is the wallet a node is listed under. Nodes that stand at one address on the internet are one owner too,
+ * whatever their wallets are, and so are two that are reached through the same node and dialed in from one address. */
+export function ownersOf(nodes: readonly { address: string; wallet: string; endpoint: string; /** place.ts */ from?: string }[]): Map<string, string> {
+  // One without a mark could stand beside any other that is reached the same way, so then they all count as one.
+  const bare = new Set(nodes.filter((n) => !n.from).map((n) => placeOf(n.endpoint))), place = (n: (typeof nodes)[number]): string => (bare.has(placeOf(n.endpoint)) ? placeOf(n.endpoint) : placeOf(n.endpoint, n.from));
   const head = new Map<string, string>(), top = (k: string): string => { let x = k; while (head.has(x) && head.get(x) !== x) x = head.get(x)!; return x; };
   for (const n of nodes) {
-    const a = top(n.wallet), b = top(`at ${host(n.endpoint)}`);
+    const a = top(n.wallet), b = top(`at ${place(n)}`);
     if (a !== b) head.set(b, a);
   }
   return new Map(nodes.map((n) => [n.address, top(n.wallet)]));
