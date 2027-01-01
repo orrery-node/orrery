@@ -51,6 +51,13 @@ describe('what opens a wallet', () => {
     }
   });
 
+  it('ends with its line where the next one begins with a word or two of the list', () => {
+    assert.equal(without(`Wallet: ${TWELVE}\nAlarm code is with the neighbour.`), 'Wallet: [a recovery phrase, left out]\nAlarm code is with the neighbour.');
+    assert.equal(without(`${TWELVE}\nAddress: 4 Elm Road`), '[a recovery phrase, left out]\nAddress: 4 Elm Road');
+    assert.equal(without(`${TWELVE} alarm code is off`), '[a recovery phrase, left out] is off', 'on the same line nothing says where it ends');
+    assert.equal(without(`Wallet: ${TWELVE}\nalarm code hotel is off`), 'Wallet: [a recovery phrase, left out] is off', 'three more could be the rest of a longer one');
+  });
+
   it('is found with a slip in it when it is called a phrase', () => {
     for (const slip of [TWELVE.replace('wave', 'wavy'), TWELVE.replace('sausage', 'sausages'), TWELVE.replace('legal', 'leagl'), TWELVE.replace('yellow', 'yelow'), TWELVE.replace('year wave', 'wave year')]) assert.equal(only(`Why does my recovery phrase not work? ${slip}`).what, 'phrase', slip);
   });

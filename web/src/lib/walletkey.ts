@@ -126,9 +126,11 @@ function phraseOf(ws: readonly Word[], said: boolean): { words: readonly Word[];
   if (good.length) {
     // "phrase" and "help" are on the list too, and one row of words in sixteen checks out by chance. So the longest one
     // counts, from a place where one can begin, and with it goes everything behind it. Where none begins at such a place
-    // nothing says which of the words are the phrase, and all of them stay.
+    // nothing says which of the words are the phrase, and all of them stay. One or two words on the next line are no more
+    // of it, since three is the least a longer phrase has more: "Alarm code is with the neighbour" goes on as written.
     const long = good.filter((g) => g.l === good[0].l), at = long.find((g) => g.first) ?? long.find((g) => g.i === 0);
-    return { words: at ? ws.slice(at.i) : ws, n: good[0].l };
+    const behind = at ? ws.slice(at.i + at.l) : [];
+    return { words: !at ? ws : behind.length < 3 && behind[0]?.first ? ws.slice(at.i, at.i + at.l) : ws.slice(at.i), n: good[0].l };
   }
   const from = ws.findIndex((w, i) => (i === 0 || w.first) && LENGTHS.includes(ws.length - i));
   if (from >= 0 && (said || ws.slice(from + 1).every((w) => w.plain))) return { words: ws.slice(from), n: ws.length - from };
