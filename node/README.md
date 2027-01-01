@@ -93,7 +93,7 @@ npx -y orrery-node ask --paid-by orrerynode.com --talk boss.txt --phone
 
 The talk is locked on your computer first. orrerynode.com holds the box for up to ten minutes and has no key to it: the key is in the link alone, and the link works once. It goes the other way too. Under an answer on [orrerynode.com/try](https://orrerynode.com/try), "Continue on another device" gives such a link, and `orrery ask --paid-by orrerynode.com --talk '<the link>'` keeps the talk in a file on your computer and goes on with it.
 
-An answer can go to somebody else as a link (from 1.24.0):
+An answer can go to somebody else as a link:
 
 ```bash
 npx -y orrery-node ask --paid-by orrerynode.com --link "Can you see the Great Wall from the Moon?"
@@ -377,7 +377,7 @@ The agent gets three tools. `ask` seals a question on your computer to the node 
 
 Nothing outside the folder is read, and nothing whose name starts with a dot. A text file is read as it is; the words of a PDF and of a Word file are too, on your computer, and a scan or a locked PDF is refused with the reason. An email saved as an `.eml` file is read too: who sent it, its words, and what your computer finds out from the addresses in it, such as a link that reads one address and opens another. A question with its file is as long as the site carries (16,384 bytes on orrerynode.com, 4,096 on a desk unless its owner raised that). The parts of a longer file closest to the question go, and the agent is told how much of it that was; it can also name a part itself with `lines`. It can ask about a contract that came back changed: it names the version before in `was`, your computer finds the words that were taken out and put in, and the model reads them on top of the newer version. Leave `--files` out and the agent just asks. `--invite` and `--pay <keypair.json>` work as they do for `orrery router --paid-by`.
 
-An agent can pass an answer on, too. From 1.24.0 `link: true` in `ask` gives it a link with the question, the answer and the signature of the computer that answered in it, for a pull request, a ticket or a message. Whoever opens it on orrerynode.com/answer sees whether a word was changed, and `orrery verify '<the link>'` checks it in a terminal. Your notes stay out of it, and a question about a file, a folder or a page gets none.
+An agent can pass an answer on, too. `link: true` in `ask` gives it a link with the question, the answer and the signature of the computer that answered in it, for a pull request, a ticket or a message. Whoever opens it on orrerynode.com/answer sees whether a word was changed, and `orrery verify '<the link>'` checks it in a terminal. Your notes stay out of it, and a question about a file, a folder or a page gets none.
 
 The agent can ask about everything in that folder at once, without knowing which file says it: it puts `.` in `folder`, or the name of a folder inside it. Your computer reads and searches every paper in there, up to two thousand, and only the parts closest to the question are sealed and sent, each file under a number. The answer the agent gets names the files each thing is from, so it can go on with one of them. Under it stands how many files were searched, which ones parts went from, which could not be read, and which amounts, quotes and dates in the answer are not in them. What was read stays in the memory of the server while it runs and is written nowhere.
 
@@ -595,7 +595,7 @@ If you can set the address of its OpenAI API, yes: `http://127.0.0.1:7171/v1`, w
 | `orrery ask "<question>"` | asks a model and prints the answer: through your own router, or with no router and no wallet when a site pays (`--paid-by`) |
 | `orrery desk` | private AI for the visitors of your website: their browser seals each question, your wallet pays (`--origin`, `--per-answer`, `--per-day`, `--per-visitor`, `--model`); with `--members ana,bo`, for the people you name and nobody else; with `--holders <token>`, for whoever holds that token, so many questions a day; with `--charge 0.01`, whoever asks pays you with x402 |
 | `orrery key buy <50, 250 or 1000> --at <site> --pay <keypair.json>` | answers paid for in advance, as one line to use like an API key. The site that sells it never sees it; `orrery key` lists yours |
-| `orrery key give <5, 10 or 15>` | from 1.24.0: takes that many answers off your key and prints a link with them. Whoever has it asks with no account and no wallet: in a browser, or with `--key '<the link>'` |
+| `orrery key give <5, 10 or 15>` | takes that many answers off your key and prints a link with them. Whoever has it asks with no account and no wallet: in a browser, or with `--key '<the link>'` |
 | `orrery desk invite <name…>` | prints the line to send each of those people (`--at` your desk's address); nothing is stored |
 | `orrery mcp` | an MCP server on stdio for agents, in front of your running router (`--router`) |
 | `orrery mcp --paid-by <site>` | the same for an agent on a computer with no wallet and no router: a site pays for `ask`, and `--files <folder>` lets the agent ask about files it never sees, and `--web` about web pages |
