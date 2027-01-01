@@ -6,7 +6,7 @@ import { LETTER, LETTER_NAME } from '@/data/letter';
 import type { Paid } from '@/lib/live';
 import { openFile } from '@/lib/openfile';
 import { asksInto, ENGLISH, LANGUAGES, lookedAt, MOST_PARTS, readersOwn, UNNUMBERED, type To } from '@/lib/translate';
-import { AT_ONCE, cutInto, fillPaper, mostEach, paperFrom, partOf, SHARED_IN, sharesOf, textOf, whoShares, type Heard, type Paper, type SentTo, type Writer } from '@/lib/translated';
+import { AT_ONCE, cutInto, fillPaper, mostEach, paperFrom, partOf, SHARED_IN, sharesOf, shownWith, textOf, whoShares, type Heard, type Paper, type SentTo, type Writer } from '@/lib/translated';
 import { inOtherLetters, listOf, pieces, staying } from '@/lib/veil';
 import { showPhoto } from './showPhoto';
 
@@ -15,6 +15,7 @@ type Read = { name: string; text: string; photo?: string };
 const KINDS = '.pdf,.docx,.eml,.txt,.md,application/pdf,message/rfc822,text/plain,image/*';
 const NOT_LATIN = 'It knows names in Latin letters only, and any other name goes along as it is written. Look before you send.';
 const COUNT = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+const ALONE = 'Only one computer that can translate is up right now, so there is nobody to split it with. Try again in a minute.';
 /** One colour for each computer, always with its name beside it. */
 const TONES = ['var(--green)', 'var(--violet)', 'var(--sol-blue)', 'var(--look)', 'var(--fg-2)', 'var(--dim)'];
 const asks: typeof fetch = (url, init) => fetch(url, init);
@@ -99,13 +100,15 @@ export default function TranslateBox() {
     if (split) {
       if (who && who.length < 2) setWho(null);
       between = await whoShares(asks).catch((e: Error) => { setError(e.message); return null; });
-      if (between) setWho(between);
+      const shown = shownWith(who ?? [], between ?? [], sent);
+      if (between) setWho(shown);
+      if (between && between.length < 2 && shown.length > 1) setError(ALONE);
       if (!between || between.length < 2) { setBusy(false); return; }
-    } else setWent(true);
+    }
     const went_to: SentTo = new Map(sent);
     const stopped = await fillPaper(paper, to, have, {
       said: setSaid,
-      on: (k, h) => { setParts((x) => ({ ...x, [k]: h })); if (between) setSent(new Map(went_to)); },
+      on: (k, h) => { setParts((x) => ({ ...x, [k]: h })); if (between) setSent(new Map(went_to)); else if (h.is === 'reading') setWent(true); },
       paid: (p) => setPaid((x) => [...x, p]),
       bare: (i) => setBare((x) => new Set([...x, i])),
     }, asks, { ...(between ? { share: { between, sent: went_to } } : {}), again: (n, ms) => setNote(`${n === 1 ? 'One part is' : `${cap(COUNT[n] ?? String(n))} parts are`} missing something. Asking once more${ms ? ` in ${ms / 1000} seconds` : ''}.`) }).catch((e: Error) => e.message);
@@ -117,11 +120,13 @@ export default function TranslateBox() {
   const splits = (on: boolean) => {
     if (!paper || busy) return;
     empty();
-    setSent(new Map());
+    // Who was sent a part has read it, whatever the switch says now.
     setSplit(on);
     setPaper(cutInto(paper, on ? SHARED_IN : 1));
+    const before = who ?? [];
+    if (!on) return;
     setWho(null);
-    if (on) whoShares(asks).then(setWho, (e: Error) => setError(e.message));
+    whoShares(asks).then((up) => setWho(shownWith(before, up, sent)), (e: Error) => setError(e.message));
   };
   const asOne = !!paper && !split && cutInto(paper, SHARED_IN).parts.length < 2, shares = paper && split ? sharesOf(paper, sent) : [], named = new Map(who?.map((w, i) => [w.address, { ...w, tone: TONES[i % TONES.length]! }]) ?? []);
 
@@ -168,7 +173,7 @@ export default function TranslateBox() {
             <b>Split it between computers</b>
           </label>
           <p role={split ? 'status' : undefined}>{readBy ? `${readBy} has read all of it already.` : went ? 'One computer was sent all of this paper. Split the next one before it goes.' : asOne ? 'It is one paragraph, so there is nothing to split.' : !split ? 'Each part goes to another one, and none of them gets more than half.'
-            : !who ? 'Looking for the computers that can take a part.' : who.length < 2 ? 'Only one computer that can translate is up right now, so there is nobody to split it with. Try again in a minute.'
+            : !who ? 'Looking for the computers that can take a part.' : who.length < 2 ? ALONE
             : whole && shares.length ? `None of them has the whole paper. ${named.get(shares[0]!.address)?.name ?? 'One of them'} was sent the most of it, ${Math.round(shares[0]!.share * 100)}%.`
             : `None of them gets more than ${COUNT[mostEach(paper.parts.length)] ?? mostEach(paper.parts.length)} of the ${COUNT[paper.parts.length] ?? paper.parts.length} parts. Each has a wallet and an internet address of its own.`}</p>
           {split && who && who.length > 1 && (<>

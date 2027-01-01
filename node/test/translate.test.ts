@@ -11,7 +11,7 @@ import { alsoFound, findPrivate, keepBack } from '../../web/src/lib/findprivate.
 import { LONG_BYTES } from '../../web/src/lib/sealbox.ts';
 import { asRead, asWritten, ENGLISH, isNumbered, LANGUAGES, lookedAt, MOST_PARTS, paragraphsIn, partsOf, partText, readersOwn, saidIn, TRANSLATES, type To } from '../../web/src/lib/translate.ts';
 import { writers, type Passer, type Tools } from '../../web/src/lib/passon.ts';
-import { AT_ONCE, cutInto, fillPaper, mostEach, paperFrom, partOf, SHARED_IN, sharesOf, textOf, whoShares, WRITES_WELL, type Heard, type Paper, type SentTo } from '../../web/src/lib/translated.ts';
+import { AT_ONCE, cutInto, fillPaper, mostEach, paperFrom, partOf, SHARED_IN, sharesOf, shownWith, textOf, whoShares, WRITES_WELL, type Heard, type Paper, type SentTo } from '../../web/src/lib/translated.ts';
 import { staying, veil } from '../../web/src/lib/veil.ts';
 
 const src = (p: string) => readFileSync(new URL(`../../web/src/${p}`, import.meta.url), 'utf8');
@@ -401,6 +401,11 @@ describe('a paper no computer gets all of', () => {
     assert.equal(again.said.size, paper.paragraphs.length);
     assert.deepEqual(new Map(again.sent), before, 'each part went to the one that had read it');
   });
+  it('keeps showing who was sent a part after that one is gone, in the same place', () => {
+    const w = (address: string, model = 'm') => ({ address, name: address, model, outside: true }), sent: SentTo = new Map([[0, ['a']], [1, ['b']]]);
+    assert.deepEqual(shownWith([w('a'), w('b'), w('c')], [w('d'), w('b', 'another')], sent), [w('a'), w('b', 'another'), w('d')]);
+    assert.deepEqual(shownWith([], [w('d')], new Map()), [w('d')]);
+  });
   it('stops for all of it when the site pays for no more', async () => {
     const s = site((w, _, nth) => (nth ? { status: 429, error: 'Five questions per ten minutes from one address.' } : shout(w)), { names: three }), r = await share(s, shared());
     assert.match(r.stopped ?? '', /^Five questions/);
@@ -437,7 +442,9 @@ describe('the page', () => {
   });
   it('offers to split only what nobody has all of yet, and sends nothing when there is one computer', () => {
     assert.match(box, /role="switch" checked=\{split\} disabled=\{busy \|\| opening \|\| went \|\| !!readBy \|\| asOne\}/);
-    assert.match(box, /if \(!between \|\| between\.length < 2\) \{ setBusy\(false\); return; \}\n    \} else setWent\(true\);/);
+    assert.match(box, /if \(!between \|\| between\.length < 2\) \{ setBusy\(false\); return; \}/);
+    assert.match(box, /else if \(h\.is === 'reading'\) setWent\(true\);/, 'one that was never sent can still be split');
+    assert.equal(box.match(/setSent\(new Map\(\)\)/g)?.length, 1, 'only another paper makes it forget who was sent what');
     assert.match(box, /if \(f\.photo\) setSplit\(false\);/);
     assert.match(page, /two under two names would still get both shares/, 'and the page says what it cannot tell');
   });

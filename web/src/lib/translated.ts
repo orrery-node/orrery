@@ -44,6 +44,11 @@ export async function whoShares(get: Fetch): Promise<Writer[]> {
 }
 /** Which computers each part was sent to, the one that wrote it last. */
 export type SentTo = Map<number, string[]>;
+/** Everybody to show: who was shown already stays in its place while it is up or was sent a part, and new ones come after. */
+export const shownWith = (shown: readonly Writer[], up: readonly Writer[], sent: ReadonlyMap<number, readonly string[]>): Writer[] => {
+  const there = (w: Writer, all: readonly Writer[]) => all.find((x) => x.address === w.address);
+  return [...shown.flatMap((w) => there(w, up) ?? ([...sent.values()].some((to) => to.includes(w.address)) ? [w] : [])), ...up.filter((w) => !there(w, shown))];
+};
 /** How much of the paper each of them was sent, in letters, and how many parts that is. Those with most of it first. */
 export function sharesOf(paper: Paper, sent: ReadonlyMap<number, readonly string[]>): { address: string; parts: number; share: number }[] {
   const long = (k: number) => paper.parts[k]!.reduce((n, i) => n + paper.paragraphs[i]!.length, 0), all = paper.parts.reduce((n, _, k) => n + long(k), 0), by = new Map<string, { parts: number; letters: number }>();
