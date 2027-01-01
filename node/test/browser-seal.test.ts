@@ -504,7 +504,7 @@ describe('a question with a file in it', () => {
     assert.equal((await ask(f, 'Can I leave early?', 'muse', undefined, await attach('lease.txt', Buffer.from(FILE.slice(0, 11_000))))).error, null);
     const long = firstWordMs(Math.ceil(LONGEST.question / 3.5));
     assert.deepEqual([f.waits, long > 180_000], [[long, long], true]);
-    assert.match(src('app/api/try/route.ts'), /return sealed\(req, body\.sealed, body\.pass, body\.more, body\.set\);/);
+    assert.match(src('app/api/try/route.ts'), /return sealed\(req, body\.sealed, body\.pass, body\.more, body\.set, undefined, body\.and\);/);
     assert.match(src('app/api/try/route.ts'), /more: more === true,/);
   });
 

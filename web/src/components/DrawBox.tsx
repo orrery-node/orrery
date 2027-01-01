@@ -18,6 +18,7 @@ const IDEAS = ['A lighthouse in a storm, oil on canvas', 'A tiny ramen shop cut 
 /** Enough of the box to fill the frame. All of it is as long for every picture. */
 const SHOWN = 3_600;
 const get: typeof fetch = (url, init) => fetch(url, init);
+const bring = (el: HTMLElement | null) => el?.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
 const store = () => { try { return localStorage; } catch { return null; } };
 const cents = (usd: string) => `$${Number(usd).toFixed(3).replace(/0$/, '')}`;
 
@@ -29,7 +30,7 @@ export default function DrawBox() {
   const [dry, setDry] = useState(false), [sold, setSold] = useState<{ answers: number; usd: string } | null>(null), [mine, setMine] = useState<AtHand | null>(null);
   const [made, setMade] = useState<Made[]>([]), [at, setAt] = useState(0), [box, setBox] = useState<string | null>(null), [by, setBy] = useState(''), [began, setBegan] = useState(0), [now, setNow] = useState(0);
   const [error, setError] = useState<string | null>(null), [instead, setInstead] = useState<string | null>(null), [seal, setSeal] = useState(false);
-  const field = useRef<HTMLTextAreaElement>(null), frame = useRef<HTMLElement>(null), urls = useRef<string[]>([]), busy = box !== null;
+  const field = useRef<HTMLTextAreaElement>(null), frame = useRef<HTMLElement>(null), why = useRef<HTMLDivElement>(null), urls = useRef<string[]>([]), busy = box !== null;
 
   const lookKey = (takes: number | undefined) => setMine(takes ? payer(store(), takes) ?? payer(store(), 1) : null);
   const look = () => void fetch('/api/try?still').then((r) => r.json()).then((s: { draws?: Draws; keys?: { answers: number; usd: string }[] }) => { setDraws(s.draws ?? null); setSold(s.keys?.[0] ?? null); lookKey(s.draws?.takes); }, () => setDraws(null));
@@ -46,12 +47,15 @@ export default function DrawBox() {
     return () => clearInterval(t);
   }, [busy]);
 
+  // What was refused, and the way on from there, stand above the frame that was brought into view.
+  useEffect(() => { if (error) bring(why.current); }, [error]);
+
   const go = async (asked: string, withKey = false) => {
     const w = asked.trim(), takes = withKey ? draws?.takes : undefined;
     if (!w || busy || (withKey && !takes)) return field.current?.focus();
     setError(null); setInstead(null); setSeal(false); setBox(''); setBegan(Date.now()); setNow(Date.now());
     // All of the frame, so that whoever waits sees what left and then the picture.
-    frame.current?.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    bring(frame.current);
     let sealed = '';
     try {
       const d = await draw(w, shape, (e) => { sealed = e.box; setBox(e.box); setBy(e.by); }, get, undefined, takes ? new PictureKey(store(), takes) : undefined), url = URL.createObjectURL(new Blob([d.bytes], { type: d.type }));
@@ -87,7 +91,7 @@ export default function DrawBox() {
         </div>
       </form>
       {error && (
-        <div className="drw__error" role="alert">
+        <div className="drw__error" role="alert" ref={why}>
           <p>{error}</p>
           {instead && <button type="button" className="pill pill--gray" onClick={() => { setWords(instead); void go(instead); }}>Draw it without that</button>}
         </div>
