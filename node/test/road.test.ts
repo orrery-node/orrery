@@ -8,6 +8,8 @@ import { climb, legs } from '../../web/src/lib/road.ts';
 
 const app = new URL('../../web/src/app/', import.meta.url), all = legs().flatMap((l) => l.stops.map((s) => ({ ...s, leg: l.id })));
 
+const NEWER = ['1.23.0', '1.24.0', '1.25.0'];
+
 describe('the road ahead', () => {
   it('leads from everything that runs today to the page it runs on, and from nothing to a page that is not there', () => {
     for (const s of all.filter((x) => x.leg === 'today')) assert.ok(s.at, `${s.name} is said to run and can be seen nowhere`);
@@ -25,10 +27,10 @@ describe('the road ahead', () => {
   });
 
   it('moves what came with a release up to what runs today, and drops the leg when nothing is left on it', () => {
-    const versions = RELEASES.map((r) => r.version).filter((v) => v !== '1.23.0' && v !== '1.24.0'), before = legs(versions), next = legs([...versions, '1.23.0']), after = legs([...versions, '1.23.0', '1.24.0']);
+    const versions = RELEASES.map((r) => r.version).filter((v) => !NEWER.includes(v)), before = legs(versions), next = legs([...versions, '1.23.0']), after = legs([...versions, ...NEWER]);
     const waits = before.find((l) => l.id === 'release')!.stops, first = waits.filter((s) => s.since === '1.23.0');
-    assert.ok(first.length >= 3 && waits.every((s) => s.since === '1.23.0' || s.since === '1.24.0'));
-    assert.deepEqual(next.find((l) => l.id === 'release')!.stops.map((s) => s.name), waits.filter((s) => s.since === '1.24.0').map((s) => s.name));
+    assert.ok(first.length >= 3 && waits.every((s) => NEWER.includes(s.since!)));
+    assert.deepEqual(next.find((l) => l.id === 'release')!.stops.map((s) => s.name), waits.filter((s) => s.since !== '1.23.0').map((s) => s.name));
     assert.deepEqual(next[0]!.stops.slice(0, first.length).map((s) => s.name), first.map((s) => s.name));
     assert.deepEqual(after.map((l) => l.id), ['today', 'after', 'locks']);
     assert.deepEqual(after[0].stops.slice(0, waits.length).map((s) => s.name), waits.map((s) => s.name));

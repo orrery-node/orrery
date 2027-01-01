@@ -11,6 +11,25 @@ export const SHAPES = [
   { k: 'tall', ratio: '9:16', css: '9 / 16' },
 ] as const;
 export type Shape = (typeof SHAPES)[number]['k'];
+
+const ASKS_NICELY = /^(?:(?:hey|hi|ok(?:ay)?|please|can|could|would|will|you|i|i'd|i\u2019d|want|need|like|to|just|now)\b[\s,]*)+/i;
+const KIND = '(?:picture|image|photo|photograph|drawing|painting|illustration|sketch|artwork|poster|wallpaper|portrait)s?';
+/** "draw a conclusion" and "draw up a lease" are work for a box that writes words. */
+const OF_WORDS = /^draw(?:\s+(?:me|us))?\s+(?:up|on|upon|from|out|down|attention|(?:a|an|the|some|any|your|my)?\s*(?:\w+\s+)?(?:conclusions?|lines?|distinctions?|comparisons?|parallels?|inferences?|lessons?|blood|salary|contract|table|diagram|flow ?chart|chart|graph|ascii))\b/i;
+const DRAWS = new RegExp(`^(?:(?:draw|paint|sketch|illustrate)(?:\\s+(?:me|us))?|(?:make|create|generate|give|show|get)(?:\\s+(?:me|us))?\\s+(?:an?|the|some|one)?\\s*(?:[\\w-]+\\s+){0,2}?${KIND}\\s+(?:of|with|showing|where|that shows))\\s+`, 'i');
+const A_KIND_OF = new RegExp(`^(?:an?|the|some)?\\s*${KIND}\\s+(?:of|with|showing)\\s+`, 'i');
+/** What somebody wants drawn who typed it into a box that answers in words, or null when words are what they want. */
+export function toDraw(typed: string): string | null {
+  const t = typed.trim().replace(ASKS_NICELY, '');
+  if (OF_WORDS.test(t) || !DRAWS.test(t)) return null;
+  const what = t.replace(DRAWS, '').replace(A_KIND_OF, '').replace(/\s*[?.!]+$/, '').trim();
+  return what.length > 2 ? what.slice(0, MOST_WORDS) : null;
+}
+
+let along = '';
+/** Taken from one page to the other in this tab’s memory: an address would put it into the browser’s history. */
+export const toTheDrawing = (words: string): void => { along = words; };
+export const brought = (): string => { const w = along; along = ''; return w; };
 export type Drawn = { bytes: Uint8Array<ArrayBuffer>; type: string; /** Of the file. */ ext: string; by: string; address: string; outside: boolean; model: string; cost: string | null; ms: number };
 
 type Fetch = (url: string, init: { method: string; headers: Record<string, string>; body: string; signal?: AbortSignal }) => Promise<Response>;

@@ -765,6 +765,12 @@ p.along {
   margin: 8px 0 0;
   max-width: 64ch;
 }
+p.along a {
+  color: var(--fg);
+  text-decoration: underline;
+  text-decoration-color: var(--dim);
+  text-underline-offset: 3px;
+}
 .along--now {
   scroll-margin-block: 96px 32px;
   display: flex;

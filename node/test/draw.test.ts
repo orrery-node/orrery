@@ -18,7 +18,7 @@ import { firstWordMs, whileItReads } from '../src/reading.ts';
 import { padRequest, sealRequest } from '../src/seal.ts';
 import { fetchWithTimeout } from '../src/sse.ts';
 import { nextUsageHash } from '../src/usage.ts';
-import { draw, MOST_WORDS, pictureIn, SHAPES, typeOf, type Shape } from '../../web/src/lib/draw.ts';
+import { brought, draw, MOST_WORDS, pictureIn, SHAPES, toDraw, toTheDrawing, type Shape, typeOf } from '../../web/src/lib/draw.ts';
 import { nextDay, Pictures, PICTURES_CAP, PICTURES_EACH } from '../../web/src/lib/free.ts';
 import type { LiveEvent } from '../../web/src/lib/live.ts';
 import { capFor, passOn, PICTURE_CAP_UNITS, readSealed, sealable, whoDraws, type Passer, type Tools } from '../../web/src/lib/passon.ts';
@@ -283,5 +283,30 @@ describe('a picture', () => {
     const down = await network({ draws: () => [500, { error: 'no' }] });
     await assert.rejects(down.draw(), /^Error: Atelier did not draw it\.$/);
     assert.deepEqual([down.outcomes, down.books.owed], [['refused'], 0n]);
+  });
+});
+
+describe('a picture asked for in the box that answers in words', () => {
+  it('is known by how people ask for one, and what it should show goes along', () => {
+    for (const [typed, what] of [
+      ['draw a fox in the rain', 'a fox in the rain'],
+      ['Can you draw me a picture of a red bicycle?', 'a red bicycle'],
+      ['please make me a cool logo with two birds', null],
+      ['create an image of a city under the sea.', 'a city under the sea'],
+      ['I want you to paint a lighthouse at night', 'a lighthouse at night'],
+      ['generate a photo of an empty diner, 1970s', 'an empty diner, 1970s'],
+      ['sketch my dream house: two floors, a pond', 'my dream house: two floors, a pond'],
+      ['Show me a picture of Mars', 'Mars'],
+    ] as const) assert.equal(toDraw(typed), what, typed);
+  });
+  it('is not seen where words are wanted', () => {
+    for (const typed of ['draw up a lease for a room', 'What conclusion can I draw from this?', 'draw a conclusion from these numbers', 'draw the line between rent and deposit', 'can you draw on my notes', 'draw a table of these costs', 'how do I draw a horse', 'make a list of paint colors', 'paint', 'draw', 'what is in this picture', 'generate a summary of the contract', ''])
+      assert.equal(toDraw(typed), null, typed);
+  });
+  it('is taken to the page once, in this tab, and by no address', () => {
+    toTheDrawing('a fox'); assert.deepEqual([brought(), brought()], ['a fox', '']);
+    const box = readFileSync(new URL('../../web/src/components/TryBox.tsx', import.meta.url), 'utf8');
+    assert.match(box, /const picture = !file && status\?\.draws\?\.left \? toDraw\(own\) : null;/, 'only while somebody draws and the day has pictures left');
+    assert.match(box, /<Link href="\/draw" onClick=\{\(\) => toTheDrawing\(picture\)\}>/);
   });
 });

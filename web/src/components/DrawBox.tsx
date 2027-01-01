@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
-import { draw, MOST_WORDS, SHAPES, type Drawn, type Shape } from '@/lib/draw';
+import { brought, draw, MOST_WORDS, SHAPES, type Drawn, type Shape } from '@/lib/draw';
 import type { OpensAWallet } from '@/lib/walletkey';
 
 /** Who draws right now, as GET /api/try says it. */
@@ -27,6 +27,8 @@ export default function DrawBox() {
   const look = () => void fetch('/api/try?still').then((r) => r.json()).then((s: { draws?: Draws }) => setDraws(s.draws ?? null), () => setDraws(null));
   useEffect(() => {
     look();
+    const w = brought();
+    if (w) { setWords(w); field.current?.focus({ preventScroll: true }); }
     const all = urls.current;
     return () => { for (const u of all) URL.revokeObjectURL(u); };
   }, []);
