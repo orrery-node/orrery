@@ -50,13 +50,14 @@ export function HaveOne({ onHave }: { onHave: () => void }) {
 
 /** The key in this browser, beside the question it pays for. Without one it shows nothing until the free questions are over,
  * and then where to go on: a key is bought right here, and the question that waits goes out with it. */
-export default function KeyAsk({ mine, waits, from, busy, onHave, onAsk }: { mine: AtHand | null; /** A question was turned away for want of a free one. */ waits: boolean; /** What the smallest key costs here, or nothing when none is for sale. */ from: { answers: number; usd: string } | null; busy: boolean; onHave: () => void; onAsk: () => void }) {
+export default function KeyAsk({ mine, waits, from, busy, onHave, onAsk, picture }: { mine: AtHand | null; /** A question was turned away for want of a free one. */ waits: boolean; /** What the smallest key costs here, or nothing when none is for sale. */ from: { answers: number; usd: string } | null; busy: boolean; onHave: () => void; onAsk: () => void; /** Beside a picture: how many answers of a key one takes. */ picture?: number }) {
   const [open, setOpen] = useState<'buy' | 'have' | null>(null);
   if (mine) {
+    const few = !!picture && mine.left < picture;
     return (
       <div className="kask" id="your-key">
-        <p><b className="num">{mine.left}</b> of {mine.total.toLocaleString('en-US')} {isGift(mine.line) ? <>answers you were given are left. They are used</> : <>answers left on <a href="/key">your key</a>. It is used</>} when the free questions are over.</p>
-        {waits && <button type="button" className="pill" disabled={busy} onClick={onAsk}>Ask it now</button>}
+        <p><b className="num">{mine.left}</b> of {mine.total.toLocaleString('en-US')} {isGift(mine.line) ? <>answers you were given are left. They are used</> : <>answers left on <a href="/key">your key</a>. It is used</>} when the free {picture ? 'pictures are drawn, and one takes ' : 'questions are over'}{picture ? <b className="num">{picture}</b> : null}{picture ? ' of them' : ''}.</p>
+        {waits && few ? <a className="pill" href="/key">Get another key</a> : waits && <button type="button" className="pill" disabled={busy} onClick={onAsk}>{picture ? `Draw it for ${picture === 1 ? 'one' : picture} of them` : 'Ask it now'}</button>}
       </div>
     );
   }
@@ -64,7 +65,7 @@ export default function KeyAsk({ mine, waits, from, busy, onHave, onAsk }: { min
   return (
     <section className="kask kask--open" id="your-key" aria-label="Go on with a key">
       <h3>Go on now, with a key</h3>
-      <p>{from.answers} private answers for ${from.usd.replace(/\.00$/, '')}, paid once in USDC on Solana. No account. This site can tell that a question is paid for, and not by whom. Your question is still here and goes out with the first one.</p>
+      <p>{from.answers} private answers for ${from.usd.replace(/\.00$/, '')}, paid once in USDC on Solana. No account. {picture ? <>A picture takes {picture === 1 ? 'one' : picture} of them. This site can tell that it is paid for, and not by whom. What you wrote is still here.</> : <>This site can tell that a question is paid for, and not by whom. Your question is still here and goes out with the first one.</>}</p>
       {open !== 'buy' && (
         <div className="kask__go">
           <button type="button" className="pill" onClick={() => setOpen('buy')}>Get a key</button>

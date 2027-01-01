@@ -11199,7 +11199,7 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
       // A key: fifty answers for one payment, bought at that site and used there. The key is made by whoever buys it, and the
       // site and the desk behind it are watched for every word they are sent.
       type KyLib = PdLib & {
-        handOver(desk: URL, sealed: unknown, o: { payment: string | null; visitor: string; at: string; pass?: unknown; more?: boolean }): Promise<Response | null>;
+        handOver(desk: URL, sealed: unknown, o: { payment: string | null; visitor: string; at: string; pass?: unknown; and?: unknown; more?: boolean }): Promise<Response | null>; drawnWithKeys?(desk: URL): Promise<Response | null>;
         keysNow?(desk: URL): Promise<unknown>; sellKey?(desk: URL, list: object, o: { payment: string | null; visitor: string; at: string }): Promise<Response>;
       };
       const kyLib = pdLib as KyLib | null, kyOpen = kyHas && x4Open && !!kyLib?.sellKey, kySite = 'http://127.0.0.1:17362', kyPayer = Keypair.generate(), kyWallet = x4File(kyPayer, 'pays-key.json'), kyHomes = ['ky-one', 'ky-two', 'ky-three'].map((n) => join(WORK, n)), kyHeard: { path: string; text: string; status: number }[] = [], ky = { router: { said: '' }, desk: { said: '' } };
@@ -11207,10 +11207,11 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
       const kyServer = createHttpServer(async (req, res) => {
         let text = '';
         for await (const c of req) text += c;
-        const desk = kyLib!.paidDesk(x4Site)!, asked = (text ? JSON.parse(text) : {}) as { sealed?: unknown; pass?: unknown; more?: unknown }, payment = (req.headers['payment-signature'] as string | undefined) ?? null, visitor = '203.0.113.9';
+        const desk = kyLib!.paidDesk(x4Site)!, asked = (text ? JSON.parse(text) : {}) as { sealed?: unknown; pass?: unknown; and?: unknown; more?: unknown; to?: null; draw?: boolean }, payment = (req.headers['payment-signature'] as string | undefined) ?? null, visitor = '203.0.113.9';
         const r = req.url === '/api/key' ? (req.method === 'GET' ? Response.json(await kyLib!.keysNow!(desk)) : await kyLib!.sellKey!(desk, asked, { payment, visitor, at: `${kySite}/api/key` }))
+          : asked.to === null && asked.draw && kyLib!.drawnWithKeys ? (await kyLib!.drawnWithKeys(desk)) ?? Response.json({ error: 'nothing draws' }, { status: 503 })
           : asked.sealed === undefined ? await fetch(desk, { method: req.method, headers: { 'content-type': 'application/json' }, ...(text ? { body: text } : {}) })
-            : (await kyLib!.handOver(desk, asked.sealed, { payment, visitor, at: `${kySite}/api/try`, pass: asked.pass, more: asked.more === true })) ?? Response.json({ error: 'no price' }, { status: 503 });
+            : (await kyLib!.handOver(desk, asked.sealed, { payment, visitor, at: `${kySite}/api/try`, pass: asked.pass, and: asked.and, more: asked.more === true })) ?? Response.json({ error: 'no price' }, { status: 503 });
         kyHeard.push({ path: `${req.method} ${req.url}`, text, status: r.status });
         res.writeHead(r.status, Object.fromEntries(r.headers));
         for await (const c of r.body ?? []) res.write(c);
@@ -11521,6 +11522,25 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
       const kyDesk = kyOpen ? prStart(ky.desk, ['desk', '--port', '17354', '--wallet', join(prHome, 'owner.json'), '--mint', usdc.toBase58(), '--model', 'porch-8b', '--charge', '0.01', '--prepaid'], prHome) : async () => null;
       const kyBack = kyOpen && await saysBy(ky.desk, /Or buy answers in advance, as a key: 50 for \$0\.50|rror|does not know/, 30_000), kyTwiceLater = await kyAgain(), kyThird = await kyRun(kyHomes[2], ['key', 'buy', '--key', kyLine, '--json']);
       await kyDesk();
+      // And once more as a desk whose keys draw, where a picture costs more than one answer pays for. The computer that draws with
+      // the key had its list signed anew and does not know which answers are gone.
+      const kdHas = kyOpen && !!kyLib?.drawnWithKeys && kyThird.code === 0, kd = { said: '' }, kdOut = join(WORK, 'kd-soup.png'), kdWas = x4Signed(), kdFrom = kyHeard.length;
+      const kdDesk = kdHas ? prStart(kd, ['desk', '--port', '17354', '--wallet', join(prHome, 'owner.json'), '--mint', usdc.toBase58(), '--model', 'porch-8b', '--charge', '0.01', '--prepaid', '--pictures', 'flux-schnell', '--per-answer', '0.001'], prHome) : async () => null;
+      const kdUp = kdHas && await saysBy(kd, /They draw as well|rror|does not know/, 30_000) && kd.said.includes('They draw as well');
+      const kdTook = kdUp ? await kyRun(kyHomes[2], ['draw', 'a lighthouse that smells of soup', '--key', kyLine, '--out', kdOut, '--json']) : { out: '', err: 'no desk that draws', code: 1 as number | null }, kdCost = x4Signed() - kdWas;
+      const kdSaid = (() => { try { return JSON.parse(kdTook.out) as { file: string; model: string; cost: string; ofKey?: number; left?: number | null }; } catch { return null; } })(), kdSent = kyHeard.slice(kdFrom).filter((h) => h.path === 'POST /api/try' && h.text.includes('"and"'));
+      const kdBad = kdUp && kdSent.length ? await fetch(`${x4Site}/api/try`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: kdSent.at(-1)!.text }).then(async (r) => ({ status: r.status, text: await r.text() }), () => null) : null;
+      await kdDesk();
+      const kdConds = {
+        drawn: kdTook.code === 0 && !!kdSaid && existsSync(kdSaid.file) && statSync(kdSaid.file).size > 60 && kdSaid.model === 'flux-schnell',
+        several: (kdSaid?.ofKey ?? 0) >= 3 && (JSON.parse(kdSent.at(-1)?.text ?? '{"and":[]}') as { and: unknown[] }).and.length === (kdSaid?.ofKey ?? 0) - 1,
+        covered: kdCost > 1_000 && kdCost <= (kdSaid?.ofKey ?? 0) * 1_000 && kdCost === Math.round(Number(kdSaid?.cost) * 1e6),
+        once: kdBad?.status === 409 && kdBad.text.includes('"used":['),
+        unread: !/lighthouse|of soup/.test(`${kd.said}${kyHeard.slice(kdFrom).map((h) => h.text).join(' ')}`) && !`${kd.said}${kyHeard.slice(kdFrom).map((h) => h.text).join(' ')}`.includes(kySeed),
+      };
+      check('orrery draw --key: a key that was bought draws. A picture takes as many answers as pay for it, they go along with the sealed words and are good once, the node is paid no more than they brought, and neither the site nor its desk reads what was asked for',
+        Object.values(kdConds).every(Boolean),
+        `not met: ${Object.entries(kdConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ${kdSaid?.ofKey ?? 'no'} answers for ${kdCost} units${Object.values(kdConds).every(Boolean) ? '' : ` \u00b7 ${[kdTook.out, kdTook.err, kdBad ? `${kdBad.status} ${kdBad.text}` : 'not sent again', kd.said.slice(-900)].join(' / ').replace(/\s+/g, ' ').slice(0, 2600)}`}`);
       kyServer.closeAllConnections();
       kyServer.close();
       const kyLists = kyHeard.filter((h) => h.path === 'POST /api/key').map((h) => h.text).join(' '), kyAll = kyHeard.map((h) => h.text).join(' ');

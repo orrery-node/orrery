@@ -214,6 +214,7 @@ describe('a key bought in the browser', () => {
     assert.ok(keeps > 0 && keeps < signs);
     const page = readFileSync(new URL('../../web/src/app/key/page.tsx', import.meta.url), 'utf8');
     assert.ok(page.includes('<KeyModels />') && !/Any model|Kimi|MiniMax/.test(page), 'the page promises no model the desk may not pay for');
+    assert.ok(page.includes('<KeyPicture />') && !/draws? too/.test(page), 'and says that a key draws only while it does');
   });
 
   it('shows what it was signed with the way a terminal does', async () => {

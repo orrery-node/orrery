@@ -36,7 +36,7 @@ export type Tools = {
 };
 
 /** A node a browser can seal to, in the order to try them. */
-export type SealTo = { address: string; name: string; model: string; outside: boolean; context: number | null; tools?: false } & SealKey;
+export type SealTo = { address: string; name: string; model: string; outside: boolean; context: number | null; tools?: false; /** What one picture takes, in answers of a key. Only the desk that sells keys says it. */ answers?: number } & SealKey;
 export type Sealed = { to: string; model: string; epk: string; box: string; kem?: string };
 
 /** What the site pays in a day for everybody who just asks. Holders' questions have a purse of their own. */

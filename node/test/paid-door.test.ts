@@ -180,6 +180,9 @@ describe('a site that names a price once its free questions are used', () => {
     const get = async () => Response.json({ online: true, charge: '0.02', keys: [{ answers: 50, usd: '1.00' }, { answers: 'many', usd: '1' }, { answers: 250, usd: '<b>' }] });
     assert.deepEqual((await forSale(at, get, 9_000_000)).keys, [{ answers: 50, usd: '1.00' }]);
     assert.deepEqual((await forSale(at, async () => Response.json({ online: false, charge: '0.02', keys: [{ answers: 50, usd: '1.00' }] }), 9_061_000)).keys, []);
+    // What a picture takes of a key, for /draw and /key: the fewest there is, and nothing from a desk whose keys don't draw.
+    const takes = async (pictures: unknown, now: number) => (await forSale(at, async () => Response.json({ online: true, charge: '0.02', keys: [{ answers: 50, usd: '1.00' }], pictures }), now)).picture;
+    assert.deepEqual([await takes([{ model: 'krea-2-turbo', answers: 3 }, { model: 'sdxl-1.0', answers: 1 }], 9_200_000), await takes(undefined, 9_300_000), await takes([{ answers: -1 }, { answers: '2' }, null], 9_400_000)], [1, null, null]);
   });
 
   it('reads the payment where the standard puts it', () => {

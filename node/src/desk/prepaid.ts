@@ -177,6 +177,15 @@ export class Prepaid {
     this.out.add(mark);
     return true;
   }
+  /** The same for something that takes several. All of them are held, or none, and then it says which of them, by place,
+   * were used before and which are out with a question right now. */
+  async takeAll(all: readonly unknown[]): Promise<{ used: number[]; busy: number[] } | null> {
+    const held: unknown[] = [], used: number[] = [], busy: number[] = [];
+    for (const [i, v] of all.entries()) if (await this.take(v)) held.push(v); else (this.busy(v) ? busy : used).push(i);
+    if (held.length === all.length) return null;
+    for (const v of held) this.back(v);
+    return { used, busy };
+  }
   /** Whether a question with this one is being answered right now. It may come back, so nobody should let go of it yet. */
   busy(v: unknown): boolean {
     const p = Prepaid.read(v);

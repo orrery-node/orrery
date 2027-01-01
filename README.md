@@ -539,6 +539,12 @@ orrery router --key <key>     # every AI tool on this computer, with no wallet o
 
 The key is made on the buyer's computer, and your desk never sees it. The desk signs a list of blinded numbers for the payment ([RFC 9497](https://www.rfc-editor.org/rfc/rfc9497)), and one of those numbers comes back with each question. So it can tell that an answer was paid for, and not with which key. A question nobody answers costs none; one that the model thought about until its room was gone counts. The desk shows what it signs with, the same for every buyer, and `orrery key buy` prints it, so two buyers can compare. On a new computer the list is signed once more, and that tells the desk that whoever asks there is the one who bought it. The line works on every computer it is typed on, in `ORRERY_KEY` on a server, and in a program: `new OpenAI(sealed('desk.example.com', { key: process.env.ORRERY_KEY }))`. The purchase is on Solana, and like any website the desk still sees internet addresses. It keeps in `~/.orrery/desk` which keys were paid for and which answers were given, so this one needs a disk that stays.
 
+From 1.25.0 those keys can draw as well. `orrery desk --charge 0.02 --prepaid --pictures` looks for nodes that draw, and a picture takes as many answers of a key as pay for it at `--per-answer` each, five at the most. At 0.01 dollars an answer, a picture for $0.024 takes three. They go together or not at all, and the key keeps them when nobody draws it:
+
+```bash
+orrery draw "a paper boat on a flooded street at dawn" --key
+```
+
 A desk can answer the holders of a token, any token on Solana. `orrery desk --holders <token address>` gives a wallet with 0.01% of the supply 20 private questions a day, 50 from 0.1% and 100 from 1%, and your wallet pays for the answers, up to `--per-day`. On your page it is one more word:
 
 ```html
