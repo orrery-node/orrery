@@ -97,7 +97,7 @@ import { DESK_ANSWER_TOKENS, DESK_PORT, PER_PAYER, PER_VISITOR, originFrom, serv
 import { Purse } from './x402.ts';
 import { holdingAt } from './desk/holding.ts';
 import { giftOf, KeyBook, KeyShelf, markOf, keyFrom, keyLine, keysAt, newKey, PACKS, signedFor, siteOf, type PaidKey } from './desk/key.ts';
-import { answerIn, standsAs } from './answerlink.ts';
+import { allOf, answerIn, MOST_TURNS, SHOWN, standsAs } from './answerlink.ts';
 import { toSend } from './sending.ts';
 import { GIFTS } from './giftlink.ts';
 import { inviteFor, inviteFrom, keepInvite, keptInvite, membersFrom } from './desk/invites.ts';
@@ -193,7 +193,7 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
       --folder <folder>  one question about everything in a folder: contracts, bills, letters, notes. The PDF, Word, email, text and CSV files in it and in the folders inside it are read and searched on this computer, and only the parts that are close to the question go, each file under a number. The answer names the files. --look prints what would go, and sends nothing: ${CLI} ask --folder ~/Documents/contracts "Which of these renew on their own?"
       --talk <file>    keeps the talk in a file on this computer and goes on with it the next time: the question goes back to the computer that heard the rest, with what was said. It is plain text, with the file you asked about in it and the real names. orrerynode.com/try saves and opens the same file. When that computer is off, --another lets another one read the talk and go on: ${CLI} ask --talk boss.txt "And what do I say on Monday?"
       --phone          with --talk: draws a code in the terminal to point a phone at, and the whole talk opens there and goes on. It is locked on this computer. The site named with --paid-by holds the box for up to ten minutes and has no key to it, because the key is in the link alone, and the link works once. The other way round, --talk takes the link that Continue on another device gives in a browser, and keeps the talk in a file here: ${CLI} ask --paid-by orrerynode.com --talk boss.txt --phone
-      --link           the question and the answer as a link for somebody else, signed by the computer that gave it. They are in the link itself, made on this computer, and orrerynode.com, where it opens, gets none of it. Change a word and the page shows nothing. ${CLI} verify '<link>' checks one without the page. Your notes stay here. With --talk and no question it makes one of a talk you kept: ${CLI} ask --paid-by orrerynode.com --link "Can you see the Great Wall from the Moon?"
+      --link           the question and the answer as a link for somebody else, signed by the computer that gave it. They are in the link itself, made on this computer, and orrerynode.com, where it opens, gets none of it. Change a word and the page shows nothing. ${CLI} verify '<link>' checks one without the page. Your notes stay here. With --talk the whole talk is in it, up to ${MOST_TURNS} answers, and without a question it makes one of a talk you kept. With --keep-names it has the stand-ins and not the names: ${CLI} ask --paid-by orrerynode.com --link "Can you see the Great Wall from the Moon?"
       --each <folder>  the same question about every file in a folder, each file sealed and asked about on its own, and the answers in one table. --columns "vendor, date, total" names what to look for, --out invoices.csv is the table, and the same command goes on where it stopped. A number or a date that is not in its file is named in the last column: ${CLI} ask --each ~/invoices --columns "vendor, date, total" --out invoices.csv
       --budget <usd>  with --each and your own router: the most all of it may cost
       a lab report (the PDF of a blood test) first gets the results in it that are outside their range printed, with what each test measures. The tests, their numbers and ranges go with a question, and no other line of the report ever does: ${CLI} ask < results.pdf
@@ -1864,18 +1864,19 @@ async function verifyTalk() {
   if (!talk) throw new Error(sent ? 'there is no answer in that link, or part of it was lost on the way. Ask whoever sent it to copy the whole link' : `${name} is not there, or there is nothing in it`);
   const found = await vouched(talk, listed, ed25519Verify, stoodIn(talk));
   // Whoever gets a link has not read what is in it yet, and anybody can make one: the words are printed where they hold.
-  const words = sent && ['whole', 'part'].includes(standsAs(found)), plain = (t: string) => t.replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, ''), lines = (t: string) => t.split('\n').flatMap((l) => (l.trim() ? wrap(l, wide - 4) : [''])).map((l) => (l ? `   ${l}` : l)).join('\n');
-  if (json) console.log(JSON.stringify({ file: name, answers: found.map((v) => ({ to: v.n, computer: v.address, signedAt: v.at ? new Date(v.at * 1000).toISOString() : null, state: v.state, asked: v.asked })) }));
+  const as = sent ? standsAs(found, talk.turns) : null, words = !!as && SHOWN.has(as), plain = (t: string) => t.replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, ''), lines = (t: string) => t.split('\n').flatMap((l) => (l.trim() ? wrap(l, wide - 4) : [''])).map((l) => (l ? `   ${l}` : l)).join('\n');
+  if (json) console.log(JSON.stringify({ file: name, answers: found.map((v) => ({ to: v.n, computer: v.address, signedAt: v.at ? new Date(v.at * 1000).toISOString() : null, state: v.state, asked: v.asked, ...(v.less ? { less: true } : {}), ...(v.told ? { told: true } : {}), ...(v.standIns ? { standIns: true } : {}) })) }));
   else {
     for (const v of found) {
       const { q, a } = talk.turns[v.n - 1];
       if (words) console.log(`${v.n}. ${lines(plain(q)).trimStart()}\n\n${lines(plain(a))}\n\n${lines(vouchLine(v))}\n`);
       else console.log(`${sent ? `${v.n}.` : wrap(`${v.n}. ${q.replace(/\s+/g, ' ').slice(0, 200)}`, wide - 1).join('\n')}\n${lines(vouchLine(v))}\n`);
     }
-    if (sent && !words) console.error(`${wrap('What is in the link isn\u2019t printed: a link can be made by anybody, with anything in it.', wide - 1).join('\n')}\n`);
+    if (as === 'apart') console.error(`${wrap('Not every answer in the link was given with all that stands above it: they may be from different talks.', wide - 1).join('\n')}\n`);
+    if (sent && !words) console.error(`${wrap(as === 'unseen' ? 'What is in the link isn\u2019t printed: there are characters in it that don\u2019t show.' : 'What is in the link isn\u2019t printed: a link can be made by anybody, with anything in it.', wide - 1).join('\n')}\n`);
     console.error(wrap(`${SIGNED_MEANS} The words were checked on this computer, and the keys against the listings on Solana.`, wide - 1).join('\n'));
   }
-  if (found.some((v) => v.state !== 'held' || v.asked === 'no')) process.exitCode = 1;
+  if (found.some((v) => v.state !== 'held' || v.asked === 'no') || as === 'unseen') process.exitCode = 1;
 }
 /** `orrery verify agent.jsonl`: the same for every answer that came through a router with --record, and `--line 57` for one of
  * them in full. */
@@ -1896,7 +1897,7 @@ async function verifyRecord(path: string, listed: (address: string) => Promise<L
 }
 /** What the help and the README of this release say to a question. 1 says that they have nothing on it. */
 function askDocs() {
-  const question = argv.slice(1).filter((a) => !a.startsWith('--')).join(' ').trim(), json = has('json'), tty = !!process.stdout.isTTY;
+  const question = argv.slice(1).filter((a) => !a.startsWith('--')).join(' ').replace(/\r\n?/g, '\n').trim(), json = has('json'), tty = !!process.stdout.isTTY;
   const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string };
   const manual = manualOf(HELP, readFileSync(new URL('../README.md', import.meta.url), 'utf8'), CLI);
   if (!question) return console.log(json ? JSON.stringify({ version, about: headings(manual) }) : `Ask it something: ${CLI} docs "how do I stop my node"\n\nThe README has these parts:\n${headings(manual).map((h) => `  ${h}`).join('\n')}\n\nEvery command: ${CLI} --help. The whole docs: orrerynode.com/docs`);
@@ -1929,8 +1930,8 @@ async function askNetwork() {
   }
   // An answer somebody sent is all in its link, and the link opens as often as it is used. Solana says whose signature it is.
   const theirs = has('talk') && !link ? await fromSomebody(flag('talk'), process.cwd(), theirKeys()) : null;
-  if (theirs && !has('json')) process.stderr.write(`${row('talk', `somebody sent you this answer, and not a word of it was changed. It is kept in ${theirs}, on this computer`, process.stderr.columns || 80, process.stderr.isTTY ? inkOf(process.env) : PLAIN)}\n`);
-  const came = theirs ?? brought?.talk ?? null;
+  if (theirs && !has('json')) process.stderr.write(`${row('talk', `somebody sent you this answer, and not a word of it was changed${{ part: ', but something went with a question that isn\u2019t in the link', apart: ', but not every answer in it was given with all that stands above it' }[theirs.as as string] ?? ''}. It is kept in ${theirs.file}, on this computer`, process.stderr.columns || 80, process.stderr.isTTY ? inkOf(process.env) : PLAIN)}\n`);
+  const came = theirs?.file ?? brought?.talk ?? null;
   // Said at once: the link is used up, whatever comes of the question.
   if (brought && !has('json')) process.stderr.write(`${row('talk', `came over from your other device and is kept in ${came}, on this computer. Its link is used up`, process.stderr.columns || 80, process.stderr.isTTY ? inkOf(process.env) : PLAIN)}\n`);
   const book = has('talk') ? openBook(came ?? (flag('talk') && expand(flag('talk')!))) : null, going = book?.talk ?? null, paper = going?.turns.find((t) => t.file)?.file ?? null;
@@ -2064,7 +2065,7 @@ async function askNetwork() {
     const to = await toSend(talk);
     if (json) return { answerLink: to };
     said('link', to);
-    said('in it', `the question and the answer${talk.names ? ', with the real names' : ''}, signed by the computer that gave it. Whoever opens it sees whether a word was changed. orrerynode.com gets none of it`);
+    said('in it', `${talk.turns.length > 1 ? `the talk, ${allOf(talk.turns.length)} questions and answers` : 'the question and the answer'}${talk.names ? ', with the stand-ins and not the names' : ''}, signed by the computer that gave ${talk.turns.length > 1 ? 'them' : 'it'}. Whoever opens it sees whether a word was changed. orrerynode.com gets none of it`);
     return null;
   };
   if (moves) {
@@ -2235,7 +2236,7 @@ async function askNetwork() {
     if (json) console.log(JSON.stringify({ ...r, ...gives, ...goes, ...(went.length ? { notes: went.map((n) => n.t) } : {}), ...(shelf ? { answer: sourcedText(r.answer, shelf.went()), read: papers!.docs.length, sent: shelf.last().went.map((w) => ({ file: w.name, parts: w.parts.length, whole: w.whole })) } : {}), ...(looked ? { amounts: looked.amounts.map(({ written, is }) => ({ amount: written, inFile: is === null, ...(is === null ? {} : { is: typeof is === 'string' ? is : is.sum }) })) } : {}), ...(quoted ? { quotes: quoted.quotes.map(({ said: quote, is }) => ({ quote, inFile: is === 'there', ...(typeof is === 'object' ? { file: is.file } : {}) })), ...(quoted.clauses.length ? { noSuchClause: quoted.clauses } : {}) } : {}), ...(dated ? { dates: dated.days.map(({ written, is, weekday }) => ({ date: written, inFile: is === null, ...(is === null ? {} : { is: typeof is === 'string' ? is : 'way' in is ? is.way : is.off }), ...(weekday ? { weekday: weekday.is, weekdayInAnswer: weekday.said } : {}) })) } : {}), ...(early.length ? { contract: early.map((c) => ({ kind: c.k, clause: c.at || null, line: c.say })) } : {}), ...(books ? { statement: forJson(books.found) } : {}), ...(lab ? { labs: lab.found.tests.map((t) => ({ test: t.name, value: t.value, unit: t.unit || null, range: t.range || null, against: t.side ?? 'inside' })) } : {}), ...(charged ? { bill: { sum: charged.found.sum / 100, worth: charged.found.worth / 100, ask: charged.found.ask.map((a) => ({ charge: a.name, code: a.code ?? null, about: a.cents / 100, why: a.say })), lines: charged.found.items.length } } : {}), ...(twice ? { changes: twice.found.changes.map((c) => ({ how: c.how, clause: c.at || null, was: without(c.words, '+') || null, now: without(c.words, '-') || null })) } : {}) }, null, 1));
     return;
   }
-  console.log(`Ask anything${papers ? ` about ${papers.docs.length === 1 ? 'the file' : `the ${papers.docs.length.toLocaleString('en-US')} files`} in ${flag('folder')}` : ''}. ${site ? 'Each question is sealed on this computer. ' : ''}An empty line ends it, and ${book ? `the talk is kept in ${book.name}` : 'nothing is kept'}${site ? '.\nAfter an answer, /another asks the same question of another computer, /phone goes on with the talk on your phone, and /link makes a link of it for somebody else' : ''}\n`);
+  console.log(`Ask anything${papers ? ` about ${papers.docs.length === 1 ? 'the file' : `the ${papers.docs.length.toLocaleString('en-US')} files`} in ${flag('folder')}` : ''}. ${site ? 'Each question is sealed on this computer. ' : ''}An empty line ends it, and ${book ? `the talk is kept in ${book.name}` : 'nothing is kept'}${site ? '.\nAfter an answer, /another asks the same question of another computer, /phone goes on with the talk on your phone, and /link makes a link of the whole talk for somebody else' : ''}\n`);
   // A talk can come from somebody else, and a terminal does what some characters tell it to.
   if (turns.length) console.log(`> ${plain(turns.at(-1)!.q)}\n\n${plain(turns.at(-1)!.a)}\n`);
   const rl = createInterface({ input: process.stdin, output: process.stdout });

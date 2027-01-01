@@ -14,7 +14,7 @@ import { fetchNode } from './proxy.ts';
 import { checkedAgo, parseReceipt, receiptSentence } from './privacy.ts';
 import { TICKER } from './brand.ts';
 import { cardLine } from './card.ts';
-import { LINK_INPUT, linkLine, noLinkFor } from './sending.ts';
+import { asLinked, LINK_INPUT, linkLine, noLinkFor } from './sending.ts';
 import { bookText, type BookAnswer } from './router/book.ts';
 import { agentAnswersLine, agentBlockedText, agentRouteText, agentWeightsText } from './router/agents.ts';
 import { createInterface } from 'node:readline';
@@ -611,6 +611,7 @@ async function call(name: string, a: Json, router: string, fetchFn: Fetch, agent
       if (typeof a.model !== 'string' || typeof a.prompt !== 'string') return text('ask needs a model and a prompt', true);
       const linked = a.link === true, none = noLinkFor(a, !!opts.kept);
       if (none) return text(none, true);
+      if (linked) a = { ...a, prompt: asLinked(a.prompt) };
       const all = asksFolder(a) ? await aboutFolder(a, shelfFor(opts.shelf), opts.kept) : null;
       const read = all ? null : await beside(a, opts.shelf, opts.web);
       if (asksPage(a)) a = unaddressed(a);

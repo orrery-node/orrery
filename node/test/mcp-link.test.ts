@@ -18,7 +18,7 @@ import { network, open, skip } from './talknet.ts';
 const Q = 'Can you see the Great Wall from the Moon?';
 const linkIn = (t: string) => /https:\/\/orrerynode\.com\/answer#answer=[A-Za-z0-9_-]+$/m.exec(t)?.[0];
 const ask = async (at: string, args: unknown, opts: McpOptions) => ((await handle({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'ask', arguments: args } }, at, fetch as never, '9', null, opts)) as { result: { content: { text: string }[]; isError?: boolean } }).result;
-const worth = async (link: string, key: Uint8Array) => { const talk = (await answerIn(new URL(link).hash))!; return { talk, is: standsAs(await vouched(talk, async () => ({ key: Buffer.from(key).toString('hex') }), ed25519Verify, () => [])) }; };
+const worth = async (link: string, key: Uint8Array) => { const talk = (await answerIn(new URL(link).hash))!; return { talk, is: standsAs(await vouched(talk, async () => ({ key: Buffer.from(key).toString('hex') }), ed25519Verify, () => []), talk.turns) }; };
 
 async function bySite() {
   const net = await network(['Porch Node'], open), porch = net.nodes[0]!, opts: McpOptions = { paidBy: 'pays.example' };
@@ -40,6 +40,14 @@ describe('an answer an agent passes on as a link', () => {
     const plain = await ask(at, { prompt: Q }, opts);
     assert.doesNotMatch(plain.content[0]!.text, /link/);
     assert.deepEqual(porch.whole.map((w) => w.signed), [true, undefined]);
+  });
+
+  it('is whole when the prompt came with loose ends, or from a client that fills in every input', { skip }, async () => {
+    const { at, porch, opts } = await bySite();
+    const r = await ask(at, { prompt: `  ${Q}\r\nIn one line.\n`, folder: '', page: null, link: true }, opts), link = linkIn(r.content[0]!.text);
+    assert.ok(link, r.content[0]!.text);
+    const { talk, is } = await worth(link, porch.key.publicKey.toBytes());
+    assert.deepEqual([is, talk.turns[0]!.q], ['whole', `${Q}\nIn one line.`]);
   });
 
   it('says that something went with the question, when an agent wrote a system prompt', { skip }, async () => {

@@ -44,7 +44,7 @@ describe('orrery verify', { skip }, () => {
     const changed = await run(`$O verify ours.txt ${solana}`);
     assert.equal(changed.code, 1);
     assert.match(changed.out, new RegExp(`Changed\\. These are not the words the computer at ${short} signed\\.`));
-    assert.match(changed.out.replace(/\s+/g, ' '), /not a word was changed since\. It was asked the question above, and something went with it that is not in this file\./, 'the other one still holds, and had another answer before it');
+    assert.match(changed.out.replace(/\s+/g, ' '), /not a word was changed since\. It was asked the question above, and something went with it that isn\u2019t here\./, 'the other one still holds, and had another answer before it');
     edit('ours.txt', 'It is not fine.', 'It is fine.');
     edit('ours.txt', 'All of it?', 'None of it?');
     const asked = await run(`$O verify ours.txt ${solana}`);

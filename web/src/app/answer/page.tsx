@@ -52,8 +52,8 @@ export default function AnswerPage() {
           <h2><span className="lead">All of it is in the link.</span> We have no copy.</h2>
           <dl>
             <div>
-              <dt>The question and the answer</dt>
-              <dd>They stand after the # of the link, which a browser doesn&apos;t send to a website. We see that somebody looked at this page, and the address of the computer whose key they asked for.</dd>
+              <dt>The questions and the answers</dt>
+              <dd>After a follow-up that is the whole talk. They stand after the # of the link, which a browser doesn&apos;t send to a website. We see that somebody looked at this page, and the address of the computer whose key they asked for.</dd>
             </div>
             <div>
               <dt>Who gave the answer</dt>
@@ -65,7 +65,7 @@ export default function AnswerPage() {
             </div>
             <div>
               <dt>Changed words stay hidden</dt>
-              <dd>Anybody can make a link with anything in it. What no listed computer signed isn&apos;t shown here at all.</dd>
+              <dd>Anybody can make a link with anything in it. What no listed computer signed isn&apos;t shown here at all, and neither are words with characters in them that nobody can see.</dd>
             </div>
           </dl>
         </section>
@@ -73,7 +73,7 @@ export default function AnswerPage() {
         <section className="scam__how" aria-label="What to know before sending one">
           <h2><span className="lead">Before you send one.</span> It can&apos;t be taken back.</h2>
           <div>
-            <p>Whoever has the link can read it and pass it on, and the app you send it with can see it. There is nothing here that we could delete. An answer about your file, or with a note about you, gets no link: save that talk as a file, and choose who gets it.</p>
+            <p>Every question you asked before this answer goes along. Whoever has the link can read it and pass it on, and the app you send it with can see it. There is nothing here that we could delete. An answer about your file, or with a note about you, gets no link: save that talk as a file, and choose who gets it.</p>
             <p>A signature says which computer gave an answer. It does not say that the answer is right, or which model really ran. <Link href="/signed">What a signature settles</Link>, and what it can&apos;t.</p>
           </div>
         </section>
