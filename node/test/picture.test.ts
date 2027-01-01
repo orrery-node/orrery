@@ -81,7 +81,7 @@ describe('a picture of the answers', () => {
     assert.match(button, /onePicture\(askedOf\(run\.q\)\.q, \{ model: paid\.model, text: run\.text \}, hidden, real\)/);
     assert.match(button, /useState\(false\), paid/, 'the stand-ins are what it starts with');
     for (const p of ['components/TryBox.tsx', 'components/AskBar.tsx']) assert.match(src(p), /<SaveAnswer run=/, p);
-    assert.match(src('components/TryBox.tsx'), /The picture has your question in it, so whoever sees it can tell that you asked\./);
+    assert.match(src('components/TryBox.tsx'), /The picture and the link have your question in them, so whoever gets one can tell that you asked\./);
     const long = picture('Why?', [{ model: 'm', text: 'So.' }], measure, say(80), 'Orrery'), foot = long.lines.at(-2)!;
     assert.ok(foot.text.endsWith('\u2026') && foot.x + measure(foot.text, foot.size, 400) < WIDE - 280, 'a long line at the foot ends before the name');
   });

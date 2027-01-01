@@ -67,6 +67,10 @@ export async function handOver(desk: URL, sealed: unknown, o: { payment: string 
   return asSaid(r, out);
 }
 
+/** What an answer costs, for a request with nothing in it: a list of paid services looks at a price that way. Null when there
+ * is something in it, or when the desk names no price right now. */
+export const priceFor = async (desk: URL | null, body: object | null, o: { payment: string | null; visitor: string; at: string }, get: Get = fetch): Promise<Response | null> => (desk && !Object.keys(body ?? {}).length ? handOver(desk, undefined, o, get) : null);
+
 type Pack = { answers: number; usd: string };
 const packsIn = (said: unknown): Pack[] => (Array.isArray(said) ? (said as Partial<Pack>[]) : []).flatMap((p) => (Number.isInteger(p?.answers) && typeof p.usd === 'string' && /^\d+(\.\d+)?$/.test(p.usd) ? [{ answers: p.answers!, usd: p.usd }] : []));
 

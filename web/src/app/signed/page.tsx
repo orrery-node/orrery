@@ -85,7 +85,7 @@ export default function Signed() {
         <section className="scam__how" aria-label="Getting one">
           <h2><span className="lead">Want one of your own?</span> Ask, and save the talk.</h2>
           <div>
-            <p>Ask on <Link href="/try">the question field</Link>, free and with no account, and press &ldquo;Save the talk&rdquo; under the answer. The file is plain text. Whoever you send it to drops it here, and needs no account either.</p>
+            <p>Ask on <Link href="/try">the question field</Link>, free and with no account, and press &ldquo;Save the talk&rdquo; under the answer. The file is plain text. Whoever you send it to drops it here, and needs no account either. A shorter one fits into <Link href="/answer">a link</Link>, which opens by itself.</p>
             <p>Answers are signed by nodes that run version 1.23.0 or newer. One that isn&apos;t signed says so here. For an app, <Link href="/docs#signed">a chat request can ask for the signature</Link>.</p>
           </div>
         </section>

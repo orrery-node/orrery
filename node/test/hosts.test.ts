@@ -52,10 +52,10 @@ describe('the hosts this package can call', () => {
     assert.ok(!Object.keys(MAY_NAME).some((h) => /orrery/i.test(h)));
   });
 
-  it('takes the website from package.json only for the pages a person opens, an answer card’s and a node’s own, and nothing fetches them', () => {
+  it('takes the website from package.json only for the pages a person opens, an answer card’s, a node’s own and a sent answer’s, and nothing fetches them', () => {
     const using = sources.filter((s) => /PACKAGE_HOMEPAGE|\.homepage\b/.test(s.text)).map((s) => s.path).sort();
-    assert.deepEqual(using, ['card.ts', 'provider/relist.ts', 'version.ts']);
-    for (const path of ['card.ts', 'provider/relist.ts']) {
+    assert.deepEqual(using, ['card.ts', 'provider/relist.ts', 'sending.ts', 'version.ts']);
+    for (const path of ['card.ts', 'provider/relist.ts', 'sending.ts']) {
       const text = sources.find((s) => s.path === path)!.text;
       assert.ok(!/\bfetch\w*\(|\brequest\(|https?\.get\(|\bconnect\(/.test(text), `${path} only writes the link; it calls nothing`);
     }

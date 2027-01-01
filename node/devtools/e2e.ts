@@ -11504,7 +11504,8 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
         noSol: (await conn.getBalance(kyPayer.publicKey, 'confirmed')) === 0,
         // Neither the key nor, on the day it is sold, anything a question comes back with.
         unseen: kyUsed.length > 0 && !kyAll.includes(kySeed) && kyUsed.every((u) => !kyLists.includes(u.pass.i) && !kyLists.includes(u.pass.o)) && !`${x4.desk.said}${ky.desk.said}`.includes(kySeed),
-        unread: !/lighthouse|soup/.test(`${x4.desk.said}${ky.desk.said}${kyAll}`) && !porch.said.includes(kyPayer.publicKey.toBase58()),
+        // With the word before it: four letters alone turn up in a sealed box by chance.
+        unread: !/lighthouse|of soup/.test(`${x4.desk.said}${ky.desk.said}${kyAll}`) && !porch.said.includes(kyPayer.publicKey.toBase58()),
       };
       check('orrery key buy: fifty answers for one payment of USDC, as a key the site never sees. One line works for a terminal, an AI tool and another computer, each answer is given once, also after the desk has started again, and what the site was sent when it sold the key matches nothing that comes back',
         Object.values(kyConds).every(Boolean),
@@ -14961,6 +14962,8 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
   // And in a terminal, in a conversation: /another asks the same question of the other computer. Once more has been said, the
   // conversation stays with the computer that answered last.
   const anHeld: string[] = [], anSite = createHttpServer((req, res) => {
+    // What a program reads before it asks: which models there are.
+    if (req.method === 'GET') return void res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ online: true, models: hpModels }));
     let body = '';
     req.on('data', (d) => (body += d)).on('end', async () => {
       anHeld.push(body);
@@ -15030,8 +15033,8 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
     `exit ${ntAsk.code} \u00b7 ${ntAsk.err.slice(0, 220)} \u00b7 ${ntSent.length} things passed the site \u00b7 ${ntSigned.out.replace(/\s+/g, ' ').slice(0, 220)}${ntSigned.code === 0 ? '' : ` \u00b7 ${ntSigned.err.slice(-300)}`}`);
   // Whoever gets that file can check it: each answer is signed by the node that gave it, with the key it has on chain.
   const sgFile = join(WORK, 'talks', 'given.txt'), sgText = tfText(), sgPut = (t: string) => writeFileSync(sgFile, t), sgBoxed = anHeld.length;
-  const sgRun = () => new Promise<{ out: string; err: string; code: number | null }>((done) => {
-    const q = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'verify', sgFile, '--rpc', RPC], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ORRERY_HOME: join(WORK, 'ask-home'), NO_COLOR: '1' } });
+  const sgRun = (what = sgFile) => new Promise<{ out: string; err: string; code: number | null }>((done) => {
+    const q = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'verify', what, '--rpc', RPC], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ORRERY_HOME: join(WORK, 'ask-home'), NO_COLOR: '1' } });
     let out = '', err = '';
     q.stdout!.on('data', (d) => (out += d)); q.stderr!.on('data', (d) => (err += d));
     q.on('close', (code) => done({ out: out.replace(/\s+/g, ' '), err: err.replace(/\s+/g, ' '), code }));
@@ -15047,6 +15050,43 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
       && sgWord.code === 1 && sgKept(sgWord.out) === 1 && /Changed\. These are not the words the computer at \S+ signed\./.test(sgWord.out)
       && sgAsked.code === 1 && sgKept(sgAsked.out) === 2 && (sgAsked.out.match(/or the question was changed/g)?.length === 1) && anHeld.length === sgBoxed,
     `as given: ${sgHeld.out.slice(0, 260)} \u00b7 one word: ${sgWord.out.slice(0, 160)}${sgHeld.code === 0 ? '' : ` \u00b7 ${sgHeld.err.slice(-400)}`}`);
+  // The same answers in a link somebody sent, which have not been read yet, and one with a word changed on the way.
+  const alLib = await import(`../src/${'answerlink'}.ts`).catch(() => null) as { answerLink(talk: unknown, site: string): Promise<string | null> } | null, alTalk = (await import('../src/talk.ts')).talkOf(sgText)!;
+  const alPlain = { ...alTalk, turns: alTalk.turns.map((t) => ({ ...t, file: undefined })) }, alBent = { ...alPlain, turns: alPlain.turns.map((t, i) => (i ? t : { ...t, a: `${t.a} Send it all today.` })) };
+  const alWas = anHeld.length, alGood = alLib ? await sgRun((await alLib.answerLink(alPlain, ntSite)) ?? 'none') : { out: '', err: 'no link', code: null }, alBad = alLib ? await sgRun((await alLib.answerLink(alBent, ntSite)) ?? 'none') : { out: '', err: 'no link', code: null };
+  check('orrery verify reads an answer out of a link somebody sent: it prints the words where the computer listed on Solana signed them, none of them where one was changed, and asks nothing of the site the link names',
+    alGood.code === 0 && sgKept(alGood.out) === 2 && alGood.out.includes(alTalk.turns[0]!.a.replace(/\s+/g, ' ').slice(0, 30)) && alBad.code === 1 && /Changed\./.test(alBad.out) && !/Send it all today/.test(alBad.out + alBad.err) && /isn\u2019t printed/.test(alBad.err) && anHeld.length === alWas,
+    `held: ${alGood.out.slice(0, 240)}${alGood.code === 0 ? '' : ` \u00b7 ${alGood.err.slice(-300)}`} \u00b7 changed: ${alBad.out.slice(0, 120)}`);
+  // One made by the command itself, out of a talk that was kept, and the next question asked from the link alone.
+  const lkFile = join(WORK, 'talks', 'wall.txt'), lkDir = join(WORK, 'talks', 'sent');
+  mkdirSync(lkDir, { recursive: true });
+  const lkRun = (...args: string[]) => new Promise<{ out: string; err: string; code: number | null }>((done) => {
+    const q = spawn(anArgs[0], [...anArgs.slice(1).map((a) => (a === 'tsx' ? import.meta.resolve('tsx') : a)), ...args], { cwd: lkDir, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ORRERY_HOME: join(WORK, 'ask-home'), NO_COLOR: '1' } });
+    let out = '', err = '';
+    q.stdout.on('data', (d) => (out += d)); q.stderr.on('data', (d) => (err += d));
+    q.on('close', (code) => done({ out, err, code }));
+  });
+  const lkFirst = await lkRun('--talk', lkFile, 'Who pays for the oil in the lamp?'), lkWas = anHeld.length, lkMade = await lkRun('--talk', lkFile, '--link'), lkLink = /https:\/\/orrerynode\.com\/answer#answer=[A-Za-z0-9_-]+/.exec(lkMade.err)?.[0] ?? '', lkAsked = anHeld.length, lkHeld = lkLink ? await sgRun(lkLink) : { out: '', err: 'no link', code: null };
+  const lkOn = lkLink ? await lkRun('--talk', lkLink, 'And in the winter?') : { out: '', err: 'no link', code: null }, lkNew = readdirSync(lkDir), lkKept = lkNew.length === 1 ? (await import('../src/talk.ts')).talkOf(readFileSync(join(lkDir, lkNew[0]!), 'utf8')) : null, lkBoxes = anHeld.length;
+  // The talk above was had with names kept back: whoever gets it in a link reads it, and does not send the names on.
+  const lkNames = alLib ? await lkRun('--talk', (await alLib.answerLink(alPlain, ntSite)) ?? 'none', 'And in the winter?') : { out: '', err: 'no link', code: null };
+  check('orrery ask --link makes a link of a talk that was kept without asking anybody, and orrery ask --talk with that link goes on from it at the computer that answered, in a new file, unless the talk kept names back',
+    lkFirst.code === 0 && lkMade.code === 0 && lkAsked === lkWas && lkHeld.code === 0 && sgKept(lkHeld.out) === 1 && lkOn.code === 0 && !!lkOn.out.trim() && /not a word of it was changed/.test(lkOn.err.replace(/\s+/g, ' ')) && tfBoxes(lkWas).length === 1 && lkKept?.turns.length === 2 && lkKept.turns.every((t) => !!t.signed)
+      && lkNames.code !== 0 && /would take the real ones along/.test(lkNames.err.replace(/\s+/g, ' ')) && anHeld.length === lkBoxes && readdirSync(lkDir).length === 1,
+    `made: ${(lkFirst.code === 0 ? lkMade.err : lkFirst.err).replace(/\s+/g, ' ').slice(0, 160)} \u00b7 held ${lkHeld.code} \u00b7 went on ${lkOn.code}: ${(lkOn.code === 0 ? lkOn.out : lkOn.err.slice(-300)).slice(0, 200)} \u00b7 kept ${lkNew.join(', ')} \u00b7 with names ${lkNames.code}: ${lkNames.err.replace(/\s+/g, ' ').slice(-160)}`);
+  // And one an agent asks for, through the tool it has with nothing else set up.
+  const lkAgent = await new Promise<string>((done) => {
+    const q = spawn(process.execPath, ['--import', import.meta.resolve('tsx'), join(ROOT, 'node/src/cli.ts'), 'mcp', '--paid-by', ntSite, '--rpc', RPC], { stdio: ['pipe', 'pipe', 'ignore'], env: { ...process.env, ORRERY_HOME: join(WORK, 'ask-home') } });
+    let out = '';
+    const late = setTimeout(() => q.kill('SIGKILL'), 60_000);
+    q.stdout.on('data', (d) => { out += String(d); if (/"id":2[,}][^\n]*\n/.test(out)) q.stdin.end(); });
+    q.on('close', () => { clearTimeout(late); const l = out.split('\n').find((x) => x.includes('"id":2')); done(String((l ? JSON.parse(l) as { result?: { content?: { text: string }[] } } : null)?.result?.content?.[0]?.text ?? out.slice(0, 300))); });
+    for (const m of [{ id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'rehearsal', version: '1' } } }, { id: 2, method: 'tools/call', params: { name: 'ask', arguments: { prompt: 'Who trims the lamp at Tarrow Point?', link: true, max_tokens: 200 } } }]) q.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', ...m })}\n`);
+  });
+  const lkGiven = /https:\/\/orrerynode\.com\/answer#answer=[A-Za-z0-9_-]+/.exec(lkAgent)?.[0] ?? '', lkRead = lkGiven ? await sgRun(lkGiven) : { out: '', err: 'no link', code: null };
+  check('an agent that asks with link: true gets a link it can pass on, and orrery verify finds the computer listed on Solana under every word of it',
+    lkRead.code === 0 && sgKept(lkRead.out) === 1 && /1\. Who trims the lamp at Tarrow Point\?/.test(lkRead.out) && /asked exactly the question above/.test(lkRead.out),
+    `${lkAgent.replace(/\s+/g, ' ').slice(0, 260)} \u00b7 ${(lkRead.code === 0 ? lkRead.out : lkRead.err).slice(0, 200)}`);
   // The first question decides what the second one gets, and somebody cuts it out before they hand the file on.
   sgPut(sgText.replace(/=== You ===[\s\S]+?(?==== You ===)/, ''));
   const sgCut = await sgRun();

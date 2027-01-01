@@ -117,7 +117,7 @@ describe('a question from a terminal', () => {
     assert.match(flat(none.err), /there are no notes on this computer yet/);
     // By themselves only where somebody typed the question, reads the answer and reads which ones go.
     assert.match(src('src/cli.ts'), /typedHere = !has\('json'\) && !!process\.stdin\.isTTY && \(has\('look'\) \|\| \(!!process\.stdout\.isTTY && !!process\.stderr\.isTTY\)\);/);
-    assert.match(src('src/cli.ts'), /const own = alone && !has\('no-notes'\) && \(has\('notes'\) \|\| typedHere\) \? ownNotes\(\) : \[\];/);
+    assert.match(src('src/cli.ts'), /const own = alone && !has\('no-notes'\) && !has\('link'\) && \(has\('notes'\) \|\| typedHere\) \? ownNotes\(\) : \[\];/);
     assert.match(src('src/cli.ts'), /if \(stayed\) said\('notes', 'stay here, since the answer goes into a file\./, 'and it is said where somebody would miss them');
     const before = net.nodes[0]!.read.length, whole = await run(`${h.sh} $O ask --notes ${net.by} < lease.txt`);
     assert.match(flat(whole.err), /goes without your notes, and so does whatever comes in a pipe/, 'a paper on its own is no question of theirs');

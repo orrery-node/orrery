@@ -1,0 +1,53 @@
+/* /answer: one answer as a link, for whoever opens it and for whoever wonders what it is */
+.sent {
+  display: flex;
+  flex-direction: column;
+  gap: 40px;
+  margin-top: 40px;
+  padding: 32px;
+  border: 1px solid var(--line-2);
+  border-radius: 16px;
+  background: var(--ground-2);
+}
+.sent section + section {
+  padding-top: 40px;
+  border-top: 1px solid var(--line-2);
+}
+.ansp .sent h2 {
+  margin: 0;
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 500;
+  letter-spacing: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ansp .sent .sent__a {
+  margin: 16px 0 0;
+  font-size: 17px;
+  line-height: 28px;
+  color: var(--fg);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ansp .sent .vouch {
+  margin-top: 20px;
+}
+.sent__go {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 20px;
+  margin-top: 28px;
+}
+.ansp .sent__go p {
+  margin: 0;
+  font-size: 15px;
+  line-height: 24px;
+  color: var(--fg-2);
+}
+@media (max-width: 640px) {
+  .sent {
+    padding: 20px;
+  }
+}

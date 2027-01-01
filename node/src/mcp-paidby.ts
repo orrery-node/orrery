@@ -10,6 +10,7 @@ import { NOTES_INPUT, NOTES_LINE, ownLines } from './mcp-notes.ts';
 import type { Note } from './notes.ts';
 import { asksPage, PAGE_INPUT, PAGE_LINE, unaddressed, webFor, type Web } from './mcp-web.ts';
 import { SITE_PARTS } from './folders.ts';
+import { LINK_INPUT, linkLine, noLinkFor } from './sending.ts';
 import { NotRead, pagesSize, pagesWithin, shelfText, withPages, type Page, type Shelf } from './shelf.ts';
 
 type Json = Record<string, unknown>;
@@ -67,6 +68,7 @@ export function paidByTools(host: string, shelf?: Shelf, keeps = false, web = fa
           system: { type: 'string', description: 'optional system prompt' },
           model: { type: 'string', description: `optional: a model ${host} pays for, as the models tool lists them. It picks one when none is named` },
           max_tokens: { type: 'number', description: `optional: cap on the answer's length. ${host} has a cap of its own` },
+          ...LINK_INPUT,
           ...(shelf ? FILE_INPUTS : {}),
           ...(web ? PAGE_INPUT : {}),
           ...(notes ? NOTES_INPUT : {}),
@@ -109,10 +111,13 @@ export async function paidByCall(name: string, a: Json, router: string, fetchFn:
   }
   if (name !== 'ask') return say(`${name} needs a router of your own: ${host} pays for answers to ask, and for nothing else`, true);
   if (typeof a.prompt !== 'string' || !a.prompt.trim()) return say('ask needs a prompt', true);
+  const linked = a.link === true, none = noLinkFor(a, !!kept);
+  if (none) return say(none, true);
   const all = asksFolder(a) ? await aboutFolder(a, shelfFor(shelf), kept) : null;
   const read = all ? null : await beside(a, shelf, web);
   if (asksPage(a)) a = unaddressed(a);
-  const mine = ownLines(a, !all && !read, notes);
+  // What the user keeps about themselves never goes into a link for somebody else.
+  const mine = ownLines(a, !all && !read && !linked, notes);
   const veiled = all ? undefined : kept?.ask([String(a.prompt), typeof a.system === 'string' ? a.system : ''], read, mine.under);
   const whole = veiled ? veiled.pages : read, asked = veiled ? veiled.words[0] : String(a.prompt), system = veiled ? veiled.words[1] : a.system, prompt = `${asked}${veiled ? veiled.under : mine.under}${veiled?.note ? `\n\n${veiled.note}` : ''}`;
   const messages = (pages: Page[] | null) => [...(typeof system === 'string' && system ? [{ role: 'system', content: system }] : []), { role: 'user', content: pages ? withPages(prompt, pages) : prompt }];
@@ -122,7 +127,7 @@ export async function paidByCall(name: string, a: Json, router: string, fetchFn:
     const { pages, said } = whole ? pagesWithin(asked, whole, room) : { pages: null, said: [] };
     return { messages: messages(pages), bytes: pages ? pagesSize(pages) : 0, spare: 160 * (pages?.length ?? 0), parts: said };
   };
-  const cap = Number(a.max_tokens), ask = (messages: Json[]) => fetchFn(`${router}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...(typeof a.model === 'string' && a.model.trim() ? { model: a.model.trim() } : {}), messages, ...(cap > 0 ? { max_tokens: Math.floor(cap) } : {}) }) });
+  const cap = Number(a.max_tokens), ask = (messages: Json[]) => fetchFn(`${router}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...(typeof a.model === 'string' && a.model.trim() ? { model: a.model.trim() } : {}), messages, ...(linked ? { signed: true } : {}), ...(cap > 0 ? { max_tokens: Math.floor(cap) } : {}) }) });
   let now = lay(all ? SITE_PARTS : LARGEST), r = await ask(now.messages);
   // Files longer than the site carries: the parts closest to the question go. A box has one size and the site another, so
   // it can take a second look; nothing was sealed and nothing sent before it fits.
@@ -132,11 +137,11 @@ export async function paidByCall(name: string, a: Json, router: string, fetchFn:
     now = lay(room);
     r = await ask(now.messages);
   }
-  const j = (await r.json()) as { model?: string; choices?: { message?: { content?: string }; finish_reason?: string }[]; usage?: { completion_tokens?: number }; error?: { message?: string } };
+  const j = (await r.json()) as { model?: string; signed?: unknown; choices?: { message?: { content?: string }; finish_reason?: string }[]; usage?: { completion_tokens?: number }; error?: { message?: string } };
   if (!r.ok) return say(`no answer: ${j.error?.message ?? r.status}${mine.line}`, true);
   const back = veiled?.back ?? ((t: string) => t), one = j.choices?.[0], own = one?.message?.content?.trim() ?? '', answer = all ? all.answer(own) : back(own), out = one?.finish_reason === 'length';
   const cut = out ? `\n— the answer reached its cap${j.usage?.completion_tokens ? ` of ${j.usage.completion_tokens} tokens` : ''} and stops there` : '';
-  return say(`${answer || (out ? '(no answer: the model used its whole cap before it wrote one. A reasoning model thinks first and that counts)' : '(the model returned an empty answer)')}\n\n${carriedLines(r, j.model, host)}${all ? all.under(own) : `${foundIn(read)}${sumsIn(answer, read, String(a.prompt))}${back(quotesIn(own, whole, asked))}`}${now.parts.map((p) => `\n— ${back(p)}`).join('')}${cut}${mine.line}${kept ? kept.line(!!shelf) : ''}`);
+  return say(`${answer || (out ? '(no answer: the model used its whole cap before it wrote one. A reasoning model thinks first and that counts)' : '(the model returned an empty answer)')}\n\n${carriedLines(r, j.model, host)}${all ? all.under(own) : `${foundIn(read)}${sumsIn(answer, read, String(a.prompt))}${back(quotesIn(own, whole, asked))}`}${now.parts.map((p) => `\n— ${back(p)}`).join('')}${cut}${linked && answer ? await linkLine(r.headers, [j.model], prompt, one?.message?.content ?? '', j.signed, now.messages) : ''}${mine.line}${kept ? kept.line(!!shelf) : ''}`);
 }
 
 export const asksFiles = (a: Json) => a.files !== undefined || a.lines !== undefined || a.was !== undefined;

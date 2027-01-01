@@ -2,11 +2,12 @@
 // the site named with --paid-by, locked, and draws the link as a code; `orrery ask --talk <link>` fetches one that a browser left (moved.ts).
 import { accessSync, constants, existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { answerIn, goesOn } from './answerlink.ts';
 import { stoodIn } from './findprivate.ts';
 import { ed25519Verify } from './keys.ts';
 import { fetched, GO, leave, linkOf, secretIn, USED } from './moved.ts';
 import { notesIn, type Note } from './notes.ts';
-import { withFitting } from './signedtalk.ts';
+import { vouched, withFitting, type Listed } from './signedtalk.ts';
 import { isTalk, talkName, talkOf, talkText, type Talk } from './talk.ts';
 
 /** Why a talk can't go on on the page, known before anything leaves. */
@@ -41,9 +42,26 @@ export async function fromDevice({ site, secret }: { site: string; secret: strin
   const notes = notesIn(text);
   if (notes) return { notes };
   if (!isTalk(text) || !talkOf(text)) throw new Error('what came with that link is neither a talk nor notes, so nothing was kept');
+  return { talk: inNew(folder, text, now) };
+}
+
+/** Keeps a talk that came here in a new file, for its owner alone, and gives the name. */
+function inNew(folder: string, text: string, now: Date): string {
   const plain = talkName(now);
   let name = plain;
   for (let i = 2; existsSync(join(folder, name)); i++) name = plain.replace(/(\.txt)$/, `-${i}$1`);
   writeFileSync(join(folder, name), text, { mode: 0o600, flag: 'wx' });
-  return { talk: name };
+  return name;
+}
+
+/** An answer somebody sent as a link (sending.ts), kept here to go on from. Null for anything else that was typed. Only what
+ * is signed by a computer listed on Solana, word for word, is kept: the next question would take the words along. */
+export async function fromSomebody(typed: string | undefined, folder: string, listed: (address: string) => Promise<Listed>, now = new Date()): Promise<string | null> {
+  const end = /^https?:\/\/[^#\s]+(#answer=.*)$/.exec(typed?.trim() ?? '')?.[1];
+  if (!end) return null;
+  try { accessSync(folder, constants.W_OK); } catch { throw new Error(`nothing may be written in ${folder}, and the talk has to be kept in a file to go on with. Go to another folder first`); }
+  if ((await answerIn(end))?.names) throw new Error('the computer that answered read stand-ins for the names in that talk, and the next question would take the real ones along. Ask a new question, without the link');
+  const talk = await goesOn(end, (t) => vouched(t, listed, ed25519Verify, stoodIn(t)));
+  if (!talk) throw new Error("that link can\u2019t be gone on from: part of it was lost, a word was changed, or nobody listed on Solana signed it. orrery verify '<link>' says which");
+  return inNew(folder, talkText(talk, 'kept by orrery ask'), now);
 }

@@ -45,7 +45,9 @@ export const OPENAPI = {
         description: `${ASKS.questions} questions every ${ASKS.minutes} minutes from one address are free. After them the answer is 402 with the price in the PAYMENT-REQUIRED header (x402 version 2, scheme exact, USDC on Solana). Sign the transfer and send the same box again with PAYMENT-SIGNATURE. The transfer goes to Solana once the answer has begun; no answer, no charge. A question may be ${LONGEST.question / 1024} KB long and an answer ${LONGEST.answer.toLocaleString('en-US')} tokens.`,
         security: [],
         'x-payment-info': { price: { mode: 'fixed', currency: 'USD', amount: PAID_USD.slice(1) }, protocols: [{ x402: {} }] },
-        requestBody: { required: true, content: { 'application/json': { schema: { oneOf: [
+        // Services that list paid doors send the example, and look for the 402 and the price in it.
+        requestBody: { required: true, content: { 'application/json': { example: {}, schema: { oneOf: [
+          { title: 'Ask what an answer costs', type: 'object', description: 'Nothing in it. The answer is 402 with the price, and nothing is asked or charged', maxProperties: 0 },
           { title: 'Ask who to seal to', type: 'object', properties: { to: { type: ['string', 'null'], description: 'A model from GET /api/try, or null for whoever is next' } }, required: ['to'] },
           { title: 'Ask', type: 'object', properties: { sealed: {
             type: 'object',
@@ -56,7 +58,7 @@ export const OPENAPI = {
         responses: {
           200: { description: 'The nodes to seal to, or the answer as it is written: boxes that only the asker opens', content: { 'application/json': { schema: { type: 'object', properties: { nodes: { type: 'array', items: { type: 'object' } } } } }, 'application/x-ndjson': { schema: { type: 'string' } } } },
           400: inJson('Not a sealed question, or a model nobody serves right now'),
-          402: { ...inJson('The free questions are used up. What an answer costs is in the header'), headers: { 'PAYMENT-REQUIRED': { description: 'x402 version 2, base64', schema: { type: 'string' } } } },
+          402: { ...inJson('The free questions are used up, or there was no question in the request. What an answer costs is in the header'), headers: { 'PAYMENT-REQUIRED': { description: 'x402 version 2, base64', schema: { type: 'string' } } } },
           429: inJson('Too many questions from one address. Retry-After says when to come back'),
           503: inJson('Nobody can answer right now. Nothing was charged'),
         },

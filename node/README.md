@@ -93,6 +93,14 @@ npx -y orrery-node ask --paid-by orrerynode.com --talk boss.txt --phone
 
 The talk is locked on your computer first. orrerynode.com holds the box for up to ten minutes and has no key to it: the key is in the link alone, and the link works once. It goes the other way too. Under an answer on [orrerynode.com/try](https://orrerynode.com/try), "Continue on another device" gives such a link, and `orrery ask --paid-by orrerynode.com --talk '<the link>'` keeps the talk in a file on your computer and goes on with it.
 
+An answer can go to somebody else as a link:
+
+```bash
+npx -y orrery-node ask --paid-by orrerynode.com --link "Can you see the Great Wall from the Moon?"
+```
+
+The question, the answer and its signature are in the link itself, which is made on your computer. They stand after the `#`, which a browser doesn't send, so orrerynode.com, where it opens, never gets them. Whoever opens it sees which computer signed the answer and that not a word was changed, and nothing of it when one was. `--talk boss.txt --link` makes one of a talk you kept and asks nobody, and `/link` does it after an answer in a conversation. Your notes never go into one, and an answer about a file gets none: send the file the talk is kept in. An answer somebody sent you goes on in your terminal with `orrery ask --paid-by orrerynode.com --talk '<the link>' "<your question>"`, as long as its signature holds. Whoever has a link can read it, and so can the app you send it with.
+
 The computer that answers signs its words, with the key in its listing on Solana, and the file keeps the signature. A node on an older version than 1.23.0 does not sign yet. So whoever gets the file from you can see whether an answer is still what that computer said, and needs nobody's word for it:
 
 ```bash
@@ -368,6 +376,8 @@ claude mcp add orrery -- npx -y orrery-node mcp --paid-by orrerynode.com --files
 The agent gets three tools. `ask` seals a question on your computer to the node that answers, and the site named with `--paid-by` carries the box and pays: no wallet, no key, no router. `models` lists what that site pays for. `files` lists the folder you named, names and sizes only. When the agent puts a name into `ask`, your computer reads that file and seals it into the question, so the agent gets the answer and never sees the file. It does see its own question and whatever the answer says. The node that answers reads the file, and is not told who asked.
 
 Nothing outside the folder is read, and nothing whose name starts with a dot. A text file is read as it is; the words of a PDF and of a Word file are too, on your computer, and a scan or a locked PDF is refused with the reason. An email saved as an `.eml` file is read too: who sent it, its words, and what your computer finds out from the addresses in it, such as a link that reads one address and opens another. A question with its file is as long as the site carries (16,384 bytes on orrerynode.com, 4,096 on a desk unless its owner raised that). The parts of a longer file closest to the question go, and the agent is told how much of it that was; it can also name a part itself with `lines`. It can ask about a contract that came back changed: it names the version before in `was`, your computer finds the words that were taken out and put in, and the model reads them on top of the newer version. Leave `--files` out and the agent just asks. `--invite` and `--pay <keypair.json>` work as they do for `orrery router --paid-by`.
+
+An agent can pass an answer on, too. `link: true` in `ask` gives it a link with the question, the answer and the signature of the computer that answered in it, for a pull request, a ticket or a message. Whoever opens it on orrerynode.com/answer sees whether a word was changed, and `orrery verify '<the link>'` checks it in a terminal. Your notes stay out of it, and a question about a file, a folder or a page gets none.
 
 The agent can ask about everything in that folder at once, without knowing which file says it: it puts `.` in `folder`, or the name of a folder inside it. Your computer reads and searches every paper in there, up to two thousand, and only the parts closest to the question are sealed and sent, each file under a number. The answer the agent gets names the files each thing is from, so it can go on with one of them. Under it stands how many files were searched, which ones parts went from, which could not be read, and which amounts, quotes and dates in the answer are not in them. What was read stays in the memory of the server while it runs and is written nowhere.
 

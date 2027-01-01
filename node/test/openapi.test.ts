@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { ASKS, PAID_USD } from '../../web/src/lib/free.ts';
 import { LLMS_TXT } from '../../web/src/lib/llms.ts';
 import { BUY_MANY, BUY_ONE, OPENAPI } from '../../web/src/lib/openapi.ts';
+import { priceFor } from '../../web/src/lib/paiddesk.ts';
 import { LONGEST, readSealed } from '../../web/src/lib/passon.ts';
 import { PAYMENT_HEADER, PRICE_HEADER } from '../src/x402.ts';
 
@@ -35,7 +36,7 @@ describe('openapi.json', () => {
     assert.ok(PRICE_HEADER.toUpperCase() in OPENAPI.paths['/api/try'].post.responses[402].headers);
   });
   it('describes the box the site reads: every field it needs, and none it would turn away', () => {
-    const shape = OPENAPI.paths['/api/try'].post.requestBody.content['application/json'].schema.oneOf[1] as unknown as { properties: { sealed: { properties: object; required: string[] } } }, { properties, required } = shape.properties.sealed;
+    const shape = OPENAPI.paths['/api/try'].post.requestBody.content['application/json'].schema.oneOf.find((o) => o.title === 'Ask') as unknown as { properties: { sealed: { properties: object; required: string[] } } }, { properties, required } = shape.properties.sealed;
     const b64 = (n: number) => Buffer.alloc(n, 7).toString('base64'), sizes = [4_096, 8_192, 16_384, 32_768].flatMap((n) => [n, n + 16, n + 28, n + 32]);
     const box = sizes.map(b64).find((x) => readSealed({ to: 'a', model: 'm', epk: b64(32), box: x }));
     assert.ok(box, 'a box of a size the site takes');
@@ -43,6 +44,17 @@ describe('openapi.json', () => {
     assert.deepEqual(Object.keys(properties).sort(), Object.keys(whole).sort());
     assert.deepEqual(readSealed(whole), whole);
     for (const k of Object.keys(whole)) assert.equal(readSealed(Object.fromEntries(Object.entries(whole).filter(([n]) => n !== k))) === null, required.includes(k), k);
+  });
+  it('shows the request that is told the price first, which is what a list of paid services sends', async () => {
+    const body = OPENAPI.paths['/api/try'].post.requestBody.content['application/json'], sent: unknown[] = [];
+    assert.deepEqual(body.example, {});
+    assert.deepEqual([body.schema.oneOf[0].title, 'required' in body.schema.oneOf[0], body.schema.oneOf.slice(1).every((o) => 'required' in o && !!o.required?.length)], ['Ask what an answer costs', false, true]);
+    const tag = Buffer.from(JSON.stringify({ x402Version: 2, resource: { url: 'http://desk' }, accepts: [] })).toString('base64');
+    const r = await priceFor(new URL('http://desk/api/try'), body.example, { payment: null, visitor: 'x', at: 'https://orrerynode.com/api/try' }, async (_, init) => {
+      sent.push(init.body);
+      return Response.json({ error: 'It costs.' }, { status: 402, headers: { [PRICE_HEADER]: tag } });
+    });
+    assert.deepEqual([r?.status, sent], [402, ['{}']]);
   });
   it('gives the commands the docs give, and is named where an assistant reads', () => {
     const docs = read('app/docs/page.tsx');

@@ -321,6 +321,9 @@ export function createDesk(till: Till, rules: DeskRules, now: () => number = Dat
         return json(200, { nodes: await sealable(till, { model, models: rules.models, keys, ...(only ? { only } : {}), ...(Array.isArray(body.not) ? { not: body.not } : {}), nowMs: now(), bytes }), longest });
       }
 
+      const unpaid = async (error: string) => json(402, { error }, { [PRICE_HEADER]: toHeader(await rules.charge!.tag(url.href, error)) }), price = `An answer here costs $${costs} in USDC on Solana, paid with x402.`;
+      // Whoever keeps a list of paid services sends nothing and looks for a price. A payment with no question is left alone.
+      if (rules.charge && !Object.keys(body).length) return req.headers.get(PAYMENT_HEADER) ? json(400, { error: 'There was no question in this. Nothing was charged.' }) : unpaid(`There was no question in this. ${price}`);
       const s = readSealed(body.sealed, longest.question);
       if (!s) return json(400, { error: 'That is not a sealed question.' });
       if (rules.models.length && !rules.models.includes(s.model)) return json(400, { error: 'This desk does not pay for that model.' });
@@ -332,7 +335,6 @@ export function createDesk(till: Till, rules: DeskRules, now: () => number = Dat
       if (!holds && mine.length >= rules.perVisitor) return json(429, { error: `This desk pays for ${rules.perVisitor} questions an hour from one ${name === null ? 'visitor' : 'person'}. Try again later.` });
       if (silent.length >= (rules.charge || holds ? NOTHING : 2 * rules.perVisitor)) return json(429, { error: 'Too many of your questions went unanswered. Try again in an hour.' });
       if (waiting.length >= WAITING) return json(503, { error: 'Many people are asking right now. Try again in a minute.' });
-      const unpaid = async (error: string) => json(402, { error }, { [PRICE_HEADER]: toHeader(await rules.charge!.tag(url.href, error)) });
       // A pass is used up here and given back when no answer comes. The desk cannot tell whose it is.
       if (holds && recent(strange, who).length >= STRANGE) return json(429, { error: `Too many ${inAdvance ? 'used answers of keys' : 'used passes'} from this address. Try again in an hour.` });
       if (inAdvance ? !(await prepaid.take(body.pass)) : holds && !(await holders!.take(body.pass))) {
@@ -342,7 +344,7 @@ export function createDesk(till: Till, rules: DeskRules, now: () => number = Dat
       let payment: Payment | null = null;
       if (rules.charge && !holds) {
         const given = req.headers.get(PAYMENT_HEADER);
-        if (!given) return unpaid(`An answer here costs $${costs} in USDC on Solana, paid with x402.`);
+        if (!given) return unpaid(price);
         const taken = rules.charge.take(given);
         if (typeof taken === 'string') return unpaid(`${taken[0].toUpperCase()}${taken.slice(1)}.`);
         payment = taken;

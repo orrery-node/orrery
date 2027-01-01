@@ -16,6 +16,7 @@ import { SaveAnswer } from './SavePicture';
 import Asked from './Asked';
 import MoveTalk from './MoveTalk';
 import SaveTalk from './SaveTalk';
+import SendAnswer from './SendAnswer';
 import { Stays, useTalks } from './Talks';
 import Vouched from './Vouched';
 import { useAsk } from './useAsk';
@@ -111,7 +112,7 @@ export default function AskBar() {
               </p>
               <Link href="/run" className="pill pill--gray">Get paid like this</Link>
               <a className="ghost" href={shareSealed(paid.outside)} title={SHARE_LEAVES_OUT} target="_blank" rel="noopener noreferrer">Share</a>
-              <div className="saves"><SaveAnswer run={run!} /><SaveTalk run={run!} /><MoveTalk run={run!} /></div>
+              <div className="saves"><SaveAnswer run={run!} /><SendAnswer run={run!} /><SaveTalk run={run!} /><MoveTalk run={run!} /></div>
               <Stays talks={talks} at="after" />
             </div>
           )}
