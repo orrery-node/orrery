@@ -7,10 +7,11 @@ import { closest } from './closest.ts';
 import { textIn } from './plain.ts';
 import { apart, firmOf, withJob } from './jobad.ts';
 import { labsIn, labsText, type Labs } from './labs.ts';
-import { BILL_ABOUT, BILL_QUESTIONS, CHAT_QUESTIONS, FILE_QUESTIONS, JOB_QUESTIONS, LAB_QUESTIONS, MAIL_QUESTIONS, PAGE_QUESTIONS, PAST_QUESTIONS, QUESTIONS, RESUME_QUESTIONS, RESUME_WHOLE, RHYTHM_QUESTIONS, STATEMENT_ABOUT, STATEMENT_QUESTIONS, TALK_QUESTIONS, VERSION_QUESTIONS } from './questions.ts';
+import { BILL_ABOUT, BILL_QUESTIONS, CHAT_QUESTIONS, FILE_QUESTIONS, JOB_QUESTIONS, LAB_QUESTIONS, MAIL_QUESTIONS, PAGE_QUESTIONS, PAST_QUESTIONS, QUESTIONS, RESUME_QUESTIONS, RESUME_WHOLE, RHYTHM_QUESTIONS, SECRET_QUESTIONS, STATEMENT_ABOUT, STATEMENT_QUESTIONS, TALK_QUESTIONS, VERSION_QUESTIONS } from './questions.ts';
 import { endOf, isPast } from './past.ts';
 import { employersIn, ITSELF, resumeIn, resumeText, type Resume } from './resume.ts';
 import { COUNTED, latest, rhythmIn, rhythmText, type Rhythm } from './rhythm.ts';
+import { isKeyed, isRing, keyedParts, keysIn, masked, taken, type KeyIn } from './keysin.ts';
 import { LINES, statementIn, statementText, type Statement } from './statement.ts';
 import { standIns, staying, veil, type Hidden } from './veil.ts';
 import type { Compared } from './versions.ts';
@@ -31,7 +32,7 @@ export const PASTED = 'Pasted text';
 export const ALL = 'Talks I had with a private AI and kept, the newest first.';
 export const isAll = (file: Pick<Attached, 'text'> | null | undefined): boolean => !!file?.text.startsWith(ALL);
 /** Talks with an AI, whichever: gone through as what they are, whatever papers were spoken of in them. */
-const isTalked = (file: Pick<Attached, 'text'>): boolean => isAll(file) || isPast(file);
+const isTalked = (file: Pick<Attached, 'text'>): boolean => isAll(file) || isPast(file) || isKeyed(file);
 
 const MOST_FILE = 40_000_000, MOST_TEXT = 1_000_000, OTHER = 'isn\u2019t a kind of file that can be read here';
 const head = (b: Uint8Array) => String.fromCharCode(...b.subarray(0, 1024));
@@ -67,8 +68,9 @@ export function attachWords(name: string, words: string): Attached {
 const left = new WeakMap<Attached, Attached>();
 /** The file as it leaves this computer: stand-ins where names and numbers were, and no list of what they stand for. */
 export function leaving(file: Attached): Attached {
-  const has = left.get(file);
+  const has = left.get(file), bare = file.hidden ? keysOut(file) : file;
   if (has) return has;
+  if (bare !== file) return leaving(bare);
   const { hidden, pair, photo, ...plain } = file, l = labsOf(file), b = l ? null : billOf(file), s = l || b ? null : statementOf(file), r = l || b || s ? null : resumeOf(file), h = rhythmOf(file), of = (t: string) => veil(t, staying(hidden));
   const out: Attached = b ? { ...plain, text: of(chargesText(b)), bill: of(chargesText(b)), bills: BILL_ABOUT.map((x) => of(chargesText(b, x))) } : l ? { ...plain, text: of(labsText(l)), labs: of(labsText(l)) } : r ? { ...plain, text: of(r.body), resume: of(resumeText(r)) } : h ? { ...plain, text: of(file.text), rhythm: of(rhythmText(h)) } : { ...plain, text: of(file.text), ...(s ? { list: of(statementText(s)), lists: STATEMENT_ABOUT.map((x) => of(statementText(s, x))) } : {}) };
   left.set(file, out);
@@ -121,6 +123,37 @@ export function rhythmOf(file: Attached): Rhythm | null {
   beats.set(file, h);
   return h;
 }
+const ringed = new WeakMap<Attached, KeyIn[] | null>();
+/** The keys in a config, a log or a piece of code, and what each of them opens (lib/keysin). */
+export function keysOf(file: Attached): KeyIn[] | null {
+  const has = ringed.get(file), k = has === undefined ? (file.chat || file.mail || file.page || file.twice || file.row || file.into || file.folder || file.photo || file.resume || file.list || file.labs || file.bill || isTalked(file) || labsOf(file) || billOf(file) || statementOf(file) || resumeOf(file) ? [] : keysIn(file.text)) : has;
+  const ring = k && isRing(k) ? k : null;
+  ringed.set(file, ring);
+  return ring;
+}
+/** The same file with every key in it kept back, in the order they stand there, and the computers their passwords are for. Nobody
+ * can choose to send a key that is known for one. */
+export function keysToo<T extends Attached>(file: T): T {
+  const ring = keysOf(file);
+  if (!ring) return file;
+  const words = ring.map((k) => k.word), had = file.hidden ?? [], done = new Set(had.flatMap((h) => (h.kind === 'key' && /^<.*>$/.test(h.show) ? h.words : [])));
+  if (words.every((w) => done.has(w))) return file;
+  const have = had.filter((h) => !h.words.some((w) => words.some((k) => w === k || w.includes(k) || k.includes(w))));
+  const keys = [...ring].sort((a, b) => a.spots[0] - b.spots[0]).map((k) => ({ kind: 'key' as const, show: k.name ? `<${k.name}>` : `<${masked(k)}>`, words: [k.word], ...(k.sure ? { never: true as const } : {}) }));
+  const hosts = [...new Set(ring.flatMap((k) => (k.host ? [k.host] : [])))].filter((h) => !have.some((x) => x.words.includes(h)));
+  return { ...file, hidden: standIns([...keys, ...hosts.map((h) => ({ kind: 'ip' as const, show: h, words: [h] }))], file.text, have) };
+}
+const out = new WeakMap<Attached, Attached>();
+/** The same file once a question takes it along: its keys are gone from it, and what each of them opens stands on top. A talk that is
+ * saved has this one in it, so the keys are in no copy of it either. */
+export function keysOut<T extends Attached>(file: T): T {
+  const has = out.get(file) as T | undefined, ring = has ? null : keysOf(file);
+  if (has || !ring) return has ?? file;
+  const here = keysToo(file).hidden!, by = new Map(here.flatMap((h) => (h.kind === 'key' && (!h.go || h.never) ? h.words.map((w) => [w, h.as] as const) : [])));
+  const bare = { ...file, text: taken(file.text, ring, (k) => by.get(k.word) ?? null), hidden: here.map((h) => (ring.some((k) => h.as === by.get(k.word)) ? { ...h, words: [h.as] } : h)) };
+  out.set(file, bare);
+  return bare;
+}
 /** A résumé with everybody in it kept back whom its own lines name as an employer, beside what was found in it already. */
 export function employersToo<T extends Attached>(file: T): T {
   const r = resumeOf(file), firms = r ? [...employersIn(r), ...firmOf(apart(file.text).job ?? '')] : [];
@@ -145,7 +178,7 @@ export function questionsFor(file?: Attached | null, mail = false): readonly str
   if (billOf(file)) return BILL_QUESTIONS;
   const r = resumeOf(file);
   if (r) return r.job ? JOB_QUESTIONS : r.gaps.length ? RESUME_QUESTIONS : RESUME_WHOLE;
-  return file.page ? PAGE_QUESTIONS : file.chat ? (rhythmOf(file) ? RHYTHM_QUESTIONS : CHAT_QUESTIONS) : file.mail || mail ? MAIL_QUESTIONS : file.twice ? VERSION_QUESTIONS : statementOf(file) ? STATEMENT_QUESTIONS : FILE_QUESTIONS;
+  return file.page ? PAGE_QUESTIONS : file.chat ? (rhythmOf(file) ? RHYTHM_QUESTIONS : CHAT_QUESTIONS) : file.mail || mail ? MAIL_QUESTIONS : file.twice ? VERSION_QUESTIONS : statementOf(file) ? STATEMENT_QUESTIONS : keysOf(file) || isKeyed(file) ? SECRET_QUESTIONS : FILE_QUESTIONS;
 }
 
 export const isLong = (file: Attached): boolean => new TextEncoder().encode(JSON.stringify(file.text)).length > FILE_BYTES;
@@ -187,7 +220,12 @@ export function partFor(question: string, file: Attached): string {
     const end = latest(file.text, Math.floor(left / 2));
     return top + closest(file.text.slice(0, file.text.length - end.length), question, left - size(end)) + '\n' + end;
   }
+  // Which keys were in it, and what each opens, goes with every question about it. The keys themselves are not in there.
   if (!isLong(file)) return file.text;
+  if (isKeyed(file)) {
+    const { top, body } = keyedParts(file.text);
+    return top + closest(body, question, FILE_BYTES - new TextEncoder().encode(JSON.stringify(top)).length);
+  }
   // Of a long talk with another AI the end goes, and for a question of somebody's own half of that is what comes closest to it.
   if (isPast(file)) {
     const size = (t: string) => new TextEncoder().encode(JSON.stringify(t)).length, at = file.text.indexOf('\n\n') + 2, top = file.text.slice(0, at), body = file.text.slice(at), left = FILE_BYTES - size(top);

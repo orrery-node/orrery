@@ -2,6 +2,7 @@
 // what comes back. The words are in the clear in two places only, this page and that node.
 import { FOLDER_NOTE } from './folder.ts';
 import { type Attached, isAll, isLong, leaving, statementOf, withFile } from './attach.ts';
+import { isKeyed } from './keysin.ts';
 import { LEFT_OUT } from './closest.ts';
 import { ORRERY_FACTS } from './facts.ts';
 import type { Fact } from './itself.ts';
@@ -45,6 +46,8 @@ const ABOUT_A_BILL = 'Answer plainly in under 200 words, from the charges that c
 const ABOUT_A_CHAT = 'Answer plainly in under 150 words, like a friend who has read the whole chat and isn\u2019t on anybody\u2019s side yet. The counts on top were made from the times of its messages: use them as they stand, and never count yourself. Quote the line you mean, with who wrote it. Say what speaks for each of them. You don\u2019t know which of them is asking, so call everybody by the name that stands there.';
 /** Somebody about to be read by whoever hires. What a gap was for is theirs to say, and nobody else can know it. */
 const ABOUT_A_RESUME = 'Answer plainly in under 170 words, the way somebody who hires would put it to a friend, from the résumé that comes with the question. The gaps and the lengths of time on top of it were counted from its dates: use them as they stand. Quote the line you mean. Say nothing about the person that is not in it, and leave a blank where only they know. When a job stands under it, hold one against the other, and never give them a skill or a year that the r\u00e9sum\u00e9 doesn\u2019t.';
+/** Somebody whose keys got out, or may have. Which ones there are was worked out on their own computer, from how a key looks. */
+const ABOUT_KEYS = 'Answer plainly in under 170 words, the way somebody who looks after servers would tell a friend, from the file that comes with the question. The keys were taken out of it before it reached you, and the list on top says what each one was: use it as it stands, call a key by the name it has in the file, and never make one up. Nobody has tried whether they still work. Money and whole databases come first, and a key is changed at the place that gave it out, not by deleting the line.';
 /** One file of several, and what comes back is a row of a table (lib/rows). The question says how. */
 const ABOUT_A_ROW = 'Read the text that comes with the question and fill in what the question asks for, from that text alone.';
 /** Several files, and the answer says which of them each thing is from. */
@@ -74,7 +77,7 @@ const keptBack = (before: Turn[], file?: Attached | null): Hidden[] => staying((
 const requestFor = (model: string, turns: Turn[], file: Attached | null, asked: string, as?: string) => ({
   // A translation is written down, not worked out: a model left to itself drafts all of it in its head first, and that counts.
   model, stream: true, max_tokens: PRESS_OUT, ...(file?.into ? { reasoning_effort: 'low' as const } : {}), ...thinking(model), signed: true, apart: APART, ...(file || turns.some((t) => t.file) ? {} : { alike: 1 }),
-  messages: [{ role: 'system', content: file || turns.some((t) => t.file) ? `${[file, ...turns.map((t) => t.file)].some(isAll) ? ABOUT_TALKS : file?.folder ? ABOUT_A_FOLDER : file?.into ? TRANSLATES(file.into) : file?.row ? ABOUT_A_ROW : [file, ...turns.map((t) => t.file)].some((f) => f?.labs) ? ABOUT_LABS : [file, ...turns.map((t) => t.file)].some((f) => f?.bill) ? ABOUT_A_BILL : [file, ...turns.map((t) => t.file)].some((f) => f?.resume) ? ABOUT_A_RESUME : [file, ...turns.map((t) => t.file)].some((f) => f?.rhythm) ? ABOUT_A_CHAT : ABOUT_A_FILE}${file?.mail || turns.some((t) => t.file?.mail) ? A_LETTER : ''}${file?.page || turns.some((t) => t.file?.page) ? A_PAGE : ''}${file && !file.folder && isLong(file) && !(file.list || statementOf(file)) ? IN_PARTS : ''}${as ? STANDING(as) : ''}` : ORRERY_FACTS }, ...turns.flatMap((t) => [{ role: 'user', content: withFile(t.q, t.file) }, { role: 'assistant', content: t.a }]), { role: 'user', content: asked }],
+  messages: [{ role: 'system', content: file || turns.some((t) => t.file) ? `${[file, ...turns.map((t) => t.file)].some(isAll) ? ABOUT_TALKS : file?.folder ? ABOUT_A_FOLDER : file?.into ? TRANSLATES(file.into) : file?.row ? ABOUT_A_ROW : [file, ...turns.map((t) => t.file)].some((f) => f?.labs) ? ABOUT_LABS : [file, ...turns.map((t) => t.file)].some((f) => f?.bill) ? ABOUT_A_BILL : [file, ...turns.map((t) => t.file)].some((f) => f?.resume) ? ABOUT_A_RESUME : [file, ...turns.map((t) => t.file)].some((f) => f?.rhythm) ? ABOUT_A_CHAT : [file, ...turns.map((t) => t.file)].some(isKeyed) ? ABOUT_KEYS : ABOUT_A_FILE}${file?.mail || turns.some((t) => t.file?.mail) ? A_LETTER : ''}${file?.page || turns.some((t) => t.file?.page) ? A_PAGE : ''}${file && !file.folder && isLong(file) && !(file.list || statementOf(file)) ? IN_PARTS : ''}${as ? STANDING(as) : ''}` : ORRERY_FACTS }, ...turns.flatMap((t) => [{ role: 'user', content: withFile(t.q, t.file) }, { role: 'assistant', content: t.a }]), { role: 'user', content: asked }],
 });
 
 /** The question with what this site says about itself, in so many bytes (lib/itself). Only the newest question brings it. */
@@ -127,6 +130,8 @@ export async function askSealed(question: string, model: string | null, on: (e: 
   const back = keptBack(past?.turns ?? [], file);
   // The list of words it knows comes with every question, so that what a browser loads says nothing of this one.
   (await import('./walletkey.ts')).holdWallet([veil(question, back), ...(file ? [leaving(file).text] : []), ...(past?.turns ?? []).flatMap((t) => [veil(t.q, back), veil(t.a, back), ...(t.file ? [leaving(t.file).text] : [])])]);
+  // Nor is a key somebody typed into the question. Out of a file they were taken before.
+  (await import('./keysin.ts')).holdKeys(question);
   // Both come with every question, whatever it is about, so that what a browser loads says nothing of it.
   const long = !!file || !!past?.turns.some((t) => t.file), [{ sealTo, QUESTION_BYTES, LONG_BYTES }, { factsFor, pagesOf, withFacts }] = await Promise.all([import('./sealbox.ts'), import('./itself.ts')]);
   const facts: Fact[] = long ? [] : (lines?.pick ?? factsFor)(askedOf(question).q, past?.turns.map((t) => askedOf(t.q).q)), about: About | null = facts.length ? (q, most) => withFacts(q, facts, most, lines) : null;

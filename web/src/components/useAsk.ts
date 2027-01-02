@@ -5,7 +5,7 @@ import { Alone, askSealed, Said, type Lines, type OpensAWallet, type Past } from
 import { PassBook, type Kept } from '@/lib/holderpass';
 import { LISTS, type AtHand } from '@/lib/allowance';
 import { KeyBook, THOUGHT } from '@/lib/keyask';
-import { attachWords, beside as jobBeside, employersToo, isAll, PASTE_CHARS, PASTED, type Attached } from '@/lib/attach';
+import { attachWords, beside as jobBeside, employersToo, isAll, keysOut, keysToo, PASTE_CHARS, PASTED, type Attached } from '@/lib/attach';
 import type { Carried } from '@/lib/carry';
 import type { Page } from '@/lib/itself';
 import type { Paid, Sealing } from '@/lib/live';
@@ -102,7 +102,7 @@ export function useAsk(start: /** An answer that is there already, to go on from
     try {
       const f = await coming((s) => { said = s; });
       if (talkNow.current !== mine) return;
-      setFile(isAll(f) && f.hidden ? f : employersToo((await finder()).keepBack(f, f.pair ? held.current?.hidden : [])));
+      setFile(isAll(f) && f.hidden ? f : keysToo(employersToo((await finder()).keepBack(f, f.pair ? held.current?.hidden : []))));
       setError(said);
     } catch (e) {
       // Somebody who closed a photo has nothing to be told.
@@ -147,7 +147,7 @@ export function useAsk(start: /** An answer that is there already, to go on from
       if (at) {
         // What stayed here the day it was saved stays here, by the same stand-ins.
         const { alsoIn, keepBack } = await finder();
-        at.file = talk.turns.reduce((x, t) => alsoIn(t.q, x), at.file!.hidden ? at.file! : employersToo(keepBack(at.file!)));
+        at.file = talk.turns.reduce((x, t) => alsoIn(t.q, x), at.file!.hidden ? at.file! : keysToo(employersToo(keepBack(at.file!))));
       }
       const { runOfTalk } = await import('@/lib/talkrun'), mine = ++talkNow.current;
       setBusy(false);
@@ -217,7 +217,7 @@ export function useAsk(start: /** An answer that is there already, to go on from
     const was = held.current, now = was && jobBeside(was, job);
     if (!now) return false;
     setMissed(null);
-    setFile(employersToo((await finder()).keepBack(now, was.hidden)));
+    setFile(keysToo(employersToo((await finder()).keepBack(now, was.hidden))));
     return true;
   };
   const turnAround = () => void take(async () => { const p = held.current?.pair; return (p && (await import('@/lib/twice')).versionsOf(p.now, p.was)) || held.current!; });
@@ -299,7 +299,7 @@ export function useAsk(start: /** An answer that is there already, to go on from
     try {
       // A question about a file can name somebody the file does not, and that name stays here with the rest.
       const about = along ?? past?.turns.find((t) => t.file)?.file, now = about && !again ? (await finder()).alsoIn(q, about) : about;
-      if (along) along = now!;
+      if (along) along = keysOut(now!);
       else if (past) past.turns = past.turns.map((t) => (t.file && t.file === about ? { ...t, file: now } : t));
       setRun({ before: past?.turns ?? [], also, q: q.trim(), file: along, asking: null, reading: false, both: false, node: null, text: '', paid: null, vouched: from?.vouched });
       await askSealed(q.trim(), model, (e) => {
@@ -332,7 +332,7 @@ export function useAsk(start: /** An answer that is there already, to go on from
       setError(e instanceof TypeError ? 'The request did not reach the site. Try again in a moment.' : (e as Error).message);
       setRun((x) => from ?? again ?? (x?.text ? x : null));
       if (from && (over || e instanceof Alone)) setAlone(q.trim());
-      const wallet = (e as Error).name === 'OpensAWallet', bare = wallet ? (e as OpensAWallet).rest(q) : null;
+      const wallet = /^(?:OpensAWallet|HasAKey)$/.test((e as Error).name), bare = wallet ? (e as OpensAWallet).rest(q) : null;
       if (bare) setRest([bare, model, from, again, over]);
       if (e instanceof Said && e.status === 429 && !onPage && !keys.current?.using) setDry([q, model, from, again, over]);
       // What the site said no to, it says no to again: five questions in ten minutes, say.

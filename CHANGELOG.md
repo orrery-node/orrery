@@ -6,6 +6,8 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Everyone** · Did a key slip into an AI? Drop the .env, the log or the code on orrerynode.com/secrets. Your browser finds the keys in it with no AI, says what each one opens, which to change first and where, and gives you a copy of the file without them. Ask about the rest and the computer that answers reads [key 1] where a key stood. A saved talk has none of them in it either.
+- **Everyone** · A question with an API key typed into it stops in your browser on every page of orrerynode.com, the way a wallet’s recovery phrase does already: live Stripe keys, AWS, GitHub, OpenAI, Slack and others that are known by their look. One press asks it without the key.
 - **Everyone** · You can set a trap for orrery-node yourself. `npx tsx devtools/trap.ts` in the repo makes a project folder with made-up AWS and Stripe keys, a secret plan and an edit not committed, asks "hi" inside it, and writes down every file the command opens, every program it starts and every byte that leaves: 0 files of the project, no program, one sealed box that says "hi". A test runs it on each change, and a second one sends a nosy program through the same trap to show that it does get caught.
 - **Everyone** · A link you send somebody now shows what’s behind it. Paste orrerynode.com/history, /chat, /resume, /signed, /burn or /uses into a post or a chat and its own picture stands there: the card drawer, the music box, the résumé with the name covered.
 - **Everyone** · Qwen 3.5 and later answer straight away on orrerynode.com. They have a switch for thinking first, and the site now turns it off, so the 1,000 tokens an answer may take all go into the answer.

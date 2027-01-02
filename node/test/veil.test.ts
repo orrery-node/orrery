@@ -231,16 +231,16 @@ describe('the page', () => {
   it('takes no file without looking through it, and says so when it cannot', () => {
     assert.equal(use.match(/setFile\(/g)?.length, 6, 'taken, changed by whoever asks, put beside a job, and let go three times: taken off, after an answer, when a saved talk is opened');
     assert.equal(use.match(/setFile\(null\)/g)?.length, 3);
-    assert.match(use, /alsoIn\(t\.q, x\), at\.file!\.hidden \? at\.file! : employersToo\(keepBack\(at\.file!\)\)\);/, 'the file in a saved talk is looked through as well');
-    assert.match(use, /setFile\(isAll\(f\) && f\.hidden \? f : employersToo\(\(await finder\(\)\)\.keepBack\(f, f\.pair \? held\.current\?\.hidden : \[\]\)\)\);/, 'the talks somebody kept have been looked through already, with the names each of them kept back');
-    assert.match(use, /setFile\(employersToo\(\(await finder\(\)\)\.keepBack\(now, was\.hidden\)\)\);/, 'so is a job put beside a résumé, and what was kept back before stays so');
+    assert.match(use, /alsoIn\(t\.q, x\), at\.file!\.hidden \? at\.file! : keysToo\(employersToo\(keepBack\(at\.file!\)\)\)\);/, 'the file in a saved talk is looked through as well');
+    assert.match(use, /setFile\(isAll\(f\) && f\.hidden \? f : keysToo\(employersToo\(\(await finder\(\)\)\.keepBack\(f, f\.pair \? held\.current\?\.hidden : \[\]\)\)\)\);/, 'the talks somebody kept have been looked through already, with the names each of them kept back');
+    assert.match(use, /setFile\(keysToo\(employersToo\(\(await finder\(\)\)\.keepBack\(now, was\.hidden\)\)\)\);/, 'so is a job put beside a résumé, and what was kept back before stays so');
     assert.match(use, /const addTalks = [\s\S]{0,140}\(await finder\(\)\)\.alsoIn\(words, \{ text: '', hidden: before \}\)\.hidden/, 'in here');
     assert.match(use, /could not load the part that finds names/);
   });
 
   it('says that it can miss some, shows the text as it goes, and lets each of them be changed', () => {
     assert.ok(kept.indexOf('Your browser can miss a name, so look before you ask.') < kept.indexOf('<details'), 'and says it before anybody opens anything');
-    assert.match(kept, /pieces\(some\(statement \? \[.*\$\{file\.text\}`\]\.join\('\\n\\n'\) : resume \? resumeText\(resume\) \+ ITSELF \+ resume\.body : rhythm \? rhythmText\(rhythm\) \+ COUNTED \+ file\.text : file\.text\), staying\(file\.hidden\)\)/);
+    assert.match(kept, /pieces\(some\(statement \? \[.*\$\{file\.text\}`\]\.join\('\\n\\n'\) : resume \? resumeText\(resume\) \+ ITSELF \+ resume\.body : rhythm \? rhythmText\(rhythm\) \+ COUNTED \+ file\.text : keysOut\(file\)\.text\), staying\(keysOut\(file\)\.hidden\)\)/);
     assert.match(kept, /'Keep back' : 'Send it'/);
   });
 
