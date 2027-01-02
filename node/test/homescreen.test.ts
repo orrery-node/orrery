@@ -94,6 +94,15 @@ describe('the page', () => {
     for (const f of rows) assert.match(src(f), /<footer className="foot">[\s\S]*<nav aria-label="Elsewhere">/, f);
     for (const of of ['.foot', '.foot nav']) assert.match(css.split(`\n${of} {`)[1]!.split('}')[0]!, /display: flex;\s*flex-wrap: wrap;/, of);
   });
+  it('on the first page has three questions in reach of a thumb, in one row that is pushed along, and asks no phone to be a node', () => {
+    const bar = src('components/AskBar.tsx'), css = src('app/site.css');
+    assert.match(bar, /<div className="bar__qs">\{\[ABOUT_US, \.\.\.MORE\]\.map\(\(q\) => <button key=\{q\} type="button" disabled=\{off \|\| busy\} onClick=\{\(\) => void first\(q\)\}>/);
+    const phone = css.slice(css.indexOf('.bar__qs {\n    flex: 0 0 100%;')).split('/* A phone')[0]!;
+    assert.match(phone, /overflow-x: auto;/);
+    assert.match(phone, /\.bar__qs button:nth-child\(n\) \{\s*display: block;\s*flex: none;\s*height: 44px;/, 'as tall as a thumb needs');
+    assert.match(css, /\.bar__qs button:nth-child\(n \+ 3\) \{\s*display: none;/, 'two on a computer, where the line beside them leaves no room for more');
+    assert.match(css, /@media \(max-width: 760px\) and \(hover: none\) and \(pointer: coarse\) \{\s*\.pill--node \{\s*display: none;/);
+  });
   it('is one press from both question boxes on a phone, and out of the way in the app and on a computer', () => {
     for (const f of ['components/AskBar.tsx', 'components/TryBox.tsx']) assert.match(src(f), /<Link href="\/app" className="onphone">/, f);
     assert.match(src('app/site.css'), /\.onphone \{\s*display: none;\s*\}\s*@media \(hover: none\) and \(pointer: coarse\) and \(display-mode: browser\)/);
