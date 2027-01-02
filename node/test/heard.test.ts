@@ -49,6 +49,7 @@ describe('who was sent a sentence', () => {
     assert.equal((await got({ body: `{"box":"${noise.toString('base64')}"}` })).state, 'unread');
     assert.equal((await got({ body: noise.toString('base64'), encoding: 'base64' })).state, 'unread');
     assert.equal((await got({ bodySize: 800, method: 'POST' })).state, 'unread', 'a body the browser left out of the file');
+    assert.equal(summed(await heard(har([{ url: 'https://a.example/', body: '{"ok":1}' }]), SAID)).says, 'Nobody got your words');
     assert.equal((await got({ body: '{"id":"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b","ok":true}' })).state, 'none', 'a number for a visit is no place for words');
   });
   it('takes no other sentence for it, and says how much there was of it', async () => {
@@ -83,7 +84,7 @@ describe('the two recordings the page shows', () => {
   it('ours is a real one, holds the sentence nowhere, and called nobody else', async () => {
     const { readFileSync } = await import('node:fs'), file = readFileSync(new URL('../../web/public/orrerynode.har', import.meta.url), 'utf8'), t = await heard(file, SAID);
     assert.equal(t.site, 'orrerynode.com'); assert.deepEqual(t.hosts.map((h) => h.host), ['orrerynode.com']); assert.ok(t.calls > 60);
-    assert.deepEqual([t.hosts[0].got.length, t.hosts[0].unread, state(t.hosts[0], t.words)], [0, 1, 'unread']); assert.equal(summed(t).says, 'Nobody got your words'); assert.equal(t.early, null);
+    assert.deepEqual([t.hosts[0].got.length, t.hosts[0].unread, state(t.hosts[0], t.words)], [0, 1, 'unread']); assert.equal(summed(t).says, 'Your words weren\u2019t found', 'a box is in there that can\u2019t be read, ours or not'); assert.equal(t.early, null);
     assert.ok(!/walrus|umbrellas/i.test(file), 'not even in the file'); assert.match(file, /"sealed\\":\{\\"to/);
     assert.doesNotMatch(file, /serverIPAddress|[Cc]ookie|(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])/, 'no internet address and no cookie is published with it');
   });

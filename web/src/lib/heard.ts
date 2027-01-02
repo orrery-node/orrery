@@ -119,8 +119,10 @@ export async function heard(har: string, sentence: string): Promise<Trail> {
   const time = (e: Entry) => Date.parse(e.startedDateTime ?? ''), all = entries.map(time).filter(Number.isFinite), zero = all.length ? Math.min(...all) : 0;
   const hostOf = (u?: string) => { try { return new URL(u ?? '').hostname.toLowerCase(); } catch { return ''; } };
   const site = hostOf(log?.pages?.[0]?.title) || hostOf(entries.find((e) => e._resourceType === 'document')?.request?.url) || hostOf(entries[0].request!.url), mine = registered(site);
-  const hosts = new Map<string, Host>(); let last = 0;
+  const hosts = new Map<string, Host>(); let last = 0, since = performance.now();
   for (const e of entries) {
+    // A long recording takes seconds to read, and the page stays alive meanwhile.
+    if (performance.now() - since > 40) { await new Promise((r) => setTimeout(r, 0)); since = performance.now(); }
     const r = e.request!, name = hostOf(r.url), at = Number.isFinite(time(e)) ? time(e) - zero : 0; if (!name) continue;
     const own = registered(name) === mine, is = known(name), h = hosts.get(name) ?? { host: name, calls: 0, own, ...(is && !own ? { is } : {}), got: [], unread: 0, mails: [], beats: [] }; hosts.set(name, h); h.calls++; last = Math.max(last, at);
     const sent: { place: Place; what: string | Uint8Array; at: number }[] = [{ place: 'address', what: r.url!, at }];
@@ -159,7 +161,7 @@ export function sentence(random: () => number = () => crypto.getRandomValues(new
 export function summed(t: Trail): { got: Host[]; part: Host[]; dark: Host[]; says: string } {
   const of = (is: Is) => t.hosts.filter((h) => state(h, t.words) === is), got = of('all'), part = of('some'), dark = of('unread'), n = got.length + part.length;
   const others = [...got, ...part].filter((h) => !h.own).length;
-  return { got, part, dark, says: n === 0 ? 'Nobody got your words' : n === 1 && others === 0 ? `Only ${[...got, ...part][0].host} got your words` : `${n} ${n === 1 ? 'address' : 'addresses'} got ${got.length ? '' : 'some of '}your words` };
+  return { got, part, dark, says: n === 0 ? (dark.length ? 'Your words weren\u2019t found' : 'Nobody got your words') : n === 1 && others === 0 ? `Only ${[...got, ...part][0].host} got your words` : `${n} ${n === 1 ? 'address' : 'addresses'} got ${got.length ? '' : 'some of '}your words` };
 }
 const NUM = (n: number) => n.toLocaleString('en-US');
 /** "12 seconds", "1 minute", for how long something took. */

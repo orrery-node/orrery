@@ -43,6 +43,9 @@
 .hrd__early b {
   color: var(--look);
 }
+.hrd__top > .hrd__is[data-dim] {
+  color: var(--fg);
+}
 .hrd__early b {
   font-weight: 500;
 }

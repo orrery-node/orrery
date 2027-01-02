@@ -70,11 +70,11 @@ export default function HeardBox({ ours, said }: { ours: Trail; said: string }) 
         <div className="hrd__top" aria-live="polite">
           {error ? <p className="hrd__no">{error}</p> : trail && s && (
             <>
-              <p className="hrd__is" data-off={got.length > 0 || undefined}>{busy ? 'Reading' : s.says}</p>
+              <p className="hrd__is" data-off={got.length > 0 || undefined} data-dim={(name !== '' && got.length === 0 && s.dark.length > 0) || undefined}>{busy ? 'Reading' : name ? s.says : 'Only a locked box went out'}</p>
               <p>
                 {many(trail.calls, 'call')} in {took(trail.lasted)}, {trail.hosts.length === 1 ? `all to ${trail.hosts[0].host}` : `to ${many(trail.hosts.length, 'address', 'addresses')}`}.
                 {got.length === 0 && s.dark.length === 0 && ' If you typed something else there, put that in below.'}
-                {got.length === 0 && s.dark.length > 0 && (name ? ` ${many(s.dark.length, 'address', 'addresses')} got something that can\u2019t be read from here, packed or locked, so it may have been in there.` : ' What it did get is a box, locked in the browser to the computer that answers.')}
+                {got.length === 0 && s.dark.length > 0 && (name ? ` ${many(s.dark.length, 'address', 'addresses')} got something that can\u2019t be read from here, packed or locked, so it may have been in there.` : ' Your words aren\u2019t in any of them. The box is locked in the browser to the computer that answers, and our site can\u2019t open it.')}
                 {others.length > 0 && got.length > others.length && ` The page you typed it to has to get it, that is how it answers. ${others.length === 1 ? 'The other one doesn\u2019t' : `The other ${others.length} don\u2019t`}.`}
               </p>
               {trail.early && <p className="hrd__early"><b>It left before you sent it.</b> {trail.early.host} had &ldquo;{trail.early.said.trim()}&rdquo; {trail.early.before < 950 ? 'just' : took(trail.early.before)} before the whole of it went.</p>}
