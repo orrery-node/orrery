@@ -5,7 +5,7 @@ import { Mark } from '@/components/Mark';
 import { Arrow, CopyButton, NavGround } from '@/components/parts';
 import { NAME, NPM_URL, REPO_URL, TICKER, X_URL } from '@/brand';
 import { ASK_LINE } from '@/lib/askline';
-import { OTHERS, READ, ROWS } from '@/lib/compare';
+import { FIRST, FIRST_READ, OTHERS, READ, ROWS } from '@/lib/compare';
 import { ONE_LINE } from '@/lib/first-computer';
 import { PAIRS, nameOf } from '@/lib/pairs';
 import '../onchain/onchain.css';
@@ -69,6 +69,22 @@ export default function Compare() {
             </tbody>
           </table>
           <p className="cmp__read">Read in each project’s own documentation on {READ}. Something out of date? <a href={X_URL ?? REPO_URL ?? NPM_URL} target="_blank" rel="noopener noreferrer">Tell us</a> and we read it again.</p>
+        </section>
+
+        <section className="onc__part cmp__first">
+          <h2><span className="lead">Before the first answer.</span> What goes into the tray.</h2>
+          <p>What an AI API wants from you before it says a word. Each line links to the page of theirs it came from, read on {FIRST_READ}.</p>
+          <ol>
+            {FIRST.map((f) => (
+              <li key={f.slug} className={f.from ? undefined : 'cmp__ours'}>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={`/trays/${f.slug}.webp`} alt={`A grey tray for ${f.name}. In it: ${f.says.toLowerCase().replace('usdc', 'USDC')}`} width={960} height={640} loading="lazy" decoding="async" />
+                <h3>{f.name}</h3>
+                <p>{f.from ? <a href={f.from} target="_blank" rel="noopener noreferrer">{f.says}</a> : f.says}</p>
+                {f.then && <p className="cmp__then">{f.then}</p>}
+              </li>
+            ))}
+          </ol>
         </section>
 
         <section className="onc__part">

@@ -115,6 +115,68 @@
 .cmp__read a {
   color: var(--fg-2);
 }
+/* the belt: six pictures without a gap between them, so that the rollers and the rail run through a whole row */
+.cmp__first {
+  max-width: 1440px;
+}
+.cmp__first > p {
+  max-width: 34em;
+  margin-top: 20px;
+  font-size: 17px;
+  line-height: 1.5;
+  color: var(--fg-2);
+}
+.cmp__first ol {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  row-gap: 48px;
+  margin: 48px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.cmp__first img {
+  display: block;
+  width: 100%;
+  height: auto;
+  mask-image: linear-gradient(to bottom, transparent, #000 7%, #000 96%, transparent), linear-gradient(to right, transparent, #000 var(--in, 0%), #000 calc(100% - var(--out, 0%)), transparent);
+  mask-composite: intersect;
+}
+/* a row fades in at its first picture and out at its last one */
+.cmp__first li:nth-child(6n + 1) {
+  --in: 12%;
+}
+.cmp__first li:nth-child(6n) {
+  --out: 12%;
+}
+.cmp__first h3,
+.cmp__first li p {
+  padding-right: 20px;
+}
+.cmp__first h3 {
+  margin-top: 16px;
+  font-size: 18px;
+  font-weight: 500;
+}
+.cmp__first li p {
+  margin-top: 4px;
+  font-size: 15px;
+  line-height: 1.45;
+  color: var(--fg-2);
+}
+.cmp__first li a:hover {
+  color: var(--fg);
+  text-decoration-color: var(--fg-3);
+}
+.cmp__first .cmp__ours h3 {
+  color: var(--green);
+}
+.cmp__first .cmp__ours p {
+  color: var(--fg);
+}
+.cmp__first li .cmp__then,
+.cmp__first .cmp__ours .cmp__then {
+  color: var(--fg-3);
+}
 .cmp__ends {
   margin: 40px 0 0;
   border-top: 1px solid var(--line-2);
@@ -246,6 +308,15 @@
   .cmp__top {
     grid-template-columns: minmax(0, 1fr);
   }
+  .cmp__first ol {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .cmp__first li:nth-child(3n + 1) {
+    --in: 10%;
+  }
+  .cmp__first li:nth-child(3n) {
+    --out: 10%;
+  }
   .cmp__table,
   .cmp__table tbody,
   .cmp__table tr,
@@ -308,6 +379,20 @@
   }
 }
 @media (max-width: 720px) {
+  .cmp__first ol {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: 36px;
+  }
+  .cmp__first li:nth-child(n) {
+    --in: 0%;
+    --out: 0%;
+  }
+  .cmp__first li:nth-child(odd) {
+    --in: 8%;
+  }
+  .cmp__first li:nth-child(even) {
+    --out: 8%;
+  }
   .cmp__ends > div {
     grid-template-columns: minmax(0, 1fr);
   }

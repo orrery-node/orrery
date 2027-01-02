@@ -88,3 +88,16 @@ export const ROWS: Row[] = [
     ],
   },
 ];
+
+/** What an API wants from you before its first answer, in the order of the belt on the page: one picture, `public/trays/<slug>.webp`,
+ *  for each. What lies in which picture, and where, is in src/data/trays.json. Read on FIRST_READ. */
+export const FIRST_READ = '2 January 2027';
+export type First = { slug: string; name: string; says: string; then?: string; from?: string };
+export const FIRST: First[] = [
+  { slug: 'openrouter', name: 'OpenRouter', says: 'An account and a key', then: 'Credits for the paid models', from: 'https://openrouter.ai/docs/faq' },
+  { slug: 'chutes', name: 'Chutes', says: 'An account, a key and prepaid credits', from: `${CHUTES}/help/faq/` },
+  { slug: 'venice', name: 'Venice', says: 'An account and a key, or a wallet with USDC', from: `${VENICE}/guides/integrations/x402-venice-api` },
+  { slug: 'surplus', name: 'Surplus', says: 'An account and a key, or a wallet with USDC', from: `${SURPLUS}/faq` },
+  { slug: 'antseed', name: 'AntSeed', says: 'A card or USDC, no account', from: `${ANTSEED}/faq/` },
+  { slug: 'orrery', name: 'Orrery', says: 'Your question', then: 'Free up to a daily limit. After that, $1 buys a key for 50 answers' },
+];

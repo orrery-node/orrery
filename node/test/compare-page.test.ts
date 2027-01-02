@@ -1,9 +1,9 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { ROUTER_PORT } from '../src/brand.ts';
 import { ASK_FROM, ASK_LINE, FREE_ROUTER } from '../../web/src/lib/askline.ts';
-import { OTHERS, READ, ROWS } from '../../web/src/lib/compare.ts';
+import { FIRST, FIRST_READ, OTHERS, READ, ROWS } from '../../web/src/lib/compare.ts';
 import { HERE, PAIRS, PAIRS_READ, nameOf } from '../../web/src/lib/pairs.ts';
 import { RELEASES } from '../../web/src/data/changelog.ts';
 
@@ -52,6 +52,23 @@ describe('/compare puts five projects side by side', () => {
     assert.equal(ROWS.at(-1)!.asks, 'Hardware enclaves');
     assert.match(page, /Here others are ahead: Venice and Chutes answer from hardware enclaves today/);
     assert.doesNotMatch(page + says, /\b(the only|cheapest|the best|the first (?:project|network))\b/i);
+  });
+
+  it('the trays hold what the words under them say, and the words link to the page they came from', () => {
+    const lie = JSON.parse(read('web/src/data/trays.json')) as Record<string, [string, number, number, number][]>;
+    assert.deepEqual(FIRST.map((f) => f.slug), Object.keys(lie));
+    const want: [string, RegExp][] = [['badge', /\bAn account\b/], ['key', /\ba key\b/], ['card', /\bcard\b|\bprepaid credits\b/], ['coins', /\bUSDC\b/], ['or', /\bor\b/], ['bead', /\bquestion\b/]];
+    for (const f of FIRST) {
+      assert.deepEqual(want.filter(([, r]) => r.test(f.says)).map(([k]) => k).sort(), lie[f.slug].map(([k]) => k).sort(), f.name);
+      assert.ok(existsSync(new URL(`../../web/public/trays/${f.slug}.webp`, import.meta.url)), f.slug);
+      const row = OTHERS.findIndex((o) => o.name === f.name);
+      if (f.slug === 'orrery') { assert.equal(f.from, undefined); assert.match(f.then ?? '', /^Free up to a daily limit\. After that, \$1 buys a key for 50 answers$/); continue; }
+      const host = new URL(f.from!).hostname, site = row < 0 ? 'openrouter.ai' : OTHERS[row].site;
+      assert.ok(host === site || host.endsWith(`.${site}`), f.from);
+    }
+    assert.match(ROWS.find((r) => r.asks === 'How it’s paid')!.ours, /50 answers for \$1, with a key/);
+    assert.match(FIRST_READ, /^\d{1,2} [A-Z][a-z]+ 20\d\d$/);
+    assert.match(page, /<a href=\{f\.from\}[^>]*>\{f\.says\}<\/a>/);
   });
 
   it('can be reached from the home page', () => {
