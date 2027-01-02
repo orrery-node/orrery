@@ -19,8 +19,8 @@ const ABOUT = 'While you type to an AI, its page can call other addresses. Your 
 export const metadata: Metadata = {
   title: `Who else hears what you type to an AI? — ${NAME}`,
   description: ABOUT,
-  openGraph: { title: TITLE, description: ABOUT },
-  twitter: { card: 'summary_large_image', site: '@OrreryNode', creator: '@OrreryNode', title: TITLE, description: ABOUT },
+  openGraph: { title: TITLE, description: ABOUT, images: [{ url: '/og-heard.jpg', width: 1280, height: 670, alt: 'Five brass listening horns turned toward a strip of paper with one sentence on it, each with a slip of what it caught hanging from its mouth. Their plates say: saves drafts, films the screen, the AI itself, counts visits, shows ads' }] },
+  twitter: { card: 'summary_large_image', site: '@OrreryNode', creator: '@OrreryNode', title: TITLE, description: ABOUT, images: ['/og-heard.jpg'] },
 };
 export const dynamic = 'force-static';
 
