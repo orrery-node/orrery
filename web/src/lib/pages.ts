@@ -31,6 +31,7 @@ export const PAGES: Page[] = [
   { path: '/key', is: 'A private API key this site never sees' },
   { path: '/gift', is: 'Private AI answers for a friend, as a link' },
   { path: '/vault', is: 'A break-in here, and no question found' },
+  { path: '/heard', is: 'Who else hears what you type to an AI' },
   { path: '/private', is: 'Who can read what, and how it is checked' },
   { path: '/onchain', is: 'What Solana keeps of a paid answer' },
   { path: '/compare', is: 'Next to Venice, AntSeed, Surplus and Chutes, sourced' },
