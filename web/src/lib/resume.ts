@@ -3,6 +3,8 @@
 // the résumé. There is no model in it and nothing is sent. It goes by dates written the usual ways in English, so it can
 // miss one, and it knows nothing about why a gap is there.
 
+import { apart, firmOf, JOB, jobIn, jobText, type Job } from './jobad.ts';
+
 /** One line with two dates. Months are counted from the year 0; a year alone is taken as all of it, which makes a gap shorter and never longer. */
 export type Stay = { what: string; from: number; to: number; /** Still going on. */ now?: true; /** Only years are written. */ years?: true; school?: true };
 export type Gap = { from: number; to: number; months: number; /** What ended before it, and what came after: nothing when it is still open. */ after: string; before?: string; /** Counted from years alone, so it can be longer. */ least?: true };
@@ -13,6 +15,7 @@ export type Resume = {
   /** Months of work its dates add up to, and the years it says, when that is over a year more. */ worked: number; says?: { years: number; words: string };
   /** The month it was held against. */ today: number;
   /** All of it but the people under References. */ body: string; /** That part was in it. */ others?: true;
+  /** The job it was put beside (lib/jobad). */ job?: Job;
 };
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -44,7 +47,8 @@ const WORDS = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', '
 const CLAIM = new RegExp(`\\b(?:(\\d{1,2})|(${WORDS.join('|')}))(?:\\s*\\+|\\s+plus)?[\\s-]+years?\\b(?!\\s+(?:old|ago|in a row))`, 'i');
 
 /** What is known of a résumé by its dates, or null when this is none: that takes a part about work and two lines with two dates. */
-export function resumeIn(text: string, now = new Date()): Resume | null {
+export function resumeIn(all: string, now = new Date()): Resume | null {
+  const { own: text, job } = apart(all);
   if (text.length > 40_000) return null;
   const lines = text.split(/\r?\n/), today = now.getUTCFullYear() * 12 + now.getUTCMonth(), heads = lines.map(headed);
   const parts = new Set(heads.filter(Boolean)), work = heads.findIndex((h) => h === 'experience' || h === 'employment' || h === 'history');
@@ -82,8 +86,8 @@ export function resumeIn(text: string, now = new Date()): Resume | null {
 
   // Who would speak for them never said that their name may go anywhere.
   const r = heads.findIndex((h) => h === 'references' || h === 'referees'), end = r < 0 ? -1 : heads.findIndex((h, i) => i > r && h), others = r >= 0 && /\d{3}|@/.test(lines.slice(r, end < 0 ? undefined : end).join(' '));
-  const body = others ? [...lines.slice(0, r), ...(end < 0 ? [] : lines.slice(end))].join('\n').trim() : text;
-  return { stays, gaps, short: stays.filter((s) => !s.school && !s.now && !s.years && s.to - s.from < 12), worked, ...(says ? { says } : {}), today, body, ...(others ? { others: true as const } : {}) };
+  const body = others ? [...lines.slice(0, r), ...(end < 0 ? [] : lines.slice(end))].join('\n').trim() : text, held = job === undefined ? null : jobIn(job, body, firmOf(job));
+  return { stays, gaps, short: stays.filter((s) => !s.school && !s.now && !s.years && s.to - s.from < 12), worked, ...(says ? { says } : {}), today, body: held ? body + JOB + job : body, ...(others ? { others: true as const } : {}), ...(held ? { job: held } : {}) };
 }
 
 const TITLE = /\b(?:manager|director|assistant|associate|engineer|developer|designer|analyst|accountant|nurse|teacher|tutor|cook|chef|baker|server|waiter|waitress|host(?:ess)?|bartender|barista|driver|clerk|cashier|supervisor|lead|leader|head|chief|officer|president|owner|founder|partner|consultant|coordinator|specialist|technician|mechanic|operator|representative|agent|advisor|adviser|administrator|secretary|receptionist|intern|trainee|apprentice|volunteer|editor|writer|producer|photographer|researcher|scientist|professor|lecturer|librarian|lawyer|attorney|paralegal|pharmacist|therapist|physician|doctor|architect|electrician|plumber|carpenter|welder|foreman|buyer|planner|recruiter|worker|labou?rer|guard|janitor|cleaner|housekeeper|caregiver|nanny|ceo|cto|cfo|coo|vp)s?\b/i;
@@ -122,6 +126,7 @@ export function resumeText(r: Resume): string {
   if (!r.gaps.length) out.push('- No gap of three months or more.');
   for (const s of r.short) out.push(`- ${s.what} ended after ${lasted(s)}.`);
   if (r.says) out.push(`- It says \u201c${r.says.words}\u201d. The jobs in it add up to ${sayLong(r.worked)}.`);
+  if (r.job) out.push(jobText(r.job, sayLong(r.worked)));
   return out.join('\n');
 }
 /** Between what was worked out and the words themselves. */

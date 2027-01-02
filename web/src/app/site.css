@@ -1322,6 +1322,41 @@ p.along a {
   border-radius: 3px;
   background: var(--ground);
 }
+.job dl > div {
+  grid-template-columns: minmax(0, 11fr) minmax(0, 20fr);
+}
+.job dt {
+  color: var(--fg);
+}
+.job [data-has] dt {
+  color: var(--green);
+}
+.job form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: end;
+  margin: 12px 0 8px;
+}
+.job textarea {
+  min-height: 88px;
+  padding: 12px 16px;
+  font: inherit;
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--fg);
+  resize: vertical;
+  background: var(--ground-3);
+  border: 1px solid var(--line-2);
+  border-radius: 12px;
+}
+.job textarea::placeholder {
+  color: var(--dim);
+}
+.job textarea:focus-visible {
+  outline: 2px solid rgba(153, 69, 255, 0.8);
+  outline-offset: 2px;
+}
 .bill dl > div {
   grid-template-columns: minmax(0, 11fr) minmax(0, 11fr) minmax(88px, auto);
 }
@@ -1337,6 +1372,16 @@ p.along a {
   }
   .bill dl > div {
     grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .job dl > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .job form {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: start;
+  }
+  .job textarea {
+    width: 100%;
   }
   .kept__out dl > div dt {
     grid-column: 1 / -1;

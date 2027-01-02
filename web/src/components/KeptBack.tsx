@@ -11,6 +11,7 @@ import Charges from './Charges';
 import Dates from './Dates';
 import GoesOut from './GoesOut';
 import Results from './Results';
+import TheJob from './TheJob';
 import { inOtherLetters, listOf, pieces, standIns, staying, type Hidden } from '@/lib/veil';
 
 /** As much of a file as anybody goes through by eye. */
@@ -22,7 +23,7 @@ const stay = (here: Hidden[]) => (here.length === 1 ? 'stays' : 'stay');
 
 /** What stays in this browser of a file somebody is about to ask about, and what the computer that answers reads in its
  * place. Everything found can be sent as it is after all, and a word that was missed can be kept back too. */
-export default function KeptBack({ file, onChange, onOther, onMonths, onTurn, open }: { file: Attached; onChange: (hidden: Hidden[]) => void; /** Another version of the same contract. */ onOther?: (f: File) => void; /** More months of a statement. */ onMonths?: (f: File[]) => void; /** The two versions are the other way round. */ onTurn?: () => void; /** The text is what somebody pressed for. */ open?: boolean }) {
+export default function KeptBack({ file, onChange, onOther, onMonths, onTurn, onJob, open }: { file: Attached; onChange: (hidden: Hidden[]) => void; /** Another version of the same contract. */ onOther?: (f: File) => void; /** More months of a statement. */ onMonths?: (f: File[]) => void; /** The two versions are the other way round. */ onTurn?: () => void; /** A job put beside a résumé, or taken away again. Whether it read like one. */ onJob?: (text: string | null) => Promise<boolean>; /** The text is what somebody pressed for. */ open?: boolean }) {
   const [own, setOwn] = useState(''), [missing, setMissing] = useState<string | null>(null);
   const hidden = file.hidden ?? [], here = staying(hidden), say = example(here), long = isLong(leaving(file));
   const others = useMemo(() => inOtherLetters(file.text), [file.text]);
@@ -59,6 +60,7 @@ export default function KeptBack({ file, onChange, onOther, onMonths, onTurn, op
       {file.pair && <Changes pair={file.pair} onTurn={onTurn} />}
       {statement && <GoesOut s={statement} between={file.between} more={onMonths && <MoreMonths onFiles={onMonths}>Add more months, or another account</MoreMonths>} />}
       {resume && <Dates r={resume} />}
+      {resume && <TheJob job={resume.job} worked={resume.worked} onJob={onJob} />}
       {lines > 0 && !clauses.length && (
         <div className="kept__found">
           <p><b>{lines} lines of a statement, and nothing in them comes back yet</b></p>

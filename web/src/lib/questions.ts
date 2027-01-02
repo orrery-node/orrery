@@ -19,6 +19,8 @@ export const BILL_ABOUT = ['ask', 'ask', 'what'] as const;
 export const RESUME_QUESTIONS = ['What will they ask me about first?', 'Which line sounds weakest, and how would you write it?', 'How do I explain the gap?'] as const;
 /** The same where every month is accounted for. */
 export const RESUME_WHOLE = [RESUME_QUESTIONS[0], RESUME_QUESTIONS[1], 'What does it not say that it should?'] as const;
+/** And where a job was put beside it. */
+export const JOB_QUESTIONS = ['Where do I fall short of this job?', 'Which line of mine should they read first?', 'Write me a short cover letter'] as const;
 /** Messages between people. */
 export const CHAT_QUESTIONS = ['Who is in the wrong here?', 'What did we agree on?', 'What should I write back?'] as const;
 /** An email somebody got. */

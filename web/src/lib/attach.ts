@@ -5,8 +5,9 @@ import { chargesIn, chargesText, onlySums, type Bill } from './charges.ts';
 import { asText, clausesIn, NOW, type Clause } from './clauses.ts';
 import { closest } from './closest.ts';
 import { textIn } from './plain.ts';
+import { apart, firmOf, withJob } from './jobad.ts';
 import { labsIn, labsText, type Labs } from './labs.ts';
-import { BILL_ABOUT, BILL_QUESTIONS, CHAT_QUESTIONS, FILE_QUESTIONS, LAB_QUESTIONS, MAIL_QUESTIONS, PAGE_QUESTIONS, QUESTIONS, RESUME_QUESTIONS, RESUME_WHOLE, STATEMENT_ABOUT, STATEMENT_QUESTIONS, TALK_QUESTIONS, VERSION_QUESTIONS } from './questions.ts';
+import { BILL_ABOUT, BILL_QUESTIONS, CHAT_QUESTIONS, FILE_QUESTIONS, JOB_QUESTIONS, LAB_QUESTIONS, MAIL_QUESTIONS, PAGE_QUESTIONS, QUESTIONS, RESUME_QUESTIONS, RESUME_WHOLE, STATEMENT_ABOUT, STATEMENT_QUESTIONS, TALK_QUESTIONS, VERSION_QUESTIONS } from './questions.ts';
 import { employersIn, ITSELF, resumeIn, resumeText, type Resume } from './resume.ts';
 import { LINES, statementIn, statementText, type Statement } from './statement.ts';
 import { standIns, staying, veil, type Hidden } from './veil.ts';
@@ -111,9 +112,16 @@ export function resumeOf(file: Attached): Resume | null {
 }
 /** A résumé with everybody in it kept back whom its own lines name as an employer, beside what was found in it already. */
 export function employersToo<T extends Attached>(file: T): T {
-  const r = resumeOf(file), have = file.hidden ?? [], known = have.flatMap((h) => h.words.map((w) => w.toLowerCase()));
-  const more = r ? employersIn(r).filter((e) => !known.some((w) => w === e.toLowerCase() || w.startsWith(`${e.toLowerCase()} `))) : [];
+  const r = resumeOf(file), firms = r ? [...employersIn(r), ...firmOf(apart(file.text).job ?? '')] : [];
+  // "Brackwater Oyster Hall" reads like somebody's name until the line it stands on says what it is.
+  const have = (file.hidden ?? []).filter((h) => h.kind !== 'name' || h.go || !firms.includes(h.show)), known = have.flatMap((h) => h.words.map((w) => w.toLowerCase()));
+  const more = [...new Set(firms)].filter((e) => !known.some((w) => w === e.toLowerCase() || w.startsWith(`${e.toLowerCase()} `)));
   return more.length ? { ...file, hidden: standIns(more.map((e) => ({ kind: 'company' as const, show: e, words: [e] })), file.text, have) } : file;
+}
+/** The same résumé with a job beside it, or with none. Null where that is no posting, or this no résumé. */
+export function beside<T extends Attached>(file: T, job: string | null): T | null {
+  const now = { ...file, text: job === null ? apart(file.text).own : withJob(file.text, job) }, r = resumeOf(now);
+  return r && (job === null || r.job) ? now : null;
 }
 /** A medical bill that says what it comes to and not what for. */
 export const noCharges = (file: Attached): boolean => !file.chat && !file.mail && !file.twice && !file.bill && !isAll(file) && onlySums(file.text);
@@ -124,7 +132,7 @@ export function questionsFor(file?: Attached | null, mail = false): readonly str
   if (labsOf(file)) return LAB_QUESTIONS;
   if (billOf(file)) return BILL_QUESTIONS;
   const r = resumeOf(file);
-  if (r) return r.gaps.length ? RESUME_QUESTIONS : RESUME_WHOLE;
+  if (r) return r.job ? JOB_QUESTIONS : r.gaps.length ? RESUME_QUESTIONS : RESUME_WHOLE;
   return file.page ? PAGE_QUESTIONS : file.chat ? CHAT_QUESTIONS : file.mail || mail ? MAIL_QUESTIONS : file.twice ? VERSION_QUESTIONS : statementOf(file) ? STATEMENT_QUESTIONS : FILE_QUESTIONS;
 }
 

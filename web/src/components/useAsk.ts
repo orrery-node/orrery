@@ -5,7 +5,7 @@ import { Alone, askSealed, Said, type Lines, type OpensAWallet, type Past } from
 import { PassBook, type Kept } from '@/lib/holderpass';
 import { LISTS, type AtHand } from '@/lib/allowance';
 import { KeyBook, THOUGHT } from '@/lib/keyask';
-import { attachWords, employersToo, isAll, PASTE_CHARS, PASTED, type Attached } from '@/lib/attach';
+import { attachWords, beside as jobBeside, employersToo, isAll, PASTE_CHARS, PASTED, type Attached } from '@/lib/attach';
 import type { Carried } from '@/lib/carry';
 import type { Page } from '@/lib/itself';
 import type { Paid, Sealing } from '@/lib/live';
@@ -212,6 +212,14 @@ export function useAsk(start: /** An answer that is there already, to go on from
     return all;
   });
   /** The older one was the newer one after all. */
+  /** A job beside the résumé that is there. What was kept back or sent by hand in it stays that way. */
+  const addJob = async (job: string | null): Promise<boolean> => {
+    const was = held.current, now = was && jobBeside(was, job);
+    if (!now) return false;
+    setMissed(null);
+    setFile(employersToo((await finder()).keepBack(now, was.hidden)));
+    return true;
+  };
   const turnAround = () => void take(async () => { const p = held.current?.pair; return (p && (await import('@/lib/twice')).versionsOf(p.now, p.was)) || held.current!; });
   const addWords = (name: string, words: string | null) => void take(() => {
     if (words === null) throw new Error('That site keeps its pages from handing anything over. Copy the part you mean and paste it into the box.');
@@ -354,5 +362,5 @@ export function useAsk(start: /** An answer that is there already, to go on from
     setPass(book.current?.held() ?? null);
   };
 
-  return { run, busy: busy || opening, error, missed, status, elapsed, file, over, addFile, addFiles, bring, onFrom, back, linked, notLinked: () => setLinked(null), addMonths, turnAround, addWords, addTalks, addPasted, removeFile: () => setFile(null), keepBack, paste, ask, follow, other, alone, handOver, clear, pass, hold, key, dry: !!dry, goOnWithKey, held: !!rest, askRest, lookKey };
+  return { run, busy: busy || opening, error, missed, status, elapsed, file, over, addFile, addFiles, bring, onFrom, back, linked, notLinked: () => setLinked(null), addMonths, turnAround, addJob, addWords, addTalks, addPasted, removeFile: () => setFile(null), keepBack, paste, ask, follow, other, alone, handOver, clear, pass, hold, key, dry: !!dry, goOnWithKey, held: !!rest, askRest, lookKey };
 }

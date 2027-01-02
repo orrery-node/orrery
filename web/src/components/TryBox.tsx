@@ -50,7 +50,7 @@ export default function TryBox({ mail = false, contract = false, statement = fal
   const [own, setOwn] = useState('');
   const [model, setModel] = useState<string | null>(first);
   const [more, setMore] = useState(''), [all, setAll] = useState(false);
-  const { run, busy, error, missed, status, elapsed, file, over, addFile, addFiles, bring, onFrom, back, linked, notLinked, addMonths, turnAround, addWords, addTalks, addPasted, removeFile, keepBack, paste: pasteLong, ask: send, follow, other, alone, handOver, clear, pass, hold, key, dry, goOnWithKey, held, askRest, lookKey } = useAsk(start, first);
+  const { run, busy, error, missed, status, elapsed, file, over, addFile, addFiles, bring, onFrom, back, linked, notLinked, addMonths, turnAround, addJob, addWords, addTalks, addPasted, removeFile, keepBack, paste: pasteLong, ask: send, follow, other, alone, handOver, clear, pass, hold, key, dry, goOnWithKey, held, askRest, lookKey } = useAsk(start, first);
   const box = useRef<HTMLDivElement>(null), now = useRef<HTMLDivElement>(null), go = useRef<HTMLButtonElement>(null), pen = useRef<HTMLButtonElement>(null);
 
   // Every talk stays in this browser, locked, for whoever set a passkey up for that.
@@ -241,7 +241,7 @@ export default function TryBox({ mail = false, contract = false, statement = fal
           {file && (
             <div className="ask__file">
               <FileName file={file} onRemove={removeFile} />
-              <KeptBack file={file} onChange={keepBack} onOther={addFile} onMonths={addMonths} onTurn={turnAround} />
+              <KeptBack file={file} onChange={keepBack} onOther={addFile} onMonths={addMonths} onTurn={turnAround} onJob={addJob} />
             </div>
           )}
           {mail && !file ? (

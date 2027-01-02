@@ -18,6 +18,7 @@ const RULES = [
   { k: 'A gap', v: 'Three months or more with nothing listed. School counts as something. Where only years are written, the gap is made as short as it can have been.' },
   { k: 'A short stay', v: 'A job that ended in under a year. The one you have now isn’t counted.' },
   { k: 'The years you claim', v: 'If the summary says eleven years, the jobs under it are added up. Two jobs at the same time count once.' },
+  { k: 'The job you want', v: 'Paste the posting under your dates. Every word it asks with is looked up in your résumé, whatever its ending, and what isn’t there stands next to the line that wants it.' },
   { k: 'Other people', v: 'The part under References goes nowhere. Those names and numbers aren’t yours to hand out.' },
 ];
 
@@ -46,7 +47,7 @@ export default function ResumePage() {
         <h1>
           <span className="lead">What will they ask you first?</span> Find out before they’ve read your name.
         </h1>
-        <p className="d-lead">Drop your résumé. Your browser puts every job on a calendar, finds the months with nothing in them and adds up the years. Then ask an open model what an interviewer would. It reads Person A where your name is, and Company A where you work. No account, and this site can&apos;t read any of it.</p>
+        <p className="d-lead">Drop your résumé. Your browser puts every job on a calendar, finds the months with nothing in them and adds up the years. Paste the job too, and it shows which of their words you don’t have. Then ask an open model what an interviewer would. It reads Person A where your name is, and Company A where you work. No account, and this site can&apos;t read any of it.</p>
 
         <TryBox resume />
 
