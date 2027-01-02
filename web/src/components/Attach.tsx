@@ -134,6 +134,21 @@ export function AddChat({ onFiles, disabled }: { onFiles: (f: File[]) => void; d
   );
 }
 
+/** Where the page is about keys: the way to add what they stand in, and a made-up one. */
+export function AddSecrets({ onFiles, disabled }: { onFiles: (f: File[]) => void; disabled?: boolean }) {
+  const input = useRef<HTMLInputElement>(null), [gone, setGone] = useState(false);
+  return (
+    <div className="att__mail">
+      <button type="button" className="att__drop" disabled={disabled} onClick={() => input.current?.click()}>
+        <b>Add the file</b>
+        <span>Drop the .env, the config, the log or the code here, or paste below what you pasted elsewhere</span>
+      </button>
+      <input ref={input} type="file" hidden aria-label="The file with keys in it" onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ''; if (f.length) onFiles(f); }} />
+      <p className="att__none">{gone ? 'It could not be loaded. Try again in a moment.' : <>Rather not with your own? Look at <button type="button" className="att__try" disabled={disabled} onClick={() => void import('@/lib/samplesecrets').then((m) => m.sampleSecrets()).then((f) => onFiles([f]), () => setGone(true))}>the .env of a bakery</button> we made up.</>}</p>
+    </div>
+  );
+}
+
 /** What banks let people download. */
 const STATEMENTS = '.csv,.tsv,.txt,.pdf,text/csv,text/plain,application/pdf';
 /** More months of the statement that is there, or another account. */

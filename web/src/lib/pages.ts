@@ -18,6 +18,7 @@ export const PAGES: Page[] = [
   { path: '/resume', is: 'Your résumé: its gaps, and what they ask first' },
   { path: '/chat', is: 'A group chat: who writes first, who\u2019s in the wrong' },
   { path: '/history', is: 'What you told ChatGPT, counted in your browser' },
+  { path: '/secrets', is: 'A key slipped into an AI: what it opens' },
   { path: '/folder', is: 'One question about a folder: only what fits goes' },
   { path: '/invoices', is: 'Five invoices in one table, numbers checked' },
   { path: '/translate', is: 'A letter translated, numbers checked' },

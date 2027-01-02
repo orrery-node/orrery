@@ -1478,6 +1478,58 @@ p.along a {
 .bill dd.num {
   text-align: right;
 }
+.ring h3 {
+  margin: 22px 0 0;
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--fg-2);
+}
+.ring h3 + dl {
+  margin-top: 8px;
+}
+.ring dl > div {
+  grid-template-columns: minmax(0, 248px) minmax(0, 1fr) auto;
+  gap: 4px 28px;
+}
+.ring dt {
+  overflow-wrap: anywhere;
+}
+.kept .ring small {
+  display: block;
+  margin-top: 2px;
+  font-family: var(--mono);
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--dim);
+}
+.ring dd b {
+  font-weight: 500;
+  color: var(--fg);
+}
+.ring dd a {
+  color: var(--fg);
+  text-underline-offset: 3px;
+}
+.ring [data-turn='none'] dt,
+.ring [data-turn='none'] dd b {
+  color: var(--fg-2);
+}
+.ring__do {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 16px;
+  margin: 24px 0 16px;
+}
+.ring__do span {
+  font-size: 14px;
+  color: var(--fg-2);
+}
+.kept .ring > p:last-child {
+  max-width: 72ch;
+  font-size: 14px;
+  color: var(--dim);
+}
 @media (max-width: 720px) {
   .kept__clauses dl > div {
     grid-template-columns: minmax(0, 1fr);
@@ -1502,7 +1554,8 @@ p.along a {
     grid-column: 1 / -1;
   }
   .dates dl > div,
-  .beat dl > div {
+  .beat dl > div,
+  .ring dl > div {
     grid-template-columns: minmax(0, 1fr);
     gap: 4px;
   }

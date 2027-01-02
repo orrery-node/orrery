@@ -8,7 +8,7 @@ import { SHARE_LEAVES_OUT, shareSealed } from '@/lib/live';
 import { ABOUT_US, QUESTIONS } from '@/lib/questions';
 import Also from './Also';
 import { AddFile, FileName } from './Attach';
-import { billOf, isLong, labsOf, leaving, questionsFor, resumeOf, rhythmOf, statementOf } from '@/lib/attach';
+import { billOf, isLong, keysOf, labsOf, leaving, questionsFor, resumeOf, rhythmOf, statementOf } from '@/lib/attach';
 import { staying } from '@/lib/veil';
 import KeptBack, { WhatItRead } from './KeptBack';
 import ReadOn from './ReadOn';
@@ -124,7 +124,7 @@ export default function AskBar() {
         <div className="bar__more">
           {file ? <FileName file={file} onRemove={removeFile} /> : <p>Free to ask, no account</p>}
           {!file && [ABOUT_US, MORE[0]].map((q) => <button key={q} type="button" disabled={off || busy} onClick={() => void first(q)}>{q}</button>)}
-          {file && <button type="button" aria-expanded={look} onClick={() => setLook(!look)}>{look ? 'Done' : file.pair ? 'See what changed' : labs ? 'See what is outside the range' : bill ? 'See what to ask about' : statementOf(file) ? 'See what goes out by itself' : resumeOf(file) ? 'See its gaps' : rhythmOf(file) ? 'See who writes first' : 'See what it reads'}</button>}
+          {file && <button type="button" aria-expanded={look} onClick={() => setLook(!look)}>{look ? 'Done' : file.pair ? 'See what changed' : labs ? 'See what is outside the range' : bill ? 'See what to ask about' : statementOf(file) ? 'See what goes out by itself' : resumeOf(file) ? 'See its gaps' : rhythmOf(file) ? 'See who writes first' : keysOf(file) ? 'See what its keys open' : 'See what it reads'}</button>}
           {file && !look && moreAboutIt.map((q) => <button key={q} type="button" disabled={off || busy} onClick={() => void first(q)}>{q}</button>)}
         </div>
       )}
