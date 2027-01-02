@@ -1,6 +1,6 @@
 // Six pages that read a file of yours, as the six things that stand for them. They come after the question box and the dark
-// room: somebody who has no question yet mostly has one of these files. Under them two that need none: a postcard and a form to
-// write a question on, for whoever isn't sure yet that it matters where they ask. Pictures only, no script.
+// room: somebody who has no question yet mostly has one of these files. Under them three that need none: taps a page
+// could leak through, a postcard and a form to write a question on, for whoever isn't sure yet that it matters where they ask. Pictures only, no script.
 import Link from 'next/link';
 import './bench.css';
 
@@ -15,6 +15,7 @@ export const PIECES: Piece[] = [
 ];
 /** For these nobody has to bring a thing. */
 export const CARDS: Piece[] = [
+  { of: 'leak', asks: 'Can the page leak it?', says: 'It tries, in eight real ways, and your browser stops each one', shows: 'Eight brass taps on one pipe, all running ink into glasses, and the green wheel that shuts them', size: [2528, 800] },
   { of: 'vpn', asks: 'Does a VPN hide what you ask?', says: 'Write it on a postcard, switch the VPN on, and read what still arrives', shows: 'A postcard with somewhere else stamped over the address it came from, and the question still readable', size: [1240, 800] },
   { of: 'at-work', asks: 'Can your boss read it?', says: 'Write it on a form with carbon paper under it, and see who gets a copy', shows: 'A clipboard whose top sheet is lifted, and the yellow copy for the employer under it', size: [1240, 800] },
 ];

@@ -10,8 +10,8 @@ const pieces = [...src.matchAll(/\{ of: '([\w-]+)', asks: '([^']+)', says: '([^'
 const webp = (path: string) => { const b = readFileSync(at(path)); assert.equal(b.toString('latin1', 8, 16), 'WEBPVP8 ', path); return [b.readUInt16LE(26) & 0x3fff, b.readUInt16LE(28) & 0x3fff]; };
 
 describe('the bench on the home page', () => {
-  it('has six pieces that take a file and two that take a question, and each opens its page', () => {
-    assert.deepEqual(pieces.map((p) => p.of), ['history', 'resume', 'signed', 'chat', 'secrets', 'heard', 'vpn', 'at-work']);
+  it('has six pieces that take a file and three that take a question, and each opens its page', () => {
+    assert.deepEqual(pieces.map((p) => p.of), ['history', 'resume', 'signed', 'chat', 'secrets', 'heard', 'leak', 'vpn', 'at-work']);
     assert.match(src, /<Row of=\{PIECES\} \/>[\s\S]*No file\?[\s\S]*<Row of=\{CARDS\} \/>/);
     for (const p of pieces) {
       const page = `web/src/app/${p.of}/page.tsx`;

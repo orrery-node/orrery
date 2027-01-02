@@ -38,6 +38,9 @@
 .bench__piece--at-work {
   grid-column: span 6;
 }
+.bench__piece--leak {
+  grid-column: span 12;
+}
 .bench__then {
   margin: 64px 0 24px;
   font-size: clamp(24px, 2vw, 30px);
@@ -103,11 +106,16 @@
 .bench__piece--history .bench__words b,
 .bench__piece--heard .bench__words b,
 .bench__piece--vpn .bench__words b,
-.bench__piece--at-work .bench__words b {
+.bench__piece--at-work .bench__words b,
+.bench__piece--leak .bench__words b {
   font-size: 28px;
 }
-.bench__piece--at-work .bench__words {
+.bench__piece--at-work .bench__words,
+.bench__piece--leak .bench__words {
   color: #17140f;
+}
+.bench__piece--leak .bench__words span {
+  color: #57503f;
 }
 .bench__piece--at-work .bench__words span {
   max-width: 24ch;
@@ -121,8 +129,12 @@
   .bench__piece--history,
   .bench__piece--heard,
   .bench__piece--vpn,
-  .bench__piece--at-work {
+  .bench__piece--at-work,
+  .bench__piece--leak {
     grid-column: span 12;
+  }
+  .bench__piece--leak img {
+    object-position: 24% 50%;
   }
   .bench__piece--history img {
     object-position: 50% 60%;
@@ -145,7 +157,8 @@
   .bench__piece--history a,
   .bench__piece--heard a,
   .bench__piece--vpn a,
-  .bench__piece--at-work a {
+  .bench__piece--at-work a,
+  .bench__piece--leak a {
     height: 260px;
   }
   .bench__then {
@@ -162,7 +175,8 @@
   .bench__piece--history .bench__words b,
   .bench__piece--heard .bench__words b,
   .bench__piece--vpn .bench__words b,
-  .bench__piece--at-work .bench__words b {
+  .bench__piece--at-work .bench__words b,
+  .bench__piece--leak .bench__words b {
     font-size: 21px;
   }
   .bench__piece--resume .bench__words span,
@@ -180,6 +194,9 @@
   }
   .bench__piece--at-work .bench__words {
     right: 50%;
+  }
+  .bench__piece--leak img {
+    object-position: 13% 50%;
   }
 }
 @media (prefers-reduced-motion: reduce) {
