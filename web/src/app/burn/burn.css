@@ -1,4 +1,4 @@
-/* /burn — every answer burns */
+/* /burn: what has been burned, and how a node burns more */
 .brn__stage {
   margin: 28px 0 0;
   max-width: 860px;
@@ -122,6 +122,51 @@
   line-height: 1.55;
   color: var(--fg-3);
 }
+.brn__own {
+  margin: 0;
+  border-top: 1px solid var(--line);
+}
+.brn__own > div {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  gap: 24px;
+  padding: 20px 0;
+  border-bottom: 1px solid var(--line);
+}
+.brn__own dt {
+  font-size: 16px;
+  color: var(--fg);
+}
+.brn__own dd {
+  margin: 0;
+  min-width: 0;
+}
+.brn__own code {
+  font-size: 14px;
+  color: var(--fg);
+}
+.brn__own dd > code {
+  display: block;
+  overflow-x: auto;
+  white-space: nowrap;
+}
+.brn__own p {
+  margin: 8px 0 0;
+  max-width: 640px;
+  font-size: 14.5px;
+  line-height: 1.55;
+  color: var(--fg-2);
+}
+.brn__stage a {
+  color: var(--fg);
+}
+.brn__note {
+  margin: 16px 0 0;
+  max-width: 760px;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--fg-3);
+}
 .brn__foot {
   margin: 40px 0 0;
   max-width: 760px;
@@ -157,6 +202,12 @@
   }
   .brn__stats dd {
     font-size: 17px;
+  }
+}
+@media (max-width: 620px) {
+  .brn__own > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
   }
 }
 @media (max-width: 520px) {

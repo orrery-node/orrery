@@ -44,7 +44,7 @@ export const PAGES: Page[] = [
   { path: '/integrations', is: 'In coding agents, chat apps and the OpenAI SDKs' },
   { path: '/bill', is: 'Check an AI bill against Solana' },
   { path: '/holders', is: `What holding $${TICKER} gets you, for any amount` },
-  { path: '/burn', is: `Nodes that burn ${TICKER} with part of their income` },
+  { path: '/burn', is: `The $${TICKER} that is gone, and how a node burns more` },
   { path: '/docs', is: 'Install, settings, the protocol' },
   { path: '/roadmap', is: 'What runs today and what is next' },
   { path: '/changelog', is: 'Every release in plain words' },
