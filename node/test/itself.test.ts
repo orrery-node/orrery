@@ -145,7 +145,7 @@ describe('a question about it', () => {
     assert.equal(pagesOf(two).length, 1);
     assert.equal(pagesOf(FACTS).length, 3);
     for (const c of ['AskBar', 'TryBox']) assert.match(src(`components/${c}.tsx`), /<ReadOn pages=\{run\.pages\} \/>/);
-    assert.match(src('components/AskBar.tsx'), /\{!file && \[ABOUT_US, MORE\[0\]\]\.map\(/, 'and the first screen offers to ask it');
+    assert.match(src('components/AskBar.tsx'), /\{!file && <div className="bar__qs">\{\[ABOUT_US, \.\.\.MORE\]\.map\(/, 'and the first screen offers to ask it');
   });
 
   it('is picked in the browser, which loads the lines for every question alike', () => {
