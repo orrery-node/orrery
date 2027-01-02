@@ -68,7 +68,8 @@ describe('/compare puts five projects side by side', () => {
     }
     assert.match(ROWS.find((r) => r.asks === 'How it’s paid')!.ours, /50 answers for \$1, with a key/);
     assert.match(FIRST_READ, /^\d{1,2} [A-Z][a-z]+ 20\d\d$/);
-    assert.match(page, /<a href=\{f\.from\}[^>]*>\{f\.says\}<\/a>/);
+    assert.match(read('web/src/components/Trays.tsx'), /<a href=\{f\.from\}[^>]*>\{f\.says\}<\/a>/);
+    assert.match(page, /<Trays \/>/);
   });
 
   it('can be reached from the home page', () => {
@@ -106,5 +107,33 @@ describe('/compare/<name> puts one of them next to us', () => {
     assert.match(FREE_ROUTER, /^npx -y orrery-node router --paid-by orrerynode\.com --model auto$/);
     assert.match(pair, /<del>\{p\.calls\.says\}<\/del>\{'\\n'\}<ins>\{HERE\}<\/ins>/);
     assert.match(pair, /The computer that answers reads the question\. While a site pays, it isn’t told who asked\./);
+  });
+});
+
+describe('/no-account says what the API asks for, and what it does not hide', () => {
+  const src = read('web/src/app/no-account/page.tsx'), here = src.replace(/\s+/g, ' ');
+  it('the line, the address and the limits are the ones the router and the site go by', () => {
+    assert.match(here, /\{code\(FREE_ROUTER\)\}/);
+    assert.doesNotMatch(FREE_ROUTER, /wallet|keypair|--key/);
+    assert.deepEqual([...new Set([...here.matchAll(/127\.0\.0\.1:(\d+)/g)].map((m) => m[1]))], [String(ROUTER_PORT)]);
+    for (const n of ['ASKS.questions', 'ASKS.minutes', 'LONGEST.question', 'LONGEST.answer']) assert.ok(here.includes(n), n);
+    assert.match(ROWS.find((r) => r.asks === 'How it’s paid')!.ours, /50 answers for \$1, with a key/);
+    assert.match(here, /<dt>\$1 for 50 answers<\/dt>/);
+  });
+  it('the request it gives to curl is one the router can read', () => {
+    const body = JSON.parse(src.match(/-d '(\{[^']*\})'/)![1]);
+    assert.equal(body.model, 'auto');
+    assert.deepEqual(body.messages.map((m: { role: string }) => m.role), ['user']);
+  });
+  it('says what the site still learns, who reads the question and which models it has not got', () => {
+    assert.match(here, /Gets the box, the model it is for and the internet address it came from\./);
+    assert.match(here, /Reads the question, because somebody has to\./);
+    assert.match(here, /<dt>Not here<\/dt> <dd><p>GPT, Claude and Gemini\./);
+    assert.doesNotMatch(here, /\b(anonymous|untraceable|the only|nobody can read)\b/i);
+  });
+  it('shows the belt, has its two pictures and can be reached', () => {
+    assert.match(here, /<Trays \/>/);
+    for (const f of ['trays/belt.webp', 'og-no-account.jpg']) { assert.ok(existsSync(new URL(`../../web/public/${f}`, import.meta.url)), f); assert.ok(here.includes(`/${f}`)); }
+    for (const from of ['compare', 'integrations']) assert.match(read(`web/src/app/${from}/page.tsx`), /href="\/no-account"/);
   });
 });

@@ -1,0 +1,60 @@
+/* /no-account — the belt of trays fills the first screen, and the words stand on the dark over it */
+.nac__top {
+  position: relative;
+  min-height: min(100svh, 1000px);
+  overflow: hidden;
+}
+.nac__top > img {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 100%;
+  height: 78%;
+  object-fit: cover;
+  object-position: 100% 60%;
+  mask-image: linear-gradient(to bottom, transparent, #000 34%, #000 78%, transparent);
+}
+.nac__top > div {
+  position: relative;
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: clamp(112px, 15vh, 168px) var(--gutter) 0;
+}
+.nac__top h1 {
+  max-width: 12em;
+  font-size: clamp(44px, 6vw, 92px);
+  line-height: 1;
+  letter-spacing: -0.045em;
+}
+.nac__top h1 .lead {
+  display: block;
+}
+.nac__top div > p {
+  max-width: 32em;
+  margin-top: 24px;
+  font-size: 17px;
+  line-height: 1.5;
+  color: var(--fg-2);
+}
+.nac__top .cmp__code {
+  max-width: 720px;
+  margin-top: 28px;
+}
+.nac .onc__part {
+  max-width: 1440px;
+}
+.nac dd > .cmp__code:first-child {
+  margin-top: 0;
+}
+.nac .nac__more {
+  margin-top: 20px;
+}
+@media (max-width: 700px) {
+  .nac__top > img {
+    height: 62%;
+    object-position: 76% 60%;
+  }
+  .nac__top .cmp__code pre {
+    font-size: 13px;
+  }
+}

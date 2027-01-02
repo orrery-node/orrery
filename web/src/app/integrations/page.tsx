@@ -40,7 +40,7 @@ export default function Integrations() {
           <span className="lead">Keep your tools.</span> Change one line, and they ask privately.
         </h1>
         <p className="d-lead">
-          Each request is sealed on your own computer, to the key of the computer that answers. That one is paid in USDC on Solana, answer by answer. No account and no API key.
+          Each request is sealed on your own computer, to the key of the computer that answers. That one is paid in USDC on Solana, answer by answer. <Link href="/no-account">No account and no API key</Link>.
         </p>
         <IntegrationPicker limits={LIMITS} takes={{ python: <Filmed key="python" of="python" />, javascript: <Filmed key="javascript" of="javascript" />, terminal: <Filmed key="terminal" of="terminal" /> }} />
         <p className="igp__more">For a whole team, <Link href="/docs#website">run the desk that pays</Link>. Your people type the same lines with your address in place of ours, and you see what it cost, never what they asked.</p>
