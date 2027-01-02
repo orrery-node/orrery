@@ -86,7 +86,7 @@ export default async function HeardPage() {
           <h2><span className="lead">It sees your side only.</span> Not what they do with it.</h2>
           <div>
             <p>The AI itself has to get your words, that is how it answers. What happens to them on its servers afterwards, and whom it hands them to from there, stands in no recording.</p>
-            <p>It can miss words that were cut up letter by letter. Where something couldn&apos;t be read, packed in a way of its own or locked, it says so and doesn&apos;t call it clean. An app on a phone makes no such file: open the same AI in a browser.</p>
+            <p>It can miss words that were cut up letter by letter. Where something couldn&apos;t be read, packed in a way of its own or locked, it says so and doesn&apos;t call it clean. An app on a phone makes no such file: open the same AI in a browser. A VPN doesn&apos;t shorten the list: <Link href="/vpn">what it does change</Link>.</p>
             <p>Keep the file to yourself. The whole conversation is in it, and your sign-in may be. Chrome leaves cookies out unless you ask for them.</p>
           </div>
         </section>
