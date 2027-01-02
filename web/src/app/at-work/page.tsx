@@ -66,7 +66,7 @@ export default function AtWorkPage() {
           <h2><span className="lead">Your phone, your data,</span> no account.</h2>
           <div>
             <p>Use your own phone, and not the office Wi-Fi. Software on a company computer can record the screen, and a certificate on it can open what goes over the network. No website can do anything about that, and this one can&apos;t either.</p>
-            <p>An account of your own keeps your employer out. The AI company still has the question, with your name on it. <Link href="/vpn">A VPN doesn&apos;t change that</Link></p>
+            <p>An account of your own keeps your employer out. The AI company still has the question, with your name on it. <Link href="/vpn">A VPN doesn&apos;t change that</Link>, and its app <Link href="/label">says on a label what it links to you</Link></p>
             <p>Here there&apos;s no account, so there&apos;s no admin to open one. Your browser locks the question for one computer on the network, which reads it, answers, and isn&apos;t told who you are or where you work. Write your name in it, and it has your name. <Link href="/private">Who can read what</Link></p>
           </div>
         </section>
