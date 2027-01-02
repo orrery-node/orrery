@@ -3,9 +3,9 @@ export const CHANGED: Record<string, string> = {
   '/': '2027-01-02T13:19Z',
   '/try': '2027-01-02T10:35Z',
   '/dark': '2027-01-02T02:04Z',
-  '/app': '2026-12-30T14:13Z',
+  '/app': '2027-01-02T13:32Z',
   '/uses': '2027-01-02T11:20Z',
-  '/scam': '2026-12-27T06:46Z',
+  '/scam': '2027-01-02T13:32Z',
   '/contract': '2026-12-30T10:31Z',
   '/statement': '2026-12-27T18:53Z',
   '/blood-test': '2026-12-30T10:31Z',
@@ -48,5 +48,5 @@ export const CHANGED: Record<string, string> = {
   '/burn': '2027-01-02T10:45Z',
   '/docs': '2027-01-02T11:20Z',
   '/roadmap': '2027-01-02T08:16Z',
-  '/changelog': '2027-01-02T13:19Z',
+  '/changelog': '2027-01-02T13:32Z',
 };
