@@ -34,7 +34,7 @@ describe('the site’s list of its own pages', () => {
       assert.ok([...text].some(([f, t]) => f !== own && leads(t)), `nothing leads to ${path}`);
     }
     const bar = text.get('components/AskBar.tsx')!;
-    assert.match(bar, /\{!talking && !file && <span>Or bring <Link href="\/contract">a contract<\/Link>, <Link href="\/scam">an email<\/Link>, <Link href="\/statement">a bank statement<\/Link>, <Link href="\/blood-test">a blood test<\/Link> or <Link href="\/hospital-bill">a hospital bill<\/Link><\/span>\}/);
+    assert.match(bar, /\{!talking && !file && <span>Or bring <Link href="\/contract">a contract<\/Link>, <Link href="\/statement">a bank statement<\/Link>, <Link href="\/blood-test">a blood test<\/Link>, <Link href="\/chat">a chat<\/Link>, <Link href="\/resume">your résumé<\/Link> or <Link href="\/history">all you told ChatGPT<\/Link><\/span>\}/);
     assert.match(text.get('app/uses/page.tsx')!, /<Link href="\/contract">contract to sign<\/Link> and an <Link href="\/scam">email you doubt<\/Link>/);
   });
   it('lets the programs that draw a link’s preview read what others are asked to leave', () => {

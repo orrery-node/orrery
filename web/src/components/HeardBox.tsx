@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { handed } from '@/lib/belongs';
 import { had, heard, sentence, state, summed, took, type Host, type Trail } from '@/lib/heard';
 import { SAMPLE_HEARD, sampleHeard } from '@/lib/sampleheard';
 
@@ -36,7 +37,7 @@ export default function HeardBox({ ours, said }: { ours: Trail; said: string }) 
   const [trail, setTrail] = useState<Trail | null>(ours), [name, setName] = useState(''), [words, setWords] = useState(said), [mine, setMine] = useState(''), [error, setError] = useState(''), [busy, setBusy] = useState(false), [over, setOver] = useState(false), [copied, setCopied] = useState<boolean | null>(null);
   const input = useRef<HTMLInputElement>(null), file = useRef(''), turn = useRef(0), box = useRef<HTMLDivElement>(null);
   const fresh = () => { const s = sentence(); setMine(s); setCopied(null); try { localStorage.setItem(KEEP, s); } catch { /* it is there until the page is closed */ } };
-  useEffect(() => { let had_ = ''; try { had_ = localStorage.getItem(KEEP) ?? ''; } catch { /* the same */ } if (had_) setMine(had_); else fresh(); }, []);
+  useEffect(() => { let had_ = ''; try { had_ = localStorage.getItem(KEEP) ?? ''; } catch { /* the same */ } if (had_) setMine(had_); else fresh(); const f = handed('/heard'); if (f) void add(f, had_ || said); }, []);
 
   const read = async (text: string, called: string, what: string) => {
     const now = ++turn.current; file.current = text; setName(called); setWords(what); setError(''); setBusy(true);
@@ -44,10 +45,10 @@ export default function HeardBox({ ours, said }: { ours: Trail; said: string }) 
     try { const t = await heard(text, what); if (turn.current === now) setTrail(t); } catch (e) { if (turn.current === now) { setTrail(null); setError((e as Error).message); } }
     if (turn.current === now) setBusy(false);
   };
-  const add = async (f?: File) => {
+  const add = async (f?: File, what = mine || words) => {
     if (!f) return;
     if (f.size > MOST) { setTrail(null); setName(f.name); setError('That recording is too large to read here. Clear the list in the Network tab, reload the page once and make a shorter one.'); return; }
-    await read(await f.text().catch(() => ''), f.name, mine || words);
+    await read(await f.text().catch(() => ''), f.name, what);
     box.current?.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   };
   const again = () => { turn.current++; file.current = ''; setBusy(false); setName(''); setError(''); setWords(said); setTrail(ours); };
@@ -74,7 +75,7 @@ export default function HeardBox({ ours, said }: { ours: Trail; said: string }) 
               <p>
                 {many(trail.calls, 'call')} in {took(trail.lasted)}, {trail.hosts.length === 1 ? `all to ${trail.hosts[0].host}` : `to ${many(trail.hosts.length, 'address', 'addresses')}`}.
                 {got.length === 0 && s.dark.length === 0 && ' If you typed something else there, put that in below.'}
-                {got.length === 0 && s.dark.length > 0 && (name ? ` ${many(s.dark.length, 'address', 'addresses')} got something that can\u2019t be read from here, packed or locked, so it may have been in there.` : ' Your words aren\u2019t in any of them. The box is locked in the browser to the computer that answers, and our site can\u2019t open it.')}
+                {got.length === 0 && s.dark.length > 0 && (name ? ` ${many(s.dark.length, 'address', 'addresses')} got something that can\u2019t be read from here, packed or locked, so it may have been in there. If you typed something else, put that in below.` : ' Your words aren\u2019t in any of them. The box is locked in the browser to the computer that answers, and our site can\u2019t open it.')}
                 {others.length > 0 && got.length > others.length && ` The page you typed it to has to get it, that is how it answers. ${others.length === 1 ? 'The other one doesn\u2019t' : `The other ${others.length} don\u2019t`}.`}
               </p>
               {trail.early && <p className="hrd__early"><b>It left before you sent it.</b> {trail.early.host} had &ldquo;{trail.early.said.trim()}&rdquo; {trail.early.before < 950 ? 'just' : took(trail.early.before)} before the whole of it went.</p>}
