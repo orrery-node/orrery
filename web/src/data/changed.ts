@@ -19,7 +19,7 @@ export const CHANGED: Record<string, string> = {
   '/answer': '2027-01-01T04:43Z',
   '/embed': '2027-01-01T11:12Z',
   '/apps': '2026-12-31T12:41Z',
-  '/key': '2027-01-02T07:38Z',
+  '/key': '2027-01-02T07:39Z',
   '/gift': '2027-01-01T08:54Z',
   '/private': '2027-01-01T08:56Z',
   '/onchain': '2026-12-25T11:11Z',
