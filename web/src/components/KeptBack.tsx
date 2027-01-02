@@ -1,14 +1,16 @@
 'use client';
 
 import { useMemo, useRef, useState } from 'react';
-import { billOf, clausesOf, isAll, isLong, labsOf, leaving, noCharges, resumeOf, statementOf, wentWith, type Attached } from '@/lib/attach';
+import { billOf, clausesOf, isAll, isLong, labsOf, leaving, noCharges, resumeOf, rhythmOf, statementOf, wentWith, type Attached } from '@/lib/attach';
 import { BILL_QUESTIONS, STATEMENT_ABOUT, STATEMENT_QUESTIONS } from '@/lib/questions';
 import { ITSELF, resumeText } from '@/lib/resume';
+import { COUNTED, rhythmText } from '@/lib/rhythm';
 import { rowsIn, statementText } from '@/lib/statement';
 import { MoreMonths } from './Attach';
 import Changes from './Changes';
 import Charges from './Charges';
 import Dates from './Dates';
+import Beat from './Beat';
 import GoesOut from './GoesOut';
 import Results from './Results';
 import TheJob from './TheJob';
@@ -28,10 +30,10 @@ export default function KeptBack({ file, onChange, onOther, onMonths, onTurn, on
   const hidden = file.hidden ?? [], here = staying(hidden), say = example(here), long = isLong(leaving(file));
   const others = useMemo(() => inOtherLetters(file.text), [file.text]);
   const clauses = clausesOf(file);
-  const labs = labsOf(file), bill = labs ? null : billOf(file), statement = labs || bill ? null : statementOf(file), resume = labs || bill || statement ? null : resumeOf(file), sums = useMemo(() => noCharges(file), [file]);
+  const labs = labsOf(file), bill = labs ? null : billOf(file), statement = labs || bill ? null : statementOf(file), resume = labs || bill || statement ? null : resumeOf(file), sums = useMemo(() => noCharges(file), [file]), rhythm = rhythmOf(file);
   /** The lines of a statement in which nothing comes back yet. */
   const lines = useMemo(() => (statement || labs || bill || sums || resume || file.chat || file.mail || file.page || file.twice || isAll(file) ? 0 : rowsIn(file.text).length), [file, statement, labs, bill, sums, resume]);
-  const shown = useMemo(() => pieces(some(statement ? [...STATEMENT_QUESTIONS.map((q, i) => `\u201c${q}\u201d takes along:\n${statementText(statement, STATEMENT_ABOUT[i])}`), `A question of your own takes along:\n${statementText(statement)}`, `and the lines closest to it:\n${file.text}`].join('\n\n') : resume ? resumeText(resume) + ITSELF + resume.body : file.text), staying(file.hidden)), [file, statement, resume]);
+  const shown = useMemo(() => pieces(some(statement ? [...STATEMENT_QUESTIONS.map((q, i) => `\u201c${q}\u201d takes along:\n${statementText(statement, STATEMENT_ABOUT[i])}`), `A question of your own takes along:\n${statementText(statement)}`, `and the lines closest to it:\n${file.text}`].join('\n\n') : resume ? resumeText(resume) + ITSELF + resume.body : rhythm ? rhythmText(rhythm) + COUNTED + file.text : file.text), staying(file.hidden)), [file, statement, resume, rhythm]);
 
   /** A photo has been read by somebody's computer already, before anything could be kept back from it. */
   const read = file.photo && <p className="kept__photo"><b>{file.photo} read this off your photo, and saw what you left uncovered.</b> It can misread a number, so compare it with the paper.</p>;
@@ -60,6 +62,7 @@ export default function KeptBack({ file, onChange, onOther, onMonths, onTurn, on
       {file.pair && <Changes pair={file.pair} onTurn={onTurn} />}
       {statement && <GoesOut s={statement} between={file.between} more={onMonths && <MoreMonths onFiles={onMonths}>Add more months, or another account</MoreMonths>} />}
       {resume && <Dates r={resume} />}
+      {rhythm && <Beat r={rhythm} />}
       {resume && <TheJob job={resume.job} worked={resume.worked} onJob={onJob} />}
       {lines > 0 && !clauses.length && (
         <div className="kept__found">
@@ -77,7 +80,7 @@ export default function KeptBack({ file, onChange, onOther, onMonths, onTurn, on
         {say
           ? <><b>{file.photo ? `From here on, ${listOf(here)} ${stay(here)}` : `${listOf(here).replace(/^a/, 'A')} ${stay(here)}`} in this browser.</b> The computer that answers reads {say.as} instead of {say.show}, and the real {say.kind === 'name' ? 'name' : 'one'} goes back into its answer here.</>
           : <><b>No names or numbers {hidden.length ? 'are kept back' : 'were found in it'}.</b> The computer that answers reads it as it is.</>}
-        {others ? (file.chat ? ' In these letters your browser only knows who is speaking, and other names are still in it. Look before you ask.' : ' Your browser knows names in Latin letters only, and the others are still in it. Look before you ask.') : ' Your browser can miss a name, so look before you ask.'}{statement ? ' Each question below takes along what was found on it, and none of the lines. One you write takes all that was found and the lines closest to it.' : long && ' It sends the parts closest to your question.'} This site can&apos;t read any of it.
+        {others ? (file.chat ? ' In these letters your browser only knows who is speaking, and other names are still in it. Look before you ask.' : ' Your browser knows names in Latin letters only, and the others are still in it. Look before you ask.') : ' Your browser can miss a name, so look before you ask.'}{statement ? ' Each question below takes along what was found on it, and none of the lines. One you write takes all that was found and the lines closest to it.' : long && (rhythm ? ' It is long, so its end goes, and with a question of your own the lines closest to that.' : ' It sends the parts closest to your question.')} This site can&apos;t read any of it.
       </p>
       {file.mail && file.mail.length > 0 && (
         <div className="kept__found">

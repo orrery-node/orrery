@@ -1322,6 +1322,125 @@ p.along a {
   border-radius: 3px;
   background: var(--ground);
 }
+.beat__sky {
+  position: relative;
+  height: 288px;
+  margin: 20px 0 0 72px;
+  touch-action: pan-y;
+}
+.beat__sky svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.beat__sky path {
+  fill: none;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+.beat__line {
+  stroke: var(--line);
+  stroke-width: 1px;
+}
+.beat__quiet {
+  fill: var(--ground-3);
+}
+.beat__dots {
+  stroke: var(--dim);
+  stroke-width: 6px;
+}
+.beat__dots[data-who='0'] {
+  stroke: var(--green);
+}
+.beat__dots[data-who='1'] {
+  stroke: var(--fg);
+}
+.beat__left {
+  stroke: var(--fg);
+  stroke-width: 15px;
+  stroke-opacity: 0.22;
+}
+.beat__near {
+  stroke: var(--fg);
+  stroke-width: 11px;
+}
+.beat__sky i {
+  position: absolute;
+  left: -72px;
+  font-style: normal;
+  font-size: 13px;
+  line-height: 16px;
+  color: var(--dim);
+}
+.beat__says {
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  font-size: 14px;
+  color: var(--fg);
+  white-space: nowrap;
+}
+.beat__months {
+  position: relative;
+  height: 20px;
+  margin: 8px 0 0 72px;
+  font-size: 13px;
+  color: var(--dim);
+}
+.beat__months span {
+  position: absolute;
+  top: 0;
+}
+.beat .beat__one {
+  min-height: 48px;
+  margin: 8px 0 4px 72px;
+  font-size: 14px;
+  line-height: 24px;
+  color: var(--dim);
+}
+.beat .beat__one b {
+  color: var(--fg);
+}
+.beat dl > div {
+  grid-template-columns: minmax(0, 1fr) minmax(120px, 260px) minmax(0, 320px);
+  align-items: center;
+}
+.beat small {
+  display: block;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--dim);
+}
+.beat [data-who='1'] .dates__at b {
+  background: var(--fg);
+}
+.beat [data-who='2'] .dates__at b {
+  background: var(--dim);
+}
+@media (max-width: 620px) {
+  .beat__sky {
+    height: 240px;
+    margin-left: 64px;
+  }
+  .beat__sky i {
+    left: -64px;
+  }
+  .beat__says {
+    display: none;
+  }
+  .beat__months {
+    margin-left: 64px;
+  }
+  .beat .beat__one {
+    margin-left: 0;
+  }
+  .beat dl > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+}
 .job dl > div {
   grid-template-columns: minmax(0, 11fr) minmax(0, 20fr);
 }

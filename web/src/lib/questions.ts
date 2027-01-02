@@ -23,6 +23,8 @@ export const RESUME_WHOLE = [RESUME_QUESTIONS[0], RESUME_QUESTIONS[1], 'What doe
 export const JOB_QUESTIONS = ['Where do I fall short of this job?', 'Which line of mine should they read first?', 'Write me a short cover letter'] as const;
 /** Messages between people. */
 export const CHAT_QUESTIONS = ['Who is in the wrong here?', 'What did we agree on?', 'What should I write back?'] as const;
+/** The same where its lines have their times, so that it is known who writes first and who waits. */
+export const RHYTHM_QUESTIONS = ['Who is in the wrong here?', 'Who puts more into this?', 'What should I write back?'] as const;
 /** An email somebody got. */
 export const MAIL_QUESTIONS = ['Is this a scam?', 'What do they want from me?', 'How do I answer this?'] as const;
 /** Every talk that is kept in this browser. */

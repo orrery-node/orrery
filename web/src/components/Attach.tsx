@@ -119,6 +119,21 @@ export function AddResume({ onFiles, disabled }: { onFiles: (f: File[]) => void;
   );
 }
 
+/** Where the page is about a chat: the way to add one, and one made up for whoever has none at hand. */
+export function AddChat({ onFiles, disabled }: { onFiles: (f: File[]) => void; disabled?: boolean }) {
+  const input = useRef<HTMLInputElement>(null), [gone, setGone] = useState(false);
+  return (
+    <div className="att__mail">
+      <button type="button" className="att__drop" disabled={disabled} onClick={() => input.current?.click()}>
+        <b>Add the chat</b>
+        <span>Export it in WhatsApp without media and drop the file here, or copy its lines and paste them below</span>
+      </button>
+      <input ref={input} type="file" accept=".txt,.zip,text/plain,application/zip" hidden aria-label="The chat" onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ''; if (f.length) onFiles(f); }} />
+      <p className="att__none">{gone ? 'It could not be loaded. Try again in a moment.' : <>Nothing at hand? Look at <button type="button" className="att__try" disabled={disabled} onClick={() => void import('@/lib/samplechat').then((m) => m.sampleChat()).then((f) => onFiles([f]), () => setGone(true))}>two friends and a cabin</button> we made up.</>}</p>
+    </div>
+  );
+}
+
 /** What banks let people download. */
 const STATEMENTS = '.csv,.tsv,.txt,.pdf,text/csv,text/plain,application/pdf';
 /** More months of the statement that is there, or another account. */

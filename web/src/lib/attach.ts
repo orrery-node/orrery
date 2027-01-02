@@ -7,15 +7,16 @@ import { closest } from './closest.ts';
 import { textIn } from './plain.ts';
 import { apart, firmOf, withJob } from './jobad.ts';
 import { labsIn, labsText, type Labs } from './labs.ts';
-import { BILL_ABOUT, BILL_QUESTIONS, CHAT_QUESTIONS, FILE_QUESTIONS, JOB_QUESTIONS, LAB_QUESTIONS, MAIL_QUESTIONS, PAGE_QUESTIONS, QUESTIONS, RESUME_QUESTIONS, RESUME_WHOLE, STATEMENT_ABOUT, STATEMENT_QUESTIONS, TALK_QUESTIONS, VERSION_QUESTIONS } from './questions.ts';
+import { BILL_ABOUT, BILL_QUESTIONS, CHAT_QUESTIONS, FILE_QUESTIONS, JOB_QUESTIONS, LAB_QUESTIONS, MAIL_QUESTIONS, PAGE_QUESTIONS, QUESTIONS, RESUME_QUESTIONS, RESUME_WHOLE, RHYTHM_QUESTIONS, STATEMENT_ABOUT, STATEMENT_QUESTIONS, TALK_QUESTIONS, VERSION_QUESTIONS } from './questions.ts';
 import { employersIn, ITSELF, resumeIn, resumeText, type Resume } from './resume.ts';
+import { COUNTED, latest, rhythmIn, rhythmText, type Rhythm } from './rhythm.ts';
 import { LINES, statementIn, statementText, type Statement } from './statement.ts';
 import { standIns, staying, veil, type Hidden } from './veil.ts';
 import type { Compared } from './versions.ts';
 
 export { lengthOf } from './closest.ts';
 
-export type Attached = { name: string; text: string; /** The computer that read its words off a photo, and so has seen them all. */ photo?: string; /** The page somebody was reading, and not a file. */ page?: true; /** Messages between people, saved or copied out of a messenger. */ chat?: true; /** One of several files that become a table: read as it is, whatever kind of paper it is. */ row?: true; /** To be written in another language, by its name in English (lib/translate). */ into?: string; /** Parts of several files, each under its number, that were picked for one question (lib/folder). */ folder?: true; /** So many files of a bank, put together as one statement (lib/months). */ of?: number; /** Payments from one of its accounts to another, which are left out. */ between?: number; /** An email, and what this browser found out about it. */ mail?: string[]; /** A contract that was sent a second time: what was changed stands on top of the text. */ twice?: true; /** Both versions, and what is different, for whoever has them. This stays here. */ pair?: { was: Attached; now: Attached; found: Compared }; /** The names and numbers in it that were found, each with what goes in its place. */ hidden?: Hidden[]; /** What goes out by itself, found in a bank statement, as it leaves with the file. */ list?: string; /** The same for each question the page offers about it, only what that one is about. */ lists?: string[]; /** The tests and numbers of a lab report, which are all that leaves of one. */ labs?: string; /** The charges on a medical bill, which are all that leaves of one. */ bill?: string; /** For each question the page offers about it, what was found for that one. */ bills?: string[]; /** What the dates of a résumé say, as it leaves with the words. */ resume?: string };
+export type Attached = { name: string; text: string; /** The computer that read its words off a photo, and so has seen them all. */ photo?: string; /** The page somebody was reading, and not a file. */ page?: true; /** Messages between people, saved or copied out of a messenger. */ chat?: true; /** What the times of a chat say (lib/rhythm), as it leaves. */ rhythm?: string; /** One of several files that become a table: read as it is, whatever kind of paper it is. */ row?: true; /** To be written in another language, by its name in English (lib/translate). */ into?: string; /** Parts of several files, each under its number, that were picked for one question (lib/folder). */ folder?: true; /** So many files of a bank, put together as one statement (lib/months). */ of?: number; /** Payments from one of its accounts to another, which are left out. */ between?: number; /** An email, and what this browser found out about it. */ mail?: string[]; /** A contract that was sent a second time: what was changed stands on top of the text. */ twice?: true; /** Both versions, and what is different, for whoever has them. This stays here. */ pair?: { was: Attached; now: Attached; found: Compared }; /** The names and numbers in it that were found, each with what goes in its place. */ hidden?: Hidden[]; /** What goes out by itself, found in a bank statement, as it leaves with the file. */ list?: string; /** The same for each question the page offers about it, only what that one is about. */ lists?: string[]; /** The tests and numbers of a lab report, which are all that leaves of one. */ labs?: string; /** The charges on a medical bill, which are all that leaves of one. */ bill?: string; /** For each question the page offers about it, what was found for that one. */ bills?: string[]; /** What the dates of a résumé say, as it leaves with the words. */ resume?: string };
 /** Who read these off photos, for what is made out of them. */
 export const readBy = (fs: readonly Attached[]): Pick<Attached, 'photo'> => { const by = [...new Set(fs.flatMap((f) => (f.photo ? [f.photo] : [])))]; return by.length ? { photo: by.join(' and ') } : {}; };
 
@@ -65,8 +66,8 @@ const left = new WeakMap<Attached, Attached>();
 export function leaving(file: Attached): Attached {
   const has = left.get(file);
   if (has) return has;
-  const { hidden, pair, photo, ...plain } = file, l = labsOf(file), b = l ? null : billOf(file), s = l || b ? null : statementOf(file), r = l || b || s ? null : resumeOf(file), of = (t: string) => veil(t, staying(hidden));
-  const out: Attached = b ? { ...plain, text: of(chargesText(b)), bill: of(chargesText(b)), bills: BILL_ABOUT.map((x) => of(chargesText(b, x))) } : l ? { ...plain, text: of(labsText(l)), labs: of(labsText(l)) } : r ? { ...plain, text: of(r.body), resume: of(resumeText(r)) } : { ...plain, text: of(file.text), ...(s ? { list: of(statementText(s)), lists: STATEMENT_ABOUT.map((x) => of(statementText(s, x))) } : {}) };
+  const { hidden, pair, photo, ...plain } = file, l = labsOf(file), b = l ? null : billOf(file), s = l || b ? null : statementOf(file), r = l || b || s ? null : resumeOf(file), h = rhythmOf(file), of = (t: string) => veil(t, staying(hidden));
+  const out: Attached = b ? { ...plain, text: of(chargesText(b)), bill: of(chargesText(b)), bills: BILL_ABOUT.map((x) => of(chargesText(b, x))) } : l ? { ...plain, text: of(labsText(l)), labs: of(labsText(l)) } : r ? { ...plain, text: of(r.body), resume: of(resumeText(r)) } : h ? { ...plain, text: of(file.text), rhythm: of(rhythmText(h)) } : { ...plain, text: of(file.text), ...(s ? { list: of(statementText(s)), lists: STATEMENT_ABOUT.map((x) => of(statementText(s, x))) } : {}) };
   left.set(file, out);
   return out;
 }
@@ -110,6 +111,13 @@ export function resumeOf(file: Attached): Resume | null {
   dated.set(file, r);
   return r;
 }
+const beats = new WeakMap<Attached, Rhythm | null>();
+/** Who writes first in a chat, who waits and when it went quiet, where its lines say what day they are from (lib/rhythm). */
+export function rhythmOf(file: Attached): Rhythm | null {
+  const has = beats.get(file), h = has === undefined ? (!file.chat || file.rhythm || file.row || file.folder || file.into || isAll(file) ? null : rhythmIn(file.text)) : has;
+  beats.set(file, h);
+  return h;
+}
 /** A résumé with everybody in it kept back whom its own lines name as an employer, beside what was found in it already. */
 export function employersToo<T extends Attached>(file: T): T {
   const r = resumeOf(file), firms = r ? [...employersIn(r), ...firmOf(apart(file.text).job ?? '')] : [];
@@ -133,7 +141,7 @@ export function questionsFor(file?: Attached | null, mail = false): readonly str
   if (billOf(file)) return BILL_QUESTIONS;
   const r = resumeOf(file);
   if (r) return r.job ? JOB_QUESTIONS : r.gaps.length ? RESUME_QUESTIONS : RESUME_WHOLE;
-  return file.page ? PAGE_QUESTIONS : file.chat ? CHAT_QUESTIONS : file.mail || mail ? MAIL_QUESTIONS : file.twice ? VERSION_QUESTIONS : statementOf(file) ? STATEMENT_QUESTIONS : FILE_QUESTIONS;
+  return file.page ? PAGE_QUESTIONS : file.chat ? (rhythmOf(file) ? RHYTHM_QUESTIONS : CHAT_QUESTIONS) : file.mail || mail ? MAIL_QUESTIONS : file.twice ? VERSION_QUESTIONS : statementOf(file) ? STATEMENT_QUESTIONS : FILE_QUESTIONS;
 }
 
 export const isLong = (file: Attached): boolean => new TextEncoder().encode(JSON.stringify(file.text)).length > FILE_BYTES;
@@ -164,6 +172,16 @@ export function partFor(question: string, file: Attached): string {
   if (file.resume || r) {
     const top = (file.resume ?? resumeText(r!)) + ITSELF, body = r ? r.body : file.text, left = FILE_BYTES - new TextEncoder().encode(JSON.stringify(top)).length;
     return top + (new TextEncoder().encode(JSON.stringify(body)).length <= left ? body : closest(body, question, left));
+  }
+  // What the times of a chat say goes with every question about it. Of a long one the end goes, which is what people mean by
+  // it, and for a question of their own half of that is what comes closest to it in everything before.
+  const h = file.rhythm ? null : rhythmOf(file);
+  if (file.rhythm || h) {
+    const size = (t: string) => new TextEncoder().encode(JSON.stringify(t)).length, top = (file.rhythm ?? rhythmText(h!)) + COUNTED, left = FILE_BYTES - size(top);
+    if (size(file.text) <= left) return top + file.text;
+    if ((RHYTHM_QUESTIONS as readonly string[]).includes(question)) return top + latest(file.text, left);
+    const end = latest(file.text, Math.floor(left / 2));
+    return top + closest(file.text.slice(0, file.text.length - end.length), question, left - size(end)) + '\n' + end;
   }
   if (!isLong(file)) return file.text;
   // Who an email is from and what was found out about it go with every question about it.

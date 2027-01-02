@@ -30,7 +30,7 @@ export type Status = { online: boolean; /** The computer that would write down a
 export const runOf = (q: string, { text, paid }: Answer, both = false): Run => ({ before: [], also: [], q, file: null, asking: null, reading: false, both, node: { ...paid.provider, outside: paid.outside, sealed: paid.sealed, ms: paid.ttftMs ?? 0 }, text, paid });
 
 /** What finds names and numbers is loaded with the first file. Without it a file does not go: nobody could say what is in it. */
-const finder = () => import('@/lib/findprivate').catch(() => { throw new Error('Your browser could not load the part that finds names in a file. Reload the page and add it again.'); });
+const finder = () => import('@/lib/namesin').catch(() => { throw new Error('Your browser could not load the part that finds names in a file. Reload the page and add it again.'); });
 
 /** One question to the network, sealed in this browser to the node that answers it, and shown as it happens: which node
  * took it, the words as they are opened here, what that node was paid. `follow` goes on from there, with the same node.

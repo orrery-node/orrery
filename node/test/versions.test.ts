@@ -209,7 +209,7 @@ describe('the page with two versions', () => {
     const bar = src('src/components/AskBar.tsx');
     assert.match(bar, /= questionsFor\(file\)/);
     assert.equal(questionsFor({ ...attachWords('a', 'Lease agreement'), twice: true }), VERSION_QUESTIONS);
-    assert.match(bar, /file\.pair \? 'See what changed' : labs \? 'See what is outside the range' : bill \? 'See what to ask about' : statementOf\(file\) \? 'See what goes out by itself' : resumeOf\(file\) \? 'See its gaps' : 'See what it reads'/);
+    assert.match(bar, /file\.pair \? 'See what changed' : labs \? 'See what is outside the range' : bill \? 'See what to ask about' : statementOf\(file\) \? 'See what goes out by itself' : resumeOf\(file\) \? 'See its gaps' : rhythmOf\(file\) \? 'See who writes first' : 'See what it reads'/);
     assert.match(bar, /<KeptBack file=\{file\} onChange=\{keepBack\} onMonths=\{addMonths\} onTurn=\{turnAround\} open \/>/);
   });
   it('asks about the changes, shows them for the lines read too late, and says it was no AI that found them', () => {
