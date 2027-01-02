@@ -33,8 +33,17 @@
   grid-column: span 3;
 }
 .bench__piece--history,
-.bench__piece--heard {
+.bench__piece--heard,
+.bench__piece--vpn,
+.bench__piece--at-work {
   grid-column: span 6;
+}
+.bench__then {
+  margin: 64px 0 24px;
+  font-size: clamp(24px, 2vw, 30px);
+  line-height: 1.16;
+  letter-spacing: -0.022em;
+  text-wrap: balance;
 }
 .bench__piece--chat img {
   object-position: 74% 50%;
@@ -88,11 +97,21 @@
   max-width: 36ch;
   font-size: 15px;
   line-height: 1.4;
+  text-wrap: balance;
   color: var(--fg-2);
 }
 .bench__piece--history .bench__words b,
-.bench__piece--heard .bench__words b {
+.bench__piece--heard .bench__words b,
+.bench__piece--vpn .bench__words b,
+.bench__piece--at-work .bench__words b {
   font-size: 28px;
+}
+.bench__piece--at-work .bench__words {
+  color: #17140f;
+}
+.bench__piece--at-work .bench__words span {
+  max-width: 24ch;
+  color: #57503f;
 }
 
 @media (max-width: 1020px) {
@@ -100,7 +119,9 @@
     grid-column: span 6;
   }
   .bench__piece--history,
-  .bench__piece--heard {
+  .bench__piece--heard,
+  .bench__piece--vpn,
+  .bench__piece--at-work {
     grid-column: span 12;
   }
   .bench__piece--history img {
@@ -122,8 +143,13 @@
     height: 236px;
   }
   .bench__piece--history a,
-  .bench__piece--heard a {
+  .bench__piece--heard a,
+  .bench__piece--vpn a,
+  .bench__piece--at-work a {
     height: 260px;
+  }
+  .bench__then {
+    margin: 40px 0 16px;
   }
   .bench__words {
     left: 14px;
@@ -134,17 +160,26 @@
     font-size: 17px;
   }
   .bench__piece--history .bench__words b,
-  .bench__piece--heard .bench__words b {
+  .bench__piece--heard .bench__words b,
+  .bench__piece--vpn .bench__words b,
+  .bench__piece--at-work .bench__words b {
     font-size: 21px;
   }
-  .bench__piece:not(.bench__piece--history):not(.bench__piece--heard) .bench__words span {
+  .bench__piece--resume .bench__words span,
+  .bench__piece--signed .bench__words span,
+  .bench__piece--chat .bench__words span,
+  .bench__piece--secrets .bench__words span {
     display: none;
   }
   .bench__words span {
     font-size: 14px;
   }
-  .bench__piece--history .bench__words span {
+  .bench__piece--history .bench__words span,
+  .bench__piece--vpn .bench__words span {
     max-width: 21ch;
+  }
+  .bench__piece--at-work .bench__words {
+    right: 50%;
   }
 }
 @media (prefers-reduced-motion: reduce) {

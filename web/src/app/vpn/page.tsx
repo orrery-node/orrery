@@ -72,7 +72,7 @@ export default function VpnPage() {
           <h2><span className="lead">A VPN is good at the road.</span> It ends at the door.</h2>
           <div>
             <p>It keeps the sites you open from your internet provider and from the caf&eacute;&apos;s Wi-Fi, and your address from the sites. On that road your words were locked already, as on every site with https. At the other end ChatGPT unlocks them, and no VPN reaches that far. &ldquo;A VPN is not a tool for anonymity,&rdquo; says <a href={EFF}>the Electronic Frontier Foundation</a>.</p>
-            <p>Signed out, the account goes from the card. The words, the time zone and an address still arrive. <a href={POLICY}>OpenAI&apos;s privacy policy</a> names prompts, account information, internet address and time zone among what it collects. We read both pages on {READ.replace(/ /g, '\u00a0')}.</p>
+            <p>Signed out, the account goes from the card. The words, the time zone and an address still arrive. <a href={POLICY}>OpenAI&apos;s privacy policy</a> names prompts, account information, internet address and time zone among what it collects. We read both pages on {READ.replace(/ /g, '\u00a0')}. On a work account there&apos;s one more reader: <Link href="/at-work">your employer</Link>.</p>
           </div>
         </section>
 

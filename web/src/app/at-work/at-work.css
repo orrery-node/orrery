@@ -1,0 +1,269 @@
+/* /at-work: a question on a form with carbon paper under it. The papers have the colours such forms come in. */
+.aw {
+  --pen: #17161a;
+  --carbon: #27398c;
+  margin-top: 40px;
+}
+.aw__pick {
+  display: grid;
+  gap: 16px;
+}
+.aw__pick fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.aw__pick legend {
+  float: left;
+  width: 128px;
+  padding: 0;
+  font-size: 16px;
+  line-height: 40px;
+  color: var(--fg-3);
+}
+.aw__pick label {
+  position: relative;
+}
+.aw__pick input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.aw__pick span {
+  display: block;
+  padding: 0 16px;
+  border-radius: 20px;
+  box-shadow: inset 0 0 0 1px var(--line-2);
+  font-size: 16px;
+  line-height: 40px;
+  color: var(--fg-2);
+}
+.aw__pick input:hover + span {
+  color: var(--fg);
+}
+.aw__pick input:checked + span {
+  color: var(--ground);
+  background: var(--fg);
+  box-shadow: none;
+}
+.aw__pick input:focus-visible + span {
+  outline: 2px solid var(--fg);
+  outline-offset: 3px;
+}
+.aw__board {
+  display: flex;
+  margin-top: 24px;
+  padding: 32px 32px 40px;
+  border-radius: 14px;
+  background: #17181a;
+}
+.aw__sheet {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 384px;
+  padding: 24px;
+  border-radius: 3px;
+  color: var(--pen);
+  background: #f8f5ee;
+}
+.aw__sheet:first-child {
+  z-index: 3;
+  flex-grow: 1.35;
+}
+.aw__sheet + .aw__sheet {
+  z-index: 2;
+  margin-left: -8px;
+  padding-left: 32px;
+  color: var(--carbon);
+  background: #f0b7b0;
+  transform: rotate(1.2deg) translateY(6px);
+  transform-origin: 0 0;
+  animation: aw-slid 0.28s var(--ease-out);
+}
+.aw__sheet + .aw__sheet + .aw__sheet {
+  z-index: 1;
+  transform: rotate(2.4deg) translateY(4px);
+}
+.aw__sheet[data-of='Your employer'] {
+  background: #eec743;
+}
+.aw__sheet[data-of='The computer that answers'] {
+  color: #0d5236;
+  background: #b9dfca;
+}
+@keyframes aw-slid {
+  from {
+    opacity: 0;
+    transform: translateX(-32px);
+  }
+}
+.aw__sheet label,
+.aw__sheet h3 {
+  font: 500 15px/20px var(--mono);
+  letter-spacing: -0.03em;
+}
+.aw__sheet label {
+  color: #6f6858;
+}
+.aw__sheet h3 {
+  color: var(--pen);
+}
+.aw__sheet textarea {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  margin-top: 24px;
+  padding: 0;
+  border: 0;
+  outline: none;
+  resize: none;
+  background: none;
+  color: inherit;
+  caret-color: var(--pen);
+  font: 500 24px/34px var(--mono);
+  letter-spacing: -0.04em;
+}
+.aw__sheet textarea::placeholder {
+  color: #6f6858;
+  opacity: 1;
+}
+.aw__sheet:focus-within {
+  box-shadow: 0 0 0 2px #9aa4cf;
+}
+.aw__words {
+  flex: 1;
+  margin: 24px 0 0;
+  overflow: hidden;
+  font: 500 19px/27px var(--mono);
+  letter-spacing: -0.04em;
+  overflow-wrap: anywhere;
+}
+.aw__why {
+  margin: 24px 0 0;
+  font-size: 15px;
+  line-height: 22px;
+  color: var(--pen);
+}
+.aw__told {
+  min-height: 148px;
+  margin-top: 32px;
+}
+.aw__told p {
+  max-width: 62ch;
+  margin-top: 12px;
+  font-size: 17px;
+  line-height: 1.6;
+  color: var(--fg-2);
+}
+.aw__go {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 20px;
+  margin-top: 24px;
+}
+.aw__go p {
+  font-size: 15px;
+  line-height: 24px;
+  color: var(--fg-3);
+}
+.aw__plans {
+  margin: 32px 0 0;
+  border-top: 1px solid var(--line-2);
+}
+.aw__plans > div {
+  display: grid;
+  grid-template-columns: 224px minmax(0, 1fr);
+  gap: 8px 40px;
+  padding: 24px 0;
+  border-bottom: 1px solid var(--line-2);
+}
+.aw__plans dt {
+  font-size: 17px;
+  line-height: 24px;
+  color: var(--fg);
+}
+.aw__plans dd {
+  margin: 0;
+  font-size: 17px;
+  line-height: 1.6;
+  color: var(--fg-2);
+}
+.aw__plans q {
+  display: block;
+  margin-top: 8px;
+  font-size: 16px;
+  color: var(--fg-3);
+}
+.aw__plans a {
+  color: var(--fg-3);
+  text-underline-offset: 3px;
+}
+.aw__plans a:hover {
+  color: var(--fg);
+}
+@media (max-width: 720px) {
+  .aw__pick legend {
+    width: 100%;
+    line-height: 24px;
+  }
+  .aw__board {
+    flex-direction: column;
+    margin-inline: calc(-1 * var(--gutter));
+    padding: 24px var(--gutter) 32px;
+    border-radius: 0;
+  }
+  .aw__sheet {
+    flex: none;
+    min-height: 0;
+    padding: 20px;
+  }
+  .aw__sheet textarea {
+    flex: none;
+    height: auto;
+    min-height: 136px;
+    field-sizing: content;
+    font-size: 22px;
+    line-height: 32px;
+  }
+  .aw__sheet + .aw__sheet {
+    margin: -4px 0 0;
+    padding: 28px 20px 20px;
+    transform: rotate(-0.7deg);
+  }
+  .aw__sheet + .aw__sheet + .aw__sheet {
+    transform: rotate(0.6deg);
+  }
+  .aw__words {
+    flex: none;
+    max-height: 81px;
+    margin-top: 12px;
+    font-size: 18px;
+  }
+  .aw__why {
+    margin-top: 16px;
+  }
+  .aw__told {
+    min-height: 0;
+  }
+  .aw__plans > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .aw__sheet + .aw__sheet {
+    animation: none;
+  }
+}

@@ -1,0 +1,70 @@
+/* What came back to a question asked from a postcard or a form (Reply.tsx). */
+.pc__reply {
+  margin-top: 40px;
+  padding-top: 32px;
+  border-top: 1px solid var(--line-2);
+}
+.pc__reply h3 {
+  max-width: 40em;
+  font-size: 17px;
+  font-weight: 500;
+  line-height: 1.5;
+  color: var(--fg-3);
+}
+.pc__reply > p,
+.pc__was p {
+  max-width: 40em;
+  margin-top: 12px;
+  font-size: 18px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.pc__was {
+  margin-bottom: 32px;
+}
+.pc__reply > .pc__who,
+.pc__reply > .pc__no {
+  font-size: 15px;
+  line-height: 24px;
+  color: var(--fg-3);
+}
+.pc__who a {
+  color: var(--fg-2);
+  text-underline-offset: 3px;
+}
+.pc__reply form {
+  display: flex;
+  gap: 12px;
+  margin-top: 24px;
+}
+.pc__reply input {
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  padding: 0 16px;
+  border: 1px solid var(--line-2);
+  border-radius: 20px;
+  background: var(--ground-2);
+  color: var(--fg);
+  font: 400 16px/1 var(--sans);
+}
+.pc__no button,
+.pc__no a {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--fg);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+@media (max-width: 720px) {
+  .pc__reply form {
+    flex-wrap: wrap;
+  }
+  .pc__reply input {
+    flex: 1 1 100%;
+  }
+}
