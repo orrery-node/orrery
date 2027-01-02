@@ -124,6 +124,106 @@
   color: var(--fg-3);
 }
 
+.sin {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 400px);
+  gap: 24px 80px;
+  align-items: start;
+  margin-top: clamp(72px, 8vw, 104px);
+}
+.sin h2 {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: clamp(26px, 2.8vw, 38px);
+  line-height: 1.1;
+  letter-spacing: -0.026em;
+}
+.sin__note {
+  max-width: 54ch;
+  margin: 16px 0 0;
+  font-size: 15px;
+  line-height: 24px;
+  color: var(--fg-3);
+}
+.sin__phone {
+  margin: 24px 0 0;
+  padding: 28px 0 0;
+  overflow: hidden;
+  border: 1px solid var(--line-2);
+  border-radius: 28px;
+  background: #0d0d10;
+}
+.sin__phone p {
+  margin: 0 24px;
+}
+.sin__from {
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--fg-3);
+  font-variant-numeric: tabular-nums;
+}
+.sin__phone .sin__text {
+  margin-top: 8px;
+  max-width: 300px;
+  padding: 12px 16px;
+  font-size: 15px;
+  line-height: 24px;
+  border-radius: 4px 18px 18px;
+  background: #1b1b20;
+}
+.sin__text mark {
+  padding: 2px 0;
+  color: var(--fg);
+  background: rgba(61, 220, 151, 0.24);
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+.sin__sheet {
+  margin-top: 32px;
+  padding: 16px 24px 28px;
+  border-top: 1px solid var(--line-2);
+  border-radius: 24px 24px 0 0;
+  background: #17171b;
+}
+.sin__sheet > span {
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--fg-3);
+}
+.sin__sheet ul {
+  display: flex;
+  gap: 24px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.sin__sheet li {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  font-size: 13px;
+  line-height: 16px;
+}
+.sin__sheet img,
+.sin__sheet i {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+}
+.sin__sheet i {
+  color: var(--fg-3);
+  background: #222228;
+}
+.sin__sheet b {
+  font-weight: 500;
+}
+.sin__us img {
+  outline: 2px solid var(--green);
+  outline-offset: 3px;
+}
+
 /* A phone does not need a code to find itself. */
 @media (hover: none) and (pointer: coarse) {
   .hs {
@@ -131,6 +231,11 @@
   }
   .hs__code {
     display: none;
+  }
+}
+@media (max-width: 900px) {
+  .sin {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 @media (max-width: 760px) {

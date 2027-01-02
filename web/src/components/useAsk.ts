@@ -237,9 +237,9 @@ export function useAsk(start: /** An answer that is there already, to go on from
    * what they are, whatever papers were spoken of in them. */
   const addTalks = (name: string, words: string, before: Hidden[]) => void take(async () => ({ ...attachWords(name, words), hidden: (await finder()).alsoIn(words, { text: '', hidden: before }).hidden }));
   /** An email copied out of a mail app, with its links where they came along. */
-  const addPasted = (html: string, text: string) => void take(async () => {
+  const addPasted = (html: string, text: string, name = PASTED) => void take(async () => {
     const { pastedMail } = await import('@/lib/mail'), m = pastedMail(html, text);
-    return { ...attachWords(PASTED, m.text), mail: m.found };
+    return { ...attachWords(name, m.text), mail: m.found };
   });
   /** Whoever asks went through what stays here, and changed something. */
   const keepBack = (hidden: Hidden[]) => setFile((f) => f && { ...f, hidden });

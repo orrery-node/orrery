@@ -376,7 +376,7 @@ describe('/scam', () => {
     assert.match(page, /When its links come along, your browser checks where each of them leads\./);
     assert.match(box, /addPasted\(d\.getData\('text\/html'\), text\)/, 'a paste is the email');
     assert.match(box, /if \(!mail\) return;[^]*?closest\('input, textarea, \[contenteditable\]'\)\)\) anywhere\.current\(e\)/, 'wherever on the page it is pasted');
-    assert.match(src('components/useAsk.ts'), /\{ \.\.\.attachWords\(PASTED, m\.text\), mail: m\.found \}/);
+    assert.match(src('components/useAsk.ts'), /text: string, name = PASTED\) => void take\([^]*?\{ \.\.\.attachWords\(name, m\.text\), mail: m\.found \}/);
     assert.match(page, /it can be wrong\. An email that passes every check can still lie/);
     assert.match(box, /mail && !file \? \(\s*<AddMail onFile=\{addFile\}/, 'and no question about anything else');
     assert.match(box, /questionsFor\(file, mail\)/);

@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { Mark } from '@/components/Mark';
 import Elsewhere from '@/components/Elsewhere';
 import HomeScreen from '@/components/HomeScreen';
+import ShareIn from '@/components/ShareIn';
 import TryBox from '@/components/TryBox';
 import { NAME } from '@/brand';
 import '../docs/docs.css';
@@ -47,6 +48,7 @@ export default function App() {
           </h1>
           <p className="d-lead">Keep this page on your home screen and it opens like any other app, straight to the question. Your phone seals what you ask to the computer that answers. That computer isn&apos;t told who asked, and this site can&apos;t read it.</p>
           <HomeScreen />
+          <ShareIn />
           <h2 className="appp__first">Or ask it something first</h2>
         </div>
         <h1 className="appp__home">

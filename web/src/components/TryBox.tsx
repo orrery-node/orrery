@@ -8,6 +8,7 @@ import { toDraw, toTheDrawing } from '@/lib/draw';
 import { fromLink, linkIn } from '@/lib/fromlink';
 import { askedOf, fitting, joined, keepNotes, notesHere, onceMore, withNotes, type Note } from '@/lib/notes';
 import { fromPage } from '@/lib/thispage';
+import { NAME as SHARED_NAME, ONLY_A_LINK, shared } from '@/lib/sharein';
 import { isGift } from '@/lib/gift';
 import { SHARE_LEAVES_OUT, shareSealed } from '@/lib/live';
 import { isAll, questionsFor } from '@/lib/attach';
@@ -159,6 +160,18 @@ export default function TryBox({ mail = false, contract = false, statement = fal
     document.getElementById('try-prompt')?.focus({ preventScroll: true });
   }), []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Something shared from another app of the phone. It waits here for a question too, and nothing is asked by itself.
+  const [about, setAbout] = useState<string | null>(null);
+  useEffect(() => void shared().then((c) => {
+    if (!c) return;
+    if ('says' in c) return setAbout(c.says);
+    if ('files' in c.it) addFiles(c.it.files);
+    else if ('words' in c.it) addWords(c.it.name, c.it.words);
+    else addPasted('', 'link' in c.it ? c.it.link : c.it.message, SHARED_NAME);
+    if ('link' in c.it) setAbout(ONLY_A_LINK);
+    box.current?.scrollIntoView({ block: 'start', behavior: 'instant' });
+  }), []); // eslint-disable-line react-hooks/exhaustive-deps
+
   /** On the page about scams, whatever is pasted is the email or the message, however short. */
   const pastedOne = (e: { clipboardData: DataTransfer | null; preventDefault: () => void }): boolean => {
     const d = e.clipboardData, text = d?.getData('text/plain') ?? '';
@@ -246,6 +259,7 @@ export default function TryBox({ mail = false, contract = false, statement = fal
       {run && came && panel}
       {!run && (
         <>
+          {about && <p className="ask__opened" role="status">{about}</p>}
           {file && (
             <div className="ask__file">
               <FileName file={file} onRemove={removeFile} />

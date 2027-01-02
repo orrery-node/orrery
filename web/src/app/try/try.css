@@ -180,6 +180,9 @@
   line-height: 24px;
   color: var(--fg-2);
 }
+.ask__opened + .ask__file {
+  margin-top: 16px;
+}
 .ask__opened a {
   color: var(--fg);
   text-decoration: underline;
