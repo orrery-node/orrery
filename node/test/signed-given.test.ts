@@ -7,6 +7,7 @@ import { signerOf } from '../src/keys.ts';
 import { hashesOf, signAnswer, type Signature } from '../src/signed.ts';
 import { remembering, shownIn } from '../../web/src/lib/signedby.ts';
 import type { Listed } from '../../web/src/lib/signedtalk.ts';
+import { waxOf } from '../../web/src/lib/steps.ts';
 import { talkText } from '../../web/src/lib/talk.ts';
 import { SIGNED_TALK } from '../../web/src/data/signed.ts';
 
@@ -32,6 +33,19 @@ describe('a talk somebody gave you', () => {
     const text = talkText({ on: '30 December 2026', heard, turns: [{ q: 'Is it?', a: 'It is.', signed: await sign('Is it?', 'It is.') }], also: [] }), look = remembering(async (): Promise<Listed> => { if (!n++) throw new TypeError('offline'); return n === 2 ? undefined : { key: hex }; }), states: string[] = [];
     for (let i = 0; i < 4; i++) states.push((await shownIn(text, look))![0]!.vouch.state);
     assert.deepEqual([states, n], [['unread', 'unread', 'held', 'held'], 3]);
+  });
+
+  it('has a seal that is whole only when nothing is off, and in pieces when a word was changed', async () => {
+    const text = talkText({ on: '30 December 2026', heard, turns: [{ q: 'Is the porch mine?', a: 'Half of it.', signed: await sign('Is the porch mine?', 'Half of it.') }], also: [] }), look = async (): Promise<Listed> => ({ key: hex, name: 'Porch Node' });
+    const seal = async (t: string, l = look) => waxOf(await shownIn(t, l));
+    assert.equal(await seal(text), 'whole');
+    assert.equal(await seal(text.replace('Half of it.', 'None of it.')), 'broken');
+    assert.equal(await seal(text.replace('Is the porch mine?', 'Is the porch yours?')), 'none', 'the answer is as signed and the question is not: no seal, and the words say what is off');
+    assert.equal(await seal(talkText({ on: '30 December 2026', heard, turns: [{ q: 'And the roof?', a: 'All of it.' }], also: [] })), 'none', 'nobody signed it');
+    assert.equal(await seal(text, async () => ({ key: 'ff'.repeat(32), name: 'Porch Node' })), 'none', 'another key than the listed one');
+    assert.deepEqual([waxOf(null), waxOf([])], ['none', 'none']);
+    assert.match(src('components/Proof.tsx'), /<span className="wax" data-is=\{waxOf\(found\)\} aria-hidden="true" \/>/, 'the words beside it say the same');
+    assert.match(src('app/signed/signed.css'), /prefers-reduced-motion: reduce\) \{\s*\.wax \{\s*transition: none/);
   });
 
   it('opens with an answer that really was signed, and says what it cannot tell', async () => {

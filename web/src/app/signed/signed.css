@@ -1,4 +1,43 @@
 /* /signed: a talk somebody was given, and who signed it. The frame is the one of /check. */
+.prf {
+  position: relative;
+}
+/* The seal: eleven moments in one strip, whole at the top and in pieces at the foot. Put a word back and it runs the other way. */
+.wax {
+  display: block;
+  width: 232px;
+  aspect-ratio: 640 / 564;
+  margin: -12px 0 4px -28px;
+  background: url(/wax.webp) 0 0 / 100% 1100% no-repeat;
+  mix-blend-mode: screen;
+  pointer-events: none;
+  transition: background-position 0.42s steps(10), opacity 0.3s ease;
+}
+.wax[data-is='broken'] {
+  background-position: 0 100%;
+}
+.wax[data-is='none'] {
+  display: none;
+}
+@media (min-width: 1180px) {
+  .wax,
+  .wax[data-is='none'] {
+    display: block;
+    position: absolute;
+    right: -48px;
+    bottom: calc(100% - 26px);
+    width: 340px;
+    margin: 0;
+  }
+  .wax[data-is='none'] {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wax {
+    transition: none;
+  }
+}
 .prf .agn__said textarea {
   flex: 1;
   width: 100%;

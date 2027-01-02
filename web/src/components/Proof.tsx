@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { SIGNED_MEANS, vouchLine } from '@/lib/signedtalk';
 import type { Shown } from '@/lib/signedby';
 import { isRecordText } from '@/lib/recorded';
-import { MOST_RECORD, talkShort, type Step } from '@/lib/steps';
+import { MOST_RECORD, talkShort, waxOf, type Step } from '@/lib/steps';
 import { SIGNED_TALK } from '@/data/signed';
 import Steps from './Steps';
 
@@ -114,6 +114,7 @@ export default function Proof() {
           </div>
 
           <div className="agn__found" aria-live="polite">
+            <span className="wax" data-is={waxOf(found)} aria-hidden="true" />
             {short && found ? (
               <>
                 <p className="prf__is" data-off={short.off || undefined}>{short.is}</p>

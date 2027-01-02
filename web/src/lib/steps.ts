@@ -64,6 +64,9 @@ export function talkShort(all: readonly { vouch: Vouch }[]): { is: string; off: 
   return { is: held ? `${held} of ${n} answers can be vouched for` : 'Nobody can vouch for this', off: true };
 }
 
+/** The seal over the file: whole when nothing is off, in pieces when a word was changed, and not there when there is nothing to seal. */
+export const waxOf = (all: readonly { vouch: Vouch }[] | null): 'whole' | 'broken' | 'none' => (!all?.length ? 'none' : all.some((a) => a.vouch.state === 'changed') ? 'broken' : talkShort(all).off ? 'none' : 'whole');
+
 /** What the page says of one step. */
 export const STATE: Record<Step['state'], string> = {
   held: 'signed', changed: 'changed', part: 'part of it is missing', other: 'another key', gone: 'no listing', unread: 'key not looked up', none: 'not signed', broken: 'can\u2019t be read',
