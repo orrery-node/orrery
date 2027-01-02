@@ -27,7 +27,7 @@ export const CHANGED: Record<string, string> = {
   '/gift': '2027-01-01T08:54Z',
   '/vault': '2027-01-02T08:16Z',
   '/heard': '2027-01-02T14:39Z',
-  '/leak': '2027-01-02T14:39Z',
+  '/leak': '2027-01-02T14:55Z',
   '/vpn': '2027-01-02T13:17Z',
   '/at-work': '2027-01-02T14:07Z',
   '/label': '2027-01-02T14:39Z',
@@ -50,5 +50,5 @@ export const CHANGED: Record<string, string> = {
   '/burn': '2027-01-02T10:45Z',
   '/docs': '2027-01-02T11:20Z',
   '/roadmap': '2027-01-02T08:16Z',
-  '/changelog': '2027-01-02T14:39Z',
+  '/changelog': '2027-01-02T14:55Z',
 };
