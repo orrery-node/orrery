@@ -30,11 +30,13 @@ type Model = { id: string; price: Price; kind?: string; holdersOnly?: boolean };
 type Node = { address: string; account: { registeredAt: bigint | number }; unansweredAt?: number; upstream?: 'up' | 'down' };
 type Offered = { entry: Node; offer: Omit<Model, 'id'> };
 type Listed = Node & { manifest: { models: readonly Model[] } | null };
-type Asked = { provider: string; ttftMs?: number | null; /** The site's one word to a model that was put away (lib/wake). It takes nobody's turn. */ woke?: boolean };
+type Asked = { provider: string; model?: string; ttftMs?: number | null; /** The site's one word to a model that was put away (lib/wake). It takes nobody's turn. */ woke?: boolean };
 
 /** Between these two a node's usual wait for its first word decides how often it is asked. */
 const SOON_MS = 1_000;
 const LATE_MS = 20_000;
+/** A model that usually takes this long to begin is not a node's first choice while it has another one. */
+const LONG_MS = 5_000;
 
 /** The middle one of the waits given, the sooner of the two when there is none in the middle. */
 const usually = (waits: readonly number[]): number | null => (waits.length ? [...waits].sort((x, y) => x - y)[Math.floor((waits.length - 1) / 2)] : null);
@@ -53,16 +55,19 @@ export const inSeconds = (ms: number): string => `${ms < 9_950 ? (Math.max(ms, 1
 
 /** Whose turn it is. Every question a node was asked counts as long as that node usually takes to begin (the middle one
  * of its last nine), and the node with the least so far goes next. One that begins in a second is asked ten times as
- * often as one that needs ten, nobody is left out, and a node not asked yet goes before all the others. */
+ * often as one that needs ten, nobody is left out, and a node not asked yet goes before all the others. One whose model
+ * was only woken has shown how long that takes, and stands where one question would have put it: after a restart nobody
+ * has been asked, and the first visitor would get the slowest of them. */
 export function turnsOf(trips: readonly Asked[]): (address: string) => number {
-  const asked = new Map<string, number>(), waits = new Map<string, number[]>();
+  const asked = new Map<string, number>(), waits = new Map<string, number[]>(), woken = new Map<string, number[]>();
   for (const t of trips) {
-    if (t.woke) continue;
-    asked.set(t.provider, (asked.get(t.provider) ?? 0) + 1);
-    if (t.ttftMs && t.ttftMs > 0) waits.set(t.provider, [...(waits.get(t.provider) ?? []), t.ttftMs].slice(-9));
+    if (!t.woke) asked.set(t.provider, (asked.get(t.provider) ?? 0) + 1);
+    const its = t.woke ? woken : waits;
+    if (t.ttftMs && t.ttftMs > 0) its.set(t.provider, [...(its.get(t.provider) ?? []), t.ttftMs].slice(-9));
   }
   return (address) => {
-    return (asked.get(address) ?? 0) * Math.min(LATE_MS, Math.max(SOON_MS, usually(waits.get(address) ?? []) ?? SOON_MS));
+    const times = asked.get(address) ?? (woken.has(address) ? 1 : 0), ms = usually(waits.get(address) ?? []) ?? (asked.has(address) ? null : usually(woken.get(address) ?? []));
+    return times * Math.min(LATE_MS, Math.max(SOON_MS, ms ?? SOON_MS));
   };
 }
 
@@ -171,13 +176,14 @@ export type Outside = { address: string; name: string; model: string };
 
 /** The node one press on /try asks first: of the nodes other people run (`team` names ours) that are up, not cooling down
  * and priced within the press, the one whose turn it is (turnsOf), then the newest, with the cheapest model it can be
- * asked for that is neither a small one nor one without its refusals. Null when there is none, and the rest of the
- * network answers. */
+ * asked for that is neither a small one nor one without its refusals, nor one that keeps people waiting for its first
+ * word while the node has another. Null when there is none, and the rest of the network answers. */
 export function pickOutside(nodes: readonly Named[], trips: readonly Asked[], nowMs: number, team: readonly string[], coolingUntil: (address: string) => number = () => 0): Outside | null {
   const turn = turnsOf(trips);
+  const long = (address: string, model: string) => Number((waitsOf(trips.filter((t): t is Asked & { model: string } => t.provider === address && !!t.model), [model])[model] ?? 0) >= LONG_MS);
   const ready = nodes.flatMap((e) => {
     if (team.includes(e.address) || !up(e) || coolingUntil(e.address) > nowMs) return [];
-    const [m] = (e.manifest?.models ?? []).filter((o) => askable(o, PRESS_IN, PRESS_OUT, PRESS_CAP_UNITS) && !small(o.id) && !unfiltered(o.id)).sort((x, y) => Number(x.price.output) - Number(y.price.output) || Number(x.price.input) - Number(y.price.input));
+    const [m] = (e.manifest?.models ?? []).filter((o) => askable(o, PRESS_IN, PRESS_OUT, PRESS_CAP_UNITS) && !small(o.id) && !unfiltered(o.id)).sort((x, y) => long(e.address, x.id) - long(e.address, y.id) || Number(x.price.output) - Number(y.price.output) || Number(x.price.input) - Number(y.price.input));
     return m ? [{ address: e.address, name: e.manifest?.name || e.address.slice(0, 6), model: m.id, at: Number(e.account.registeredAt) }] : [];
   });
   ready.sort((x, y) => turn(x.address) - turn(y.address) || y.at - x.at || (x.address < y.address ? -1 : 1));

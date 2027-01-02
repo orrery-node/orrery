@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Everyone** · The first answer comes sooner. A question on orrerynode.com that names no model goes to a computer that begins quickly, and not to one whose model thinks for a quarter of a minute before its first word. Slower ones still get their turns, and you can always pick one by name.
 - **Everyone** · Who else hears what you type to an AI? Save your browser’s own recording of any AI’s page, drop it on orrerynode.com/heard, and it shows every address the page called and which of them got your words: as you typed them, in base64, packed, or half-typed before you pressed send. It opens with a real recording of this site, where only a locked box went out. The file is read in your browser and goes nowhere.
 - **Everyone** · Did a key slip into an AI? Drop the .env, the log or the code on orrerynode.com/secrets. Your browser finds the keys in it with no AI, says what each one opens, which to change first and where, and gives you a copy of the file without them. Ask about the rest and the computer that answers reads [key 1] where a key stood. A saved talk has none of them in it either.
 - **Everyone** · A question with an API key typed into it stops in your browser on every page of orrerynode.com, the way a wallet’s recovery phrase does already: live Stripe keys, AWS, GitHub, OpenAI, Slack and others that are known by their look. One press asks it without the key.
