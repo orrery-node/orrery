@@ -17,7 +17,7 @@ import { seenFromOutside } from './outside';
 import { ORRERY_FACTS } from './facts';
 import { Coming, isComing, notThere, Wake, WAKE } from './wake';
 
-export const DEMO_PORT = 17171;
+export const DEMO_PORT = Number(process.env.DEMO_PORT) || 17171;
 /** The models of the site's own node, the one asked when nobody picks first. */
 export const DEMO_MODELS = ['gpt-oss-120b', 'glm-5.4', 'kimi-k3.1-pro', 'minimax-m4', 'glm-5.3', 'deepseek-v4.1-flash', 'qwen4-35b-a3b', 'llama-3.3-70b', 'deepseek-v3', 'qwen3-235b'] as const;
 

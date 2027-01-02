@@ -63,11 +63,11 @@ export async function breakIn(asked: number, say: (line: string) => void = () =>
     res.end('data: [DONE]\n\n');
   })().catch(() => res.end()));
   const listen = (s: typeof node, port: number) => new Promise<number>((up, no) => s.once('error', no).listen(port, '127.0.0.1', () => up((s.address() as AddressInfo).port)));
-  const endpoint = `http://127.0.0.1:${await listen(node, 0)}`, model = 'llama-3.3-70b';
+  const endpoint = `http://127.0.0.1:${await listen(node, 0)}`, router = await listen(plain, 0), model = 'llama-3.3-70b';
 
   const site = spawn(process.execPath, ['--heap-snapshot-string-limit=100000000', '--import', 'tsx', 'devtools/breakin-site.ts'], {
     cwd: here, stdio: ['ignore', 'pipe', 'pipe'],
-    env: { PATH: process.env.PATH, HOME: work, TMPDIR: work, ORRERY_HOME: work, TSX_TSCONFIG_PATH: fileURLToPath(new URL('../../web/tsconfig.json', import.meta.url)), BREAKIN_NODE: JSON.stringify({ address: Keypair.generate().publicKey.toBase58(), wire: hex(wire.publicKey), nodeKey: hex(nodeKey.publicKey.toBytes()), endpoint, model, name: 'A computer down the hall' }) },
+    env: { DEMO_PORT: String(router), PATH: process.env.PATH, HOME: work, TMPDIR: work, ORRERY_HOME: work, TSX_TSCONFIG_PATH: fileURLToPath(new URL('../../web/tsconfig.json', import.meta.url)), BREAKIN_NODE: JSON.stringify({ address: Keypair.generate().publicKey.toBase58(), wire: hex(wire.publicKey), nodeKey: hex(nodeKey.publicKey.toBytes()), endpoint, model, name: 'A computer down the hall' }) },
   });
   let errors = '';
   site.stderr.on('data', (d) => (errors += String(d)));
@@ -105,7 +105,6 @@ export async function breakIn(asked: number, say: (line: string) => void = () =>
     // The other way round, to see that the search finds what is there.
     hold = gate();
     reading = 0;
-    await listen(plain, 17_171);
     const clear = q2.map((w, i) => fetch(`${at}/api/try`, { method: 'POST', headers: { ...from(i), 'cf-connecting-ip': `198.51.100.${1 + Math.floor(i / 4)}` }, body: JSON.stringify({ prompt: `My landlord is called ${w}. May he keep my deposit?`, live: true }) }).then((r) => r.text()));
     await until(() => reading >= Math.min(asked, 16), 'the questions in the clear');
     say(`the same search again, with ${asked} questions that nobody sealed`);
