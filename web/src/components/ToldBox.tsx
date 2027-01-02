@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { handed } from '@/lib/belongs';
 import type { Kind, Told } from '@/lib/history';
 import { pastText, sayOn, type Past } from '@/lib/past';
 import TryBox from './TryBox';
@@ -33,6 +34,8 @@ export default function ToldBox() {
       setError(`${file.name} ${(e as Error).message || 'can\u2019t be read here'}.`);
     } finally { setReading(null); }
   };
+  // One that was dropped on a question box came along with the visitor.
+  useEffect(() => { const f = handed('/history'); if (f) void read(f); }, []);
   const sample = () => {
     setError(null); setReading(0);
     void fetch('/samples/chatgpt-export.json').then(async (r) => { if (!r.ok) throw new Error(); await read(new File([await r.blob()], 'chatgpt-export.json'), true); }).catch(() => { setReading(null); setError('The one we made up could not be loaded. Try again in a moment.'); });

@@ -61,6 +61,32 @@ describe('one press on /try', () => {
     assert.deepEqual(got, { Quick: 83, Slow: 11, Slower: 6 });
   });
 
+  it('sends nobody first to a node whose model took long only to wake, after a restart when no one was asked yet', () => {
+    const nodes = [node('Sleepy', 1, [chat]), node('Quick', 9, [chat])], woke = { provider: 'Sleepy', model: 'small', ttftMs: 6_949, woke: true };
+    assert.equal(pickOutside(nodes, [], now, [])?.address, 'Sleepy', 'with nothing known the newest goes first');
+    const trips: { provider: string; model: string; ttftMs: number; woke?: boolean }[] = [woke], got: string[] = [];
+    for (let i = 0; i < 9; i++) {
+      const p = pickOutside(nodes, trips, now, [])!.address;
+      got.push(p);
+      trips.push({ provider: p, model: 'small', ttftMs: p === 'Quick' ? 600 : 900 });
+    }
+    assert.deepEqual(got.slice(0, 8), [...Array(7).fill('Quick'), 'Sleepy'], 'seven quick answers, and it has its turn');
+    // Awake, it began in 0.9 s: it is a quick one from then on, whatever the waking took.
+    assert.equal(got[8], 'Sleepy');
+    assert.equal(turnsOf([{ ...woke, ttftMs: 300 }])('Sleepy'), 1_000);
+  });
+
+  it('asks a node for another of its models while the cheapest keeps people waiting for the first word', () => {
+    const nodes = [node('A', 1, [muse, chat])], took = (model: string, ...ms: number[]) => ms.map((ttftMs) => ({ provider: 'A', model, ttftMs }));
+    const asks = (trips: { provider: string; model: string; ttftMs: number }[]) => pickOutside(nodes, trips, now, [])?.model;
+    assert.equal(asks(took('small', 900)), 'small');
+    assert.equal(asks(took('small', 16_400)), 'muse');
+    assert.equal(asks(took('small', 900, 1_100, 16_400)), 'small', 'one long wait among short ones is not how it usually is');
+    assert.equal(asks([...took('small', 16_400), ...took('muse', 9_000)]), 'small', 'when both take long, the cheaper one');
+    assert.equal(asks([{ provider: 'B', model: 'small', ttftMs: 16_400 }]), 'small', 'how long it takes somewhere else says nothing');
+    assert.equal(pickOutside([node('A', 1, [chat])], took('small', 16_400), now, [])?.model, 'small', 'the only one it has');
+  });
+
   it('goes by how long a node usually takes, so one long prompt does not cost it its turns', () => {
     const turn = turnsOf([...[1_500, 1_400, 30_000, 1_600, 1_500].map((ttftMs) => ({ provider: 'A', ttftMs })), { provider: 'B', ttftMs: 0 }, { provider: 'B' }]);
     assert.equal(turn('A'), 5 * 1_500);

@@ -600,6 +600,11 @@
   border-radius: 10px;
   background: rgba(255, 90, 90, 0.06);
 }
+/* Not a mistake: a file that another page reads. */
+.try__error[data-place] {
+  border-color: var(--line-2);
+  background: none;
+}
 .try__out {
   margin-top: 18px;
   padding: 26px 24px 22px;

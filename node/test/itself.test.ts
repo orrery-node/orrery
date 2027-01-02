@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { CA, NPM_PACKAGE, REPO_URL, ROUTER_URL, X_URL } from '../../web/src/brand.ts';
 import { ASK_LINE, FREE_ROUTER, PY_IMPORT } from '../../web/src/lib/askline.ts';
 import { requestFitting } from '../../web/src/lib/asksealed.ts';
-import { OTHERS, READ, ROWS } from '../../web/src/lib/compare.ts';
+import { OTHERS, PROOF_READ, READ, ROWS } from '../../web/src/lib/compare.ts';
 import { PAIRS } from '../../web/src/lib/pairs.ts';
 import { ORRERY_FACTS } from '../../web/src/lib/facts.ts';
 import { ASKS } from '../../web/src/lib/free.ts';
@@ -103,10 +103,10 @@ describe('a question about it', () => {
     for (const [q, i] of [['orrery vs venice', 0], ['why orrery and not VVV?', 0], ['is $OREY better than AntSeed', 1], ['Orrery or Surplus?', 2], ['How does Orrery compare with Chutes?', 3]] as const) {
       const [f] = factsFor(q), p = PAIRS.find((x) => x.n === i)!;
       assert.deepEqual([f!.name, f!.go], [`Next to ${OTHERS[i].name}`, `/compare/${p.slug}`], q);
-      const cells = [...ROWS.flatMap((r) => [r.asks, r.theirs[i].says, r.ours]), ...p.theirs.map((t) => t.says), ...p.ours, READ];
+      const cells = [...ROWS.flatMap((r) => [r.asks, r.theirs[i].says, r.ours]), ...p.theirs.map((t) => t.says), ...p.ours, READ, PROOF_READ];
       for (const c of cells) assert.ok(f!.says.includes(c), `${q}: ${c}`);
       const left = cells.sort((a, b) => b.length - a.length).reduce((t, c) => t.split(c).join(''), f!.says).replaceAll(OTHERS[i].name, '').replaceAll('Orrery', '');
-      assert.match(left, /^[\s\p{P}]*Read in \u2019s own documentation on [\s\p{P}/]*is the better pick for: [\s\p{P}]*is the better pick for: [\s\p{P}]*$/u, 'the cells and what holds them together');
+      assert.match(left, /^[\s\p{P}]*Read in \u2019s own documentation on [\s\p{P}]* on [\s\p{P}/]*is the better pick for: [\s\p{P}]*is the better pick for: [\s\p{P}]*$/u, 'the cells and what holds them together');
       assert.ok(sent(requestFitting(QUESTION_BYTES, 'n'.repeat(60), q, [], null, (x, most) => withFacts(x, factsFor(q), most)))[1]!.includes(f!.says), 'all of it fits in the box of a short question');
     }
     const all = factsFor('how does orrery compare to the others')[0]!.says;

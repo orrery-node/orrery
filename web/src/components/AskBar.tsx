@@ -19,6 +19,7 @@ import SaveTalk from './SaveTalk';
 import SendAnswer from './SendAnswer';
 import { Stays, useTalks } from './Talks';
 import Vouched from './Vouched';
+import OpenThere from './OpenThere';
 import { useAsk } from './useAsk';
 import Words from './Words';
 
@@ -28,7 +29,7 @@ const [FIRST, ...MORE] = QUESTIONS;
  * question is sealed here, and the answer opens above the bar with who gave it and what they were paid. From then on the
  * bar asks that same computer, which heard the rest, until the conversation is closed. */
 export default function AskBar() {
-  const { run, busy, error, status, elapsed, file, over, addFile, addFiles, addMonths, turnAround, removeFile, keepBack, paste, ask, follow, other, alone, handOver, clear, dry, held, askRest } = useAsk();
+  const { run, busy, error, place, status, elapsed, file, over, addFile, addFiles, addMonths, turnAround, removeFile, keepBack, paste, ask, follow, other, alone, handOver, clear, dry, held, askRest } = useAsk();
   // What is asked here stays in this browser too, locked, for whoever set that up on /try, where the list is.
   const talks = useTalks(run, busy, async () => false);
   const [own, setOwn] = useState('');
@@ -116,7 +117,7 @@ export default function AskBar() {
               <Stays talks={talks} at="after" />
             </div>
           )}
-          {error && <p className="bar__error" role="alert">{error}{alone && <> <button type="button" className="other" disabled={busy} onClick={() => { setOwn(''); void handOver(); }}>Let another computer read the talk and go on</button></>}{dry && !!status?.keys?.length && <> <Link href="/key" className="other">Go on now with a key</Link></>}{held && <> <button type="button" className="other" disabled={busy} onClick={() => { setOwn(''); void askRest(); }}>Ask without it</button></>}</p>}
+          {error && <p className="bar__error" role="alert">{error}{place && <> <OpenThere place={place} className="other" /></>}{alone && <> <button type="button" className="other" disabled={busy} onClick={() => { setOwn(''); void handOver(); }}>Let another computer read the talk and go on</button></>}{dry && !!status?.keys?.length && <> <Link href="/key" className="other">Go on now with a key</Link></>}{held && <> <button type="button" className="other" disabled={busy} onClick={() => { setOwn(''); void askRest(); }}>Ask without it</button></>}</p>}
         </article>
       )}
       {!run && file && look && <article className="bar__run bar__kept"><KeptBack file={file} onChange={keepBack} onMonths={addMonths} onTurn={turnAround} open /></article>}
@@ -156,7 +157,7 @@ export default function AskBar() {
               : 'A real answer, paid on Solana. No account.'}
         </span>
         <span className="bar__ways">
-          {!talking && !file && <span>Or bring <Link href="/contract">a contract</Link>, <Link href="/scam">an email</Link>, <Link href="/statement">a bank statement</Link>, <Link href="/blood-test">a blood test</Link> or <Link href="/hospital-bill">a hospital bill</Link></span>}
+          {!talking && !file && <span>Or bring <Link href="/contract">a contract</Link>, <Link href="/statement">a bank statement</Link>, <Link href="/blood-test">a blood test</Link>, <Link href="/chat">a chat</Link>, <Link href="/resume">your résumé</Link> or <Link href="/history">all you told ChatGPT</Link></span>}
           {!talking && <Link href="/try">Pick a model</Link>}
           <Link href="/app" className="onphone">Keep it on your phone</Link>
         </span>

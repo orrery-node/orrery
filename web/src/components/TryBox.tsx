@@ -18,6 +18,7 @@ import HolderAsk from './HolderAsk';
 import KeyAsk from './KeyAsk';
 import KeptBack, { WhatItRead } from './KeptBack';
 import LookedUp from './LookedUp';
+import OpenThere from './OpenThere';
 import ReadOn from './ReadOn';
 import { useAsk, type Run } from './useAsk';
 import { useMic } from './useMic';
@@ -50,7 +51,7 @@ export default function TryBox({ mail = false, contract = false, statement = fal
   const [own, setOwn] = useState('');
   const [model, setModel] = useState<string | null>(first);
   const [more, setMore] = useState(''), [all, setAll] = useState(false);
-  const { run, busy, error, missed, status, elapsed, file, over, addFile, addFiles, bring, onFrom, back, linked, notLinked, addMonths, turnAround, addJob, addWords, addTalks, addPasted, removeFile, keepBack, paste: pasteLong, ask: send, follow, other, alone, handOver, clear, pass, hold, key, dry, goOnWithKey, held, askRest, lookKey } = useAsk(start, first);
+  const { run, busy, error, place, missed, status, elapsed, file, over, addFile, addFiles, bring, onFrom, back, linked, notLinked, addMonths, turnAround, addJob, addWords, addTalks, addPasted, removeFile, keepBack, paste: pasteLong, ask: send, follow, other, alone, handOver, clear, pass, hold, key, dry, goOnWithKey, held, askRest, lookKey } = useAsk(start, first);
   const box = useRef<HTMLDivElement>(null), now = useRef<HTMLDivElement>(null), go = useRef<HTMLButtonElement>(null), pen = useRef<HTMLButtonElement>(null);
 
   // Every talk stays in this browser, locked, for whoever set a passkey up for that.
@@ -221,8 +222,8 @@ export default function TryBox({ mail = false, contract = false, statement = fal
   const keyAsk = <KeyAsk mine={key} waits={dry} from={status?.keys?.[0] ?? null} busy={busy} onHave={lookKey} onAsk={() => void goOnWithKey().then((ok) => { if (ok) setMore(''); })} />;
   // Under the question it is about, and under an answer that broke off below all of it.
   const trouble = <>{error && (
-    <p ref={said} className="try__error" role="alert">
-      {error} {missed && <button type="button" className="ask__retry" disabled={busy} onClick={() => { setModel(null); void send(onceMore(missed.q, notes, turned), null); }}>{missed.model ? 'Ask any other model' : 'Ask again'}</button>} {held && <button type="button" className="ask__retry" disabled={busy} onClick={() => { setMore(''); void askRest(); }}>Ask without it</button>} {alone && <button type="button" className="ask__retry" disabled={busy} onClick={() => { setMore(''); void handOver().then((ok) => { if (ok) setAway(false); }); }}>Let another computer read the talk and go on</button>} {run && <button type="button" className="ask__retry" onClick={again}>Start over</button>}
+    <p ref={said} className="try__error" data-place={place ? '' : undefined} role="alert">
+      {error} {place && <OpenThere place={place} className="ask__retry" />} {missed && <button type="button" className="ask__retry" disabled={busy} onClick={() => { setModel(null); void send(onceMore(missed.q, notes, turned), null); }}>{missed.model ? 'Ask any other model' : 'Ask again'}</button>} {held && <button type="button" className="ask__retry" disabled={busy} onClick={() => { setMore(''); void askRest(); }}>Ask without it</button>} {alone && <button type="button" className="ask__retry" disabled={busy} onClick={() => { setMore(''); void handOver().then((ok) => { if (ok) setAway(false); }); }}>Let another computer read the talk and go on</button>} {run && <button type="button" className="ask__retry" onClick={again}>Start over</button>}
     </p>
   )}{dry && keyAsk}</>;
 

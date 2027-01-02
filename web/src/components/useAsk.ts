@@ -11,6 +11,7 @@ import type { Page } from '@/lib/itself';
 import type { Paid, Sealing } from '@/lib/live';
 import { notesIn, type Note } from '@/lib/notes';
 import { BOX_HEADER } from '@/lib/onpage';
+import type { Place } from '@/lib/belongs';
 import { openFile, openPages } from '@/lib/openfile';
 import type { Listener } from '@/lib/passon';
 import type { Signature } from '@/lib/signed';
@@ -46,6 +47,8 @@ export function useAsk(start: /** An answer that is there already, to go on from
   const [status, setStatus] = useState<Status | null>(null);
   const [elapsed, setElapsed] = useState(0);
   const [file, setFile] = useState<Attached | null>(null);
+  /** A file that is not for a question, and the page it belongs on. */
+  const [place, setPlace] = useState<(Place & { file: File }) | null>(null);
   /** One is being read: a long PDF takes a moment. */
   const [opening, setOpening] = useState(false);
   /** A file is being held over the page. */
@@ -119,7 +122,12 @@ export function useAsk(start: /** An answer that is there already, to go on from
     const { isStatement, monthsOf } = await import('@/lib/months');
     return (isStatement(now) ? monthsOf([now], was) : (await import('@/lib/twice')).versionsOf(was, now)) || now;
   };
-  const addFile = (f: File) => void openTalk(f).then((was) => { if (!was) void take(async () => beside(held.current, await openFile(f, showPhoto))); });
+  const addFile = (f: File) => void openTalk(f).then(async (was) => {
+    if (was) return;
+    const its = onPage ? null : await import('@/lib/belongs').then((b) => b.belongs(f)).catch(() => null);
+    if (its && its.at !== window.location.pathname) return setMissed(null), setPlace({ ...its, file: f }), setError(its.says);
+    void take(async () => beside(held.current, await openFile(f, showPhoto)));
+  });
   /** Several at once: photos of one paper, page by page, the months of a statement, or two versions of a contract, of which the
    * one that was saved first is the older. */
   const addFiles = (fs: File[]) => {
@@ -362,5 +370,5 @@ export function useAsk(start: /** An answer that is there already, to go on from
     setPass(book.current?.held() ?? null);
   };
 
-  return { run, busy: busy || opening, error, missed, status, elapsed, file, over, addFile, addFiles, bring, onFrom, back, linked, notLinked: () => setLinked(null), addMonths, turnAround, addJob, addWords, addTalks, addPasted, removeFile: () => setFile(null), keepBack, paste, ask, follow, other, alone, handOver, clear, pass, hold, key, dry: !!dry, goOnWithKey, held: !!rest, askRest, lookKey };
+  return { run, busy: busy || opening, error, place: place && error === place.says ? place : null, missed, status, elapsed, file, over, addFile, addFiles, bring, onFrom, back, linked, notLinked: () => setLinked(null), addMonths, turnAround, addJob, addWords, addTalks, addPasted, removeFile: () => setFile(null), keepBack, paste, ask, follow, other, alone, handOver, clear, pass, hold, key, dry: !!dry, goOnWithKey, held: !!rest, askRest, lookKey };
 }

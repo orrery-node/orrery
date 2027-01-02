@@ -29,7 +29,7 @@ describe('who was sent a sentence', () => {
       ['zlib', { body: deflateSync(json).toString('base64'), encoding: 'base64' }, 'packed'],
       ['gzip as it is', { body: gzipSync(json).toString('latin1') }, 'packed'],
       ['capitals', { body: SAID.toUpperCase() }, 'plain'],
-    ] as const) { const h = await got(s); assert.equal(h.state, 'all', name); assert.equal(h.got[0].how, how, name); }
+    ] as [string, Parameters<typeof got>[0], string][]) { const h = await got(s); assert.equal(h.state, 'all', name); assert.equal(h.got[0].how, how, name); }
   });
   it('finds it in what goes over an open line, and not in what comes back', async () => {
     const t = (T0 + 900) / 1000;
