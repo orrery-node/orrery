@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Everyone** · A key that looks like what it is. On orrerynode.com/key stands a gumball machine with fifty green beads in its globe, one for each answer of the smallest key. With a key in your browser it holds what is left of it, and questions asked in that browser take beads out. Everybody is sent the same one file with all the pictures in it, and your browser picks the right one, so this site doesn’t learn how much of your key is left.
 - **Everyone** · An AI API that only takes the question. orrerynode.com/no-account has the line that starts it on your own computer, what to type next, who on the way learns what, and what it costs when the free questions are used up. No account, no API key and no card at any point.
 - **Everyone** · What does an AI API want from you before its first answer? orrerynode.com/compare shows it as six grey trays on one belt: a name badge, a key, a card, coins, and in ours one green bead, your question. Under each tray stands what goes into it, with a link to the page of that project it was read in.
 - **Everyone** · Change one word and watch the seal break. orrerynode.com/signed puts a seal of green wax on a talk whose signatures fit. Change a word of an answer and the seal goes to pieces; change the question over it and it cracks; put the word back and it is whole again. Drop a file somebody gave you and you see which it is before you have read a line. It is worked out in your browser, where the file stays.

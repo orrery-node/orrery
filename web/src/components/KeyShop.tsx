@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { buy, canBuy, dropKey, keepKey, KEPT, keptKeys, listOf, markOf, newKey, NotPaid, signOnly, type Kept, type OnSale, type Step } from '@/lib/keybuy';
-import { keepSigned, listOfKey } from '@/lib/allowance';
+import { keepSigned, LISTS, listOfKey } from '@/lib/allowance';
+import { emit } from '@/lib/bus';
 import { connectWallet, discoverWallets, type StandardWallet } from '@/lib/walletpay';
 import OpenInWallet from './OpenInWallet';
 
@@ -56,7 +57,7 @@ export default function KeyShop({ onHave }: { onHave?: () => void }) {
   const [mine, setMine] = useState<Kept | null>(null), [step, setStep] = useState<Step | null>(null), [said, setSaid] = useState<string | null>(null), [buying, setBuying] = useState(false), busy = useRef(false);
   useEffect(() => {
     // The first one written down here. Another tab may add one or put one away, so this one looks again then.
-    const look = () => { if (!busy.current) setMine(first()); }, other = (e: StorageEvent) => { if (e.key === KEPT || e.key === null) look(); };
+    const look = () => { if (!busy.current) setMine(first()); }, other = (e: StorageEvent) => { if (e.key === KEPT || e.key === LISTS || e.key === null) look(); };
     look();
     window.addEventListener('storage', other);
     fetch('/api/key').then(async (r) => setSale(r.ok ? ((await r.json()) as OnSale) : null)).catch(() => setSale(null));
@@ -65,8 +66,8 @@ export default function KeyShop({ onHave }: { onHave?: () => void }) {
   }, []);
   const pack = sale?.packs.find((p) => p.answers === size), file = useMemo(() => (mine ? `data:text/plain;charset=utf-8,${encodeURIComponent(`${mine.line}\n`)}` : ''), [mine]);
   const first = () => keptKeys(store()).find((k) => !onHave || !k.paid) ?? null;
-  const hold = (k: Kept) => { keepKey(store(), k); setMine(k); };
-  const drop = (k: Kept) => { dropKey(store(), k.line); setMine(first()); };
+  const hold = (k: Kept) => { keepKey(store(), k); setMine(k); emit('orrery:key', null); };
+  const drop = (k: Kept) => { dropKey(store(), k.line); setMine(first()); emit('orrery:key', null); };
 
   const go = async (w: StandardWallet | null) => {
     if (!sale || busy.current) return;

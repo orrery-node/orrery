@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { Mark } from '@/components/Mark';
 import Elsewhere from '@/components/Elsewhere';
+import Globe from '@/components/Globe';
 import KeyModels, { KeyPicture } from '@/components/KeyModels';
 import KeyShop from '@/components/KeyShop';
 import { NAME } from '@/brand';
@@ -19,8 +20,8 @@ const ABOUT = 'Pay once for 50, 250 or 1,000 private AI answers. The key is made
 export const metadata: Metadata = {
   title: `A private AI key the seller never sees — ${NAME}`,
   description: ABOUT,
-  openGraph: { title: TITLE, description: ABOUT, images: [{ url: '/og-key.jpg', width: 1280, height: 670, alt: 'A key as this site knows it: how many answers it is for and where it is good, and 44 green blocks for the part it is never sent' }] },
-  twitter: { card: 'summary_large_image', site: '@OrreryNode', creator: '@OrreryNode', title: TITLE, description: ABOUT, images: ['/og-key.jpg'] },
+  openGraph: { title: TITLE, description: ABOUT, images: [{ url: '/og-key-globe.jpg', width: 1280, height: 670, alt: 'A gumball machine with 50 green beads in its glass globe, one for each private answer' }] },
+  twitter: { card: 'summary_large_image', site: '@OrreryNode', creator: '@OrreryNode', title: TITLE, description: ABOUT, images: ['/og-key-globe.jpg'] },
 };
 
 /** Answers paid for in advance, as a key made in the visitor's own browser. */
@@ -45,10 +46,13 @@ export default function Key() {
       </header>
 
       <main className="tryp__main">
-        <h1>
-          <span className="lead">An API key</span> that we never get to see.
-        </h1>
-        <p className="d-lead">Pay once for a number of private answers. The key is made in this browser and works like any other: in a terminal, in the AI tools you have, on a server. This site can tell that an answer was paid for, and not with which key.</p>
+        <div className="keyp__top">
+          <h1>
+            <span className="lead">An API key</span> that we never get to see.
+          </h1>
+          <p className="d-lead">Pay once for a number of private answers. The key is made in this browser and works like any other: in a terminal, in the AI tools you have, on a server. This site can tell that an answer was paid for, and not with which key.</p>
+          <Globe />
+        </div>
 
         <KeyShop />
 

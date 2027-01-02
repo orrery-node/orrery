@@ -10,6 +10,7 @@ export type BusEvents = {
   'orrery:paid': { trip: RTrip };
   'orrery:arrive': { at: number };
   'orrery:join': { at: number };
+  'orrery:key': null;
 };
 
 export function emit<K extends keyof BusEvents>(name: K, detail: BusEvents[K]) {
