@@ -11,7 +11,7 @@ import './history.css';
 
 export const metadata: Metadata = {
   title: `Read your ChatGPT export: what you told it, counted — ${NAME}`,
-  description: 'Drop the file ChatGPT or Claude gives you of everything you said. Your browser counts the words, the nights and the phone numbers in it, then you go on with any talk in private.',
+  description: 'Drop the file ChatGPT or Claude gives you of the talks you kept. Your browser counts the words, the nights and the phone numbers in it, then you go on with any talk in private.',
 };
 
 /** Read on both firms' help pages on 2 January 2027. */
