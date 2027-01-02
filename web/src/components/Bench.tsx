@@ -1,5 +1,6 @@
 // Six pages that read a file of yours, as the six things that stand for them. They come after the question box and the dark
-// room: somebody who has no question yet mostly has one of these files. Pictures only, no script.
+// room: somebody who has no question yet mostly has one of these files. Under them two that need none: a postcard and a form to
+// write a question on, for whoever isn't sure yet that it matters where they ask. Pictures only, no script.
 import Link from 'next/link';
 import './bench.css';
 
@@ -12,6 +13,26 @@ export const PIECES: Piece[] = [
   { of: 'secrets', asks: 'Is there a key in there?', says: 'A .env or a log, and what each key opens', shows: 'A wooden key board with a red tag over each key', size: [632, 800] },
   { of: 'heard', asks: 'Who else hears what you type?', says: 'Your browser’s recording of any AI’s page, and every address that got your words', shows: 'Five brass horns turned to one sentence, each with a strip of paper it wrote down', size: [1080, 800] },
 ];
+/** For these nobody has to bring a thing. */
+export const CARDS: Piece[] = [
+  { of: 'vpn', asks: 'Does a VPN hide what you ask?', says: 'Write it on a postcard, switch the VPN on, and read what still arrives', shows: 'A postcard with somewhere else stamped over the address it came from, and the question still readable', size: [1240, 800] },
+  { of: 'at-work', asks: 'Can your boss read it?', says: 'Write it on a form with carbon paper under it, and see who gets a copy', shows: 'A clipboard whose top sheet is lifted, and the yellow copy for the employer under it', size: [1240, 800] },
+];
+
+function Row({ of }: { of: Piece[] }) {
+  return (
+    <ul className="bench__row">
+      {of.map((p) => (
+        <li key={p.of} className={`bench__piece bench__piece--${p.of}`}>
+          <Link href={`/${p.of}`}>
+            <img src={`/bench/${p.of}.webp`} alt={p.shows} width={p.size[0]} height={p.size[1]} loading="lazy" decoding="async" />
+            <span className="bench__words"><b>{p.asks}</b><span>{p.says}</span></span>
+          </Link>
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 export default function Bench() {
   return (
@@ -20,16 +41,9 @@ export default function Bench() {
         <h2 id="bring-h"><span className="lead">Bring a file.</span> See what it says about you.</h2>
         <p>Your browser works these out by itself, and the file stays with you. Ask the private AI about it, and what it needs to read leaves sealed.</p>
       </div>
-      <ul className="bench__row">
-        {PIECES.map((p) => (
-          <li key={p.of} className={`bench__piece bench__piece--${p.of}`}>
-            <Link href={`/${p.of}`}>
-              <img src={`/bench/${p.of}.webp`} alt={p.shows} width={p.size[0]} height={p.size[1]} loading="lazy" decoding="async" />
-              <span className="bench__words"><b>{p.asks}</b><span>{p.says}</span></span>
-            </Link>
-          </li>
-        ))}
-      </ul>
+      <Row of={PIECES} />
+      <h3 className="bench__then"><span className="lead">No file?</span> Write one question and watch who gets it.</h3>
+      <Row of={CARDS} />
     </section>
   );
 }
