@@ -22,7 +22,7 @@
 }
 /* Wider than the column of text, and a rail that is pushed along where it is too long. */
 .lab__wall {
-  width: min(1180px, 100vw - 2 * var(--gutter));
+  width: min(1312px, 100vw - 2 * var(--gutter));
   margin-left: 50%;
   transform: translateX(-50%);
   overflow-x: auto;
@@ -32,12 +32,21 @@
 .lab__wall::-webkit-scrollbar {
   display: none;
 }
+@media (pointer: fine) and (max-width: 1415px) {
+  .lab__wall {
+    scrollbar-width: thin;
+    scrollbar-color: var(--line-2) transparent;
+  }
+  .lab__wall::-webkit-scrollbar {
+    display: block;
+  }
+}
 .lab__rail {
   position: relative;
   display: grid;
-  grid-template-columns: repeat(7, minmax(152px, 1fr));
-  gap: 12px;
-  min-width: 1136px;
+  grid-template-columns: repeat(9, minmax(137px, 1fr));
+  gap: 8px;
+  min-width: 1297px;
   margin: 0;
   padding: 4px 0 28px;
   list-style: none;
@@ -94,7 +103,7 @@
   clip-path: inset(0 0 var(--left) 0);
 }
 .lab__paper p {
-  margin: 0 12px;
+  margin: 0 10px;
   padding: 20px 0 8px;
   border-bottom: 2px solid var(--ink);
   font-size: 14px;
@@ -110,10 +119,10 @@
 }
 .lab__tag li + li {
   border-top: 1px solid rgba(23, 24, 27, 0.13);
-  margin: 0 12px;
+  margin: 0 10px;
 }
 .lab__tag li:first-child {
-  margin: 0 12px;
+  margin: 0 10px;
 }
 .lab__tag button {
   display: block;
@@ -226,6 +235,12 @@
   line-height: 30px;
   letter-spacing: -0.015em;
 }
+.lab__said > p {
+  margin-top: 4px;
+  font-size: 16px;
+  line-height: 24px;
+  color: var(--fg-3);
+}
 .lab__said dl {
   margin: 16px 0 0;
   border-top: 1px solid var(--line-2);
@@ -287,7 +302,8 @@
     padding-left: var(--gutter);
   }
   .lab__rail {
-    grid-template-columns: repeat(7, 172px);
+    grid-template-columns: repeat(9, 172px);
+    gap: 12px;
     width: max-content;
     padding-right: var(--gutter);
   }

@@ -1,4 +1,4 @@
-// What the makers of six AI apps say, on the label Apple has them fill in, that their app may collect and link to the
+// What the makers of eight AI apps say, on the label Apple has them fill in, that their app may collect and link to the
 // person using it (/label). Read from the apps' own pages in the US App Store; what this site would have to write on the
 // same line is next to it, as it is and not as it would look best.
 export const READ = '2 January 2027';
@@ -24,11 +24,29 @@ export const OURS = {
   'Usage Data': 'Our host\u2019s log keeps which page was opened, and with which browser, for 14 days. There are no analytics on this site.',
   'Sensitive Info': 'Nothing. We don\u2019t ask, and nobody here writes a profile of you.',
   Diagnostics: 'Nothing. Your browser sends us no crash reports.',
+  Surroundings: 'Nothing. We never ask for your camera to look around.',
   'Other Data': 'Nothing.',
 } as const;
 export type Kind = keyof typeof OURS;
 
 export const LABELS: Label[] = [
+  { app: 'Meta AI', url: 'https://apps.apple.com/us/app/meta-ai/id1558240027', version: '304.0.0', lines: [
+    { kind: 'Health & Fitness', what: ['health', 'fitness'], for: ['count', 'run'] },
+    { kind: 'Purchases', what: ['purchase history'], for: ['ads', 'own', 'count', 'fit', 'run', 'other'] },
+    { kind: 'Financial Info', what: ['other financial info', 'payment info', 'credit info'], for: ['ads', 'own', 'count', 'fit', 'run', 'other'] },
+    { kind: 'Location', what: ['precise location', 'coarse location'], for: ['ads', 'own', 'count', 'fit', 'run', 'other'] },
+    { kind: 'Contact Info', what: ['physical address', 'email address', 'name', 'phone number', 'other user contact info'], for: ['ads', 'own', 'count', 'fit', 'run', 'other'] },
+    { kind: 'Contacts', what: ['contacts'], for: ['ads', 'own', 'count', 'fit', 'run', 'other'] },
+    { kind: 'User Content', what: ['photos or videos', 'gameplay content', 'other user content', 'audio data', 'customer support', 'emails or text messages'], for: ['ads', 'own', 'count', 'fit', 'run', 'other'] },
+    { kind: 'Search History', what: ['search history'], for: ['ads', 'own', 'count', 'fit', 'run', 'other'] },
+    { kind: 'Browsing History', what: ['browsing history'], for: ['ads', 'own', 'count', 'fit', 'run', 'other'] },
+    { kind: 'Identifiers', what: ['user ID', 'device ID'], for: ['ads', 'own', 'count', 'fit', 'run', 'other'] },
+    { kind: 'Usage Data', what: ['product interaction', 'advertising data', 'other usage data'], for: ['ads', 'own', 'count', 'fit', 'run', 'other'] },
+    { kind: 'Sensitive Info', what: ['sensitive info'], for: ['count', 'fit', 'run'] },
+    { kind: 'Diagnostics', what: ['crash data', 'performance data', 'other diagnostic data'], for: ['ads', 'own', 'count', 'fit', 'run', 'other'] },
+    { kind: 'Surroundings', what: ['environment scanning'], for: ['count'] },
+    { kind: 'Other Data', what: ['other data types'], for: ['ads', 'own', 'count', 'fit', 'run', 'other'] },
+  ] },
   { app: 'Gemini', url: 'https://apps.apple.com/us/app/google-gemini/id6477489729', version: '1.2026.5070000', lines: [
     { kind: 'Health & Fitness', what: ['health', 'fitness'], for: ['count', 'fit'] },
     { kind: 'Purchases', what: ['purchase history'], for: ['count', 'run'] },
@@ -74,11 +92,21 @@ export const LABELS: Label[] = [
     { kind: 'Usage Data', what: ['product interaction'], for: ['own', 'count', 'run'] },
     { kind: 'Diagnostics', what: ['crash data', 'performance data', 'other diagnostic data'], for: ['run'] },
   ] },
-  { app: 'Perplexity', url: 'https://apps.apple.com/us/app/perplexity-ai-agent-search/id1668000334', version: '26.50.1', lines: [
-    { kind: 'Purchases', what: ['purchase history'], for: ['run'] },
-    { kind: 'Location', what: ['precise location', 'coarse location'], for: ['fit'] },
-    { kind: 'Identifiers', what: ['user ID', 'device ID'], for: ['count', 'fit', 'run'] },
-    { kind: 'Usage Data', what: ['product interaction', 'other usage data'], for: ['count', 'fit', 'run'] },
+  { app: 'DeepSeek', url: 'https://apps.apple.com/us/app/deepseek-ai-assistant/id6737597349', version: '2.11.1', lines: [
+    { kind: 'Location', what: ['coarse location'], for: ['run'] },
+    { kind: 'Contact Info', what: ['email address', 'phone number'], for: ['run'] },
+    { kind: 'User Content', what: ['photos or videos', 'audio data', 'customer support', 'other user content'], for: ['run'] },
+    { kind: 'Search History', what: ['search history'], for: ['run'] },
+    { kind: 'Identifiers', what: ['user ID', 'device ID'], for: ['count', 'run'] },
+    { kind: 'Usage Data', what: ['product interaction'], for: ['count', 'run'] },
+    { kind: 'Diagnostics', what: ['crash data', 'performance data', 'other diagnostic data'], for: ['count'] },
+  ] },
+  { app: 'Copilot', url: 'https://apps.apple.com/us/app/microsoft-copilot/id541164041', version: '2.120', track: ['Identifiers'], lines: [
+    { kind: 'Contact Info', what: ['email address', 'name', 'phone number'], for: ['run'] },
+    { kind: 'Contacts', what: ['contacts'], for: ['run'] },
+    { kind: 'User Content', what: ['other user content'], for: ['run'] },
+    { kind: 'Identifiers', what: ['user ID', 'device ID'], for: ['count', 'run'] },
+    { kind: 'Usage Data', what: ['product interaction'], for: ['ads', 'count', 'run'] },
     { kind: 'Diagnostics', what: ['crash data', 'performance data', 'other diagnostic data'], for: ['count', 'run'] },
   ] },
   { app: 'Venice', url: 'https://apps.apple.com/us/app/venice-ai/id6742061900', version: '1.17.26', lines: [
@@ -94,7 +122,7 @@ export function whoHas(kind: Kind): { app: string; what: string; uses: string }[
   return LABELS.flatMap(({ app, lines }) => lines.filter((l) => l.kind === kind).map((l) => ({ app, what: big(list(l.what)), uses: list(l.for.map((u) => USES[u])) })));
 }
 
-/** "on 2 of the 6 labels: Gemini and ChatGPT", and for a line that most have, who has it not. */
+/** "on 3 of the 8 labels: Meta AI, Gemini and ChatGPT", and for a line that most have, who has it not. */
 export function onWhose(kind: Kind): string {
   const has = whoHas(kind).map((h) => h.app), not = LABELS.map((l) => l.app).filter((app) => !has.includes(app));
   return not.length ? `on ${has.length} of the ${LABELS.length} labels${has.length > not.length ? ', all but ' + list(not) : ': ' + list(has)}` : `on all ${has.length} labels`;
