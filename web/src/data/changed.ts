@@ -29,7 +29,7 @@ export const CHANGED: Record<string, string> = {
   '/heard': '2027-01-02T13:04Z',
   '/vpn': '2027-01-02T13:17Z',
   '/at-work': '2027-01-02T14:07Z',
-  '/label': '2027-01-02T14:20Z',
+  '/label': '2027-01-02T14:22Z',
   '/private': '2027-01-02T11:38Z',
   '/onchain': '2026-12-25T11:11Z',
   '/compare': '2027-01-02T12:31Z',
