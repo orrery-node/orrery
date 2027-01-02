@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { ROUTER_PORT } from '../src/brand.ts';
 import { ASK_FROM, ASK_LINE, FREE_ROUTER } from '../../web/src/lib/askline.ts';
-import { FIRST, FIRST_READ, OTHERS, READ, ROWS } from '../../web/src/lib/compare.ts';
+import { FIRST, FIRST_READ, OTHERS, PROOF, PROOF_READ, READ, ROWS } from '../../web/src/lib/compare.ts';
 import { HERE, PAIRS, PAIRS_READ, nameOf } from '../../web/src/lib/pairs.ts';
 import { RELEASES } from '../../web/src/data/changelog.ts';
 
@@ -12,7 +12,7 @@ const page = read('web/src/app/compare/page.tsx').replace(/\s+/g, ' '), says = J
 
 describe('/compare puts five projects side by side', () => {
   it('every cell about another project links to a page of that project, and the page says when it was read', () => {
-    assert.equal(ROWS.length, 7);
+    assert.equal(ROWS.length, 8);
     for (const r of ROWS) {
       assert.ok(r.asks && r.ours);
       assert.equal(r.theirs.length, OTHERS.length, r.asks);
@@ -24,7 +24,8 @@ describe('/compare puts five projects side by side', () => {
       });
     }
     assert.match(READ, /^\d{1,2} [A-Z][a-z]+ 20\d\d$/);
-    assert.match(page, /Read in each project’s own documentation on \{READ\}/);
+    assert.match(PROOF_READ, /^\d{1,2} [A-Z][a-z]+ 20\d\d$/);
+    assert.match(page, /Read in each project’s own documentation on \{READ\}, and “\{PROOF\}” on \{PROOF_READ\}/);
     assert.match(page, /<a href=\{t\.from\}/);
   });
 
@@ -46,6 +47,15 @@ describe('/compare puts five projects side by side', () => {
     const row = ROWS.find((r) => r.asks === 'What an API key says about you')!;
     assert.match(row.ours, /^Only that an answer is paid for\. Your browser makes the key, and we never see it$/);
     assert.match(read('web/src/app/key/page.tsx').replace(/\s+/g, ' '), /[Yy]our browser makes/);
+  });
+
+  it('says of a signed answer what the node does, and from which release on', () => {
+    const row = ROWS.find((r) => r.asks === PROOF)!;
+    assert.equal(ROWS.indexOf(row), ROWS.length - 2);
+    const from = RELEASES.find((r) => r.version === '1.23.0')!;
+    assert.ok(from.changes.some((c) => /\bsigns?\b/.test(c.text) && /answer/.test(c.text)), 'the release that began it');
+    assert.match(row.ours, /^A node on 1\.23 or newer signs each answer, word for word, and anyone can check one$/);
+    assert.match(read('web/src/app/signed/page.tsx'), /1\.23/);
   });
 
   it('says where others are ahead, and claims no place in a ranking', () => {

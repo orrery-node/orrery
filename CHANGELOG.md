@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Everyone** · Who can prove what the AI said? orrerynode.com/compare has a new row for it, with Venice, AntSeed, Surplus and Chutes next to us and a link to the page each cell was read on. Ours: a node on 1.23 or newer signs every answer word for word, and anyone you give the file to can check it on orrerynode.com/signed.
 - **Everyone** · Drop your whole ChatGPT export on any question box on orrerynode.com and it knows what it has. All your talks go to the page that counts them, and a browser’s recording of a page to the one that shows who got your words, without picking the file a second time. It is handed over inside your browser and sent nowhere.
 - **Everyone** · The first answer comes sooner. A question on orrerynode.com that names no model goes to a computer that begins quickly, and not to one whose model thinks for a quarter of a minute before its first word. Slower ones still get their turns, and you can always pick one by name.
 - **Everyone** · Who else hears what you type to an AI? Save your browser’s own recording of any AI’s page, drop it on orrerynode.com/heard, and it shows every address the page called and which of them got your words: as you typed them, in base64, packed, or half-typed before you pressed send. It opens with a real recording of this site, where only a locked box went out. The file is read in your browser and goes nowhere.

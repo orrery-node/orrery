@@ -2,6 +2,8 @@
 // the page it came from. A cell that no longer matches its page gets read again and dated again, or goes.
 
 export const READ = '31 December 2026';
+/** The row PROOF was read later than the others. */
+export const PROOF = 'Proof of what it said', PROOF_READ = '2 January 2027';
 
 export type Theirs = { says: string; from: string };
 export type Row = { asks: string; ours: string; theirs: [Theirs, Theirs, Theirs, Theirs] };
@@ -75,6 +77,16 @@ export const ROWS: Row[] = [
       { says: 'Anyone who runs a seller node', from: `${ANTSEED}/faq/` },
       { says: 'Sellers with a supported endpoint', from: `${SURPLUS}/faq` },
       { says: 'GPU miners on subnet 64', from: `${CHUTES}/miner-resources/overview/` },
+    ],
+  },
+  {
+    asks: PROOF,
+    ours: 'A node on 1.23 or newer signs each answer, word for word, and anyone can check one',
+    theirs: [
+      { says: 'Signed by the enclave, on TEE models', from: `${VENICE}/guides/features/tee-e2ee-models` },
+      { says: 'The seller signs a hash of each answer', from: `${ANTSEED}/transport/` },
+      { says: 'Spot checks, not proof of one answer', from: `${SURPLUS}/docs/marketplace/provider-verification` },
+      { says: 'The machine is attested, on TEE models', from: `${CHUTES}/core-concepts/security-architecture/` },
     ],
   },
   {

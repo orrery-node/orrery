@@ -6,7 +6,7 @@ import Trays from '@/components/Trays';
 import { Arrow, CopyButton, NavGround } from '@/components/parts';
 import { NAME, NPM_URL, REPO_URL, TICKER, X_URL } from '@/brand';
 import { ASK_LINE } from '@/lib/askline';
-import { OTHERS, READ, ROWS } from '@/lib/compare';
+import { OTHERS, PROOF, PROOF_READ, READ, ROWS } from '@/lib/compare';
 import { ONE_LINE } from '@/lib/first-computer';
 import { PAIRS, nameOf } from '@/lib/pairs';
 import '../onchain/onchain.css';
@@ -69,7 +69,7 @@ export default function Compare() {
               ))}
             </tbody>
           </table>
-          <p className="cmp__read">Read in each project’s own documentation on {READ}. Something out of date? <a href={X_URL ?? REPO_URL ?? NPM_URL} target="_blank" rel="noopener noreferrer">Tell us</a> and we read it again.</p>
+          <p className="cmp__read">Read in each project’s own documentation on {READ}, and “{PROOF}” on {PROOF_READ}. Something out of date? <a href={X_URL ?? REPO_URL ?? NPM_URL} target="_blank" rel="noopener noreferrer">Tell us</a> and we read it again.</p>
         </section>
 
         <Trays />

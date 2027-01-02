@@ -5,7 +5,7 @@ import { Mark } from '@/components/Mark';
 import { Arrow, CopyButton, NavGround } from '@/components/parts';
 import { NAME, NPM_URL, REPO_URL, TICKER, X_URL } from '@/brand';
 import { ASK_LINE, FREE_ROUTER } from '@/lib/askline';
-import { OTHERS, READ, ROWS } from '@/lib/compare';
+import { OTHERS, PROOF, PROOF_READ, READ, ROWS } from '@/lib/compare';
 import { HERE, PAIRS, PAIRS_READ, nameOf } from '@/lib/pairs';
 
 const bySlug = (slug: string) => PAIRS.find((p) => p.slug === slug)!;
@@ -84,7 +84,7 @@ export default function Pair({ slug }: { slug: string }) {
               <ul>{p.theirs.map((t) => <li key={t.says}><a href={t.from} {...out}>{t.says}</a></li>)}</ul>
             </div>
           </div>
-          <p className="cmp__read">Read in {name}’s own documentation, the table on {READ} and this list on {PAIRS_READ}. Something out of date? <a href={X_URL ?? REPO_URL ?? NPM_URL} {...out}>Tell us</a> and we read it again.</p>
+          <p className="cmp__read">Read in {name}’s own documentation, the table on {READ} and this list on {PAIRS_READ}. “{PROOF}” is from {PROOF_READ}. Something out of date? <a href={X_URL ?? REPO_URL ?? NPM_URL} {...out}>Tell us</a> and we read it again.</p>
         </section>
 
         <section className="onc__part">

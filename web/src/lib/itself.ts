@@ -2,7 +2,7 @@
 // never heard of it, so the lines that fit the question go along inside the seal. They are picked in the browser: neither
 // the site nor anybody on the way learns that this question was about the site and not about somebody's lease.
 import { size, terms } from './closest.ts';
-import { OTHERS, READ, ROWS } from './compare.ts';
+import { OTHERS, PROOF, PROOF_READ, READ, ROWS } from './compare.ts';
 import { PAIRS, nameOf, type Pair } from './pairs.ts';
 
 /** `asks` holds the words people use for it that the text does not have. */
@@ -122,7 +122,7 @@ const nextTo = (p: Pair): Fact => {
   const name = nameOf(p), list = (xs: string[]) => xs.join('; ');
   return {
     name: `Next to ${name}`, go: `/compare/${p.slug}`, asks: '',
-    says: `Read in ${name}\u2019s own documentation on ${READ}. ${ROWS.map((r) => `${r.asks} (${name}: ${r.theirs[p.n]!.says} / Orrery: ${r.ours}).`).join(' ')} ${name} is the better pick for: ${list(p.theirs.map((t) => t.says))}. Orrery is the better pick for: ${list(p.ours)}.`,
+    says: `Read in ${name}\u2019s own documentation on ${READ} (\u201c${PROOF}\u201d on ${PROOF_READ}). ${ROWS.map((r) => `${r.asks} (${name}: ${r.theirs[p.n]!.says} / Orrery: ${r.ours}).`).join(' ')} ${name} is the better pick for: ${list(p.theirs.map((t) => t.says))}. Orrery is the better pick for: ${list(p.ours)}.`,
   };
 };
 const named = (q: string): Fact[] => PAIRS.filter((p) => CALLED[p.n]!.test(q)).map(nextTo);
