@@ -12,14 +12,20 @@ const files = (dir: string): string[] => readdirSync(dir, { withFileTypes: true 
 
 describe('what a page fetches before it can be read', () => {
   const all = files(WEB).map((f) => ({ f: f.slice(WEB.length + 1), s: readFileSync(f, 'utf8') }));
-  it('is not the drawing library: one file uses it', () => {
-    assert.deepEqual(all.filter((x) => /from 'three|import\('three/.test(x.s)).map((x) => x.f), ['components/orrery-scene.ts']);
+  it('is not the drawing library: two scenes use it', () => {
+    assert.deepEqual(all.filter((x) => /from 'three|import\('three/.test(x.s)).map((x) => x.f), ['components/orrery-scene.ts', 'components/planet-machine.ts']);
   });
   it('is not the scene: it is fetched apart, after the first paint', () => {
     const named = all.filter((x) => /['"/]orrery-scene['"]/.test(x.s));
     assert.deepEqual(named.map((x) => x.f), ['components/Orrery.tsx']);
     assert.doesNotMatch(named[0].s, /from '[^']*orrery-scene'/);
     assert.match(named[0].s, /hero \? afterPaint\(begin\) : whenNear\(el, \(\) => afterPaint\(begin\)\)/);
+  });
+  it('is not the machine on /dark either: a photograph of it stands there until then', () => {
+    const named = all.filter((x) => /['"/]planet-machine['"]/.test(x.s));
+    assert.deepEqual(named.map((x) => x.f), ['components/DarkRoom.tsx']);
+    assert.doesNotMatch(named[0].s, /import \{[^}]*\} from '[^']*planet-machine'/);
+    assert.match(named[0].s, /afterPaint\(\(\) => void import\('\.\/planet-machine'\)/);
   });
 });
 

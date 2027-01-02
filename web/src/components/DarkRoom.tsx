@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { NAME } from '@/brand';
+import { afterPaint } from '@/lib/later';
 import { armOf, nameOn, planetsSay, stageOf, tagsAt, type Seat } from '@/lib/darkroom';
 import { Mark } from './Mark';
 import type { Machine } from './planet-machine';
@@ -29,7 +30,7 @@ export default function DarkRoom({ seats }: { seats: Seat[] }) {
   useEffect(() => {
     let gone = false, mine: Machine | null = null;
     const el = canvas.current!, calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches, watch = new ResizeObserver(() => mine?.resize());
-    void import('./planet-machine').then((m) => m.planetMachine(el, calm)).then((m) => {
+    const off = afterPaint(() => void import('./planet-machine').then((m) => m.planetMachine(el, calm)).then((m) => {
       if (gone) return m.stop();
       mine = machine.current = m;
       m.light(litNow.current);
@@ -38,8 +39,8 @@ export default function DarkRoom({ seats }: { seats: Seat[] }) {
         tagsAt(spots, names.current, el.clientWidth).forEach((at, i) => { const t = tags.current[i]; if (t) { t.style.transform = `translate(${at.x.toFixed(1)}px, ${at.y.toFixed(1)}px) translateX(-50%)`; t.style.opacity = at.on ? '' : '0'; } });
       });
       watch.observe(el);
-    }).catch(() => undefined);
-    return () => { gone = true; watch.disconnect(); mine?.stop(); machine.current = null; };
+    }).catch(() => undefined));
+    return () => { gone = true; off(); watch.disconnect(); mine?.stop(); machine.current = null; };
   }, []);
 
   useEffect(() => { litNow.current = lit; machine.current?.light(lit); }, [lit, drawn]);
