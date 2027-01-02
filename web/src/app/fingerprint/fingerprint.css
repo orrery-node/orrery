@@ -1,0 +1,310 @@
+/* /fingerprint: a print on a card, and sixteen names with a line to the place each one left on it. */
+.fp {
+  margin-top: 40px;
+}
+.fp__card {
+  position: relative;
+  aspect-ratio: 1000 / 660;
+  border-radius: 6px;
+  background: #ece5d6;
+  color: #17140f;
+}
+.fp__print {
+  position: absolute;
+  left: 32.5%;
+  top: 10.91%;
+  width: 35%;
+  height: 69.39%;
+}
+.fp__print canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.fp__lines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+/* each line lies on a wider one in the colour of the card, so it can be followed across the ink */
+.fp__lines path {
+  fill: none;
+  stroke: #ece5d6;
+  stroke-width: 4px;
+}
+.fp__lines path + path {
+  stroke: #7d7464;
+  stroke-width: 1px;
+}
+.fp__lines [data-on] path + path {
+  stroke: #0a6b41;
+  stroke-width: 2px;
+}
+.fp__print i {
+  position: absolute;
+  z-index: 1;
+  width: 9px;
+  height: 9px;
+  margin: -4.5px 0 0 -4.5px;
+  border: 1.5px solid #17140f;
+  border-radius: 50%;
+  background: #ece5d6;
+}
+.fp__print i[data-on] {
+  width: 15px;
+  height: 15px;
+  margin: -7.5px 0 0 -7.5px;
+  border-color: #0a6b41;
+  background: #14f195;
+}
+.fp__lines [data-moved] path + path {
+  stroke: #a3271b;
+}
+.fp__print i[data-moved] {
+  border-color: #a3271b;
+  background: #a3271b;
+}
+.fp__card li[data-moved] button b {
+  color: #a3271b;
+}
+.fp__lines,
+.fp__print i,
+.fp__card ul {
+  opacity: 0;
+}
+.fp__card[data-rolled] :is(.fp__lines, .fp__print i, ul) {
+  opacity: 1;
+  transition: opacity 0.5s linear;
+}
+.fp__card ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.fp__card li {
+  position: absolute;
+  left: 24px;
+  top: calc(12.424% + var(--row) * 9.3939%);
+  width: calc(25% - 32px);
+  transform: translateY(-50%);
+}
+.fp__card button {
+  display: block;
+  width: 100%;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  font: 400 13px/16px var(--sans);
+  text-align: right;
+  color: #5d5546;
+  cursor: pointer;
+}
+.fp__card li[data-right] {
+  left: auto;
+  right: 24px;
+}
+.fp__card li[data-right] button {
+  text-align: left;
+}
+.fp__card button :is(b, span) {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fp__card button b {
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 20px;
+  color: #17140f;
+}
+.fp__card button:hover b,
+.fp__card button[aria-pressed='true'] b {
+  color: #0a6b41;
+}
+.fp__card button:focus-visible {
+  outline: 2px solid #0a6b41;
+  outline-offset: 2px;
+}
+.fp__code {
+  position: absolute;
+  inset: auto 24px 20px;
+  display: flex;
+  justify-content: center;
+  align-items: baseline;
+  gap: 12px;
+  font-size: 15px;
+  line-height: 24px;
+  color: #5d5546;
+}
+.fp__code b {
+  font: 500 20px/24px var(--mono);
+  color: #17140f;
+}
+.fp__full {
+  min-height: 76px;
+  margin-top: 16px;
+  font-size: 16px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  color: var(--fg-2);
+}
+.fp__full small {
+  display: block;
+  font-size: 16px;
+  color: var(--fg-3);
+}
+.fp__card button em {
+  display: none;
+}
+.fp__full b {
+  margin-right: 8px;
+  font-weight: 500;
+  color: var(--fg);
+}
+.fp__again {
+  margin-top: 56px;
+}
+.fp__again > p {
+  max-width: 62ch;
+  margin-top: 16px;
+  font-size: 17px;
+  line-height: 1.6;
+  color: var(--fg-2);
+}
+.fp__go {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  margin-top: 24px;
+  font-size: 16px;
+  color: var(--fg-2);
+}
+.fp__ask {
+  margin-top: 88px;
+}
+.fp__ask p {
+  display: flex;
+  gap: 16px;
+  margin-top: 24px;
+}
+.fp__ask input {
+  flex: 1;
+  min-width: 0;
+  height: 48px;
+  padding: 0;
+  border: 0;
+  border-bottom: 1px solid var(--line-2);
+  border-radius: 0;
+  background: none;
+  font: 400 20px/1.3 var(--sans);
+  color: var(--fg);
+}
+.fp__ask input::placeholder {
+  color: var(--fg-3);
+  opacity: 1;
+}
+.fp__ask input:focus-visible {
+  outline: 0;
+  border-color: var(--green);
+}
+.fp__ask .pill {
+  height: 48px;
+}
+.fp__ask small {
+  display: block;
+  margin-top: 16px;
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--fg-2);
+}
+.fp__ask small a {
+  color: var(--fg);
+  text-underline-offset: 3px;
+}
+@media (max-width: 720px) {
+  .fp__card {
+    aspect-ratio: auto;
+    padding: 24px 20px 20px;
+  }
+  .fp__lines {
+    display: none;
+  }
+  .fp__print {
+    position: relative;
+    inset: auto;
+    width: min(264px, 78%);
+    height: auto;
+    aspect-ratio: 300 / 392;
+    margin-inline: auto;
+  }
+  .fp__code {
+    position: static;
+    margin-top: 16px;
+  }
+  .fp__card ul {
+    margin-top: 20px;
+    border-top: 1px solid #17140f33;
+  }
+  .fp__card li,
+  .fp__card li[data-right] {
+    position: static;
+    width: auto;
+    transform: none;
+    border-bottom: 1px solid #17140f1f;
+  }
+  .fp__card button,
+  .fp__card li[data-right] button {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: baseline;
+    gap: 16px;
+    padding: 10px 0;
+    text-align: left;
+  }
+  .fp__card button span {
+    text-align: right;
+  }
+  .fp__card button[aria-pressed='true'] :is(b, span) {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .fp__card button em {
+    display: block;
+    grid-column: 1 / -1;
+    font-style: normal;
+    font-size: 14px;
+    line-height: 20px;
+    color: #5d5546;
+  }
+  .fp__full {
+    display: none;
+  }
+  .fp__again {
+    margin-top: 48px;
+  }
+  .fp__go {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+  }
+  .fp__ask {
+    margin-top: 64px;
+  }
+  .fp__ask p {
+    flex-direction: column;
+  }
+  .fp__ask input {
+    flex: none;
+  }
+  .fp__ask .pill {
+    align-self: flex-start;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fp__card[data-rolled] :is(.fp__lines, .fp__print i, ul) {
+    transition: none;
+  }
+}

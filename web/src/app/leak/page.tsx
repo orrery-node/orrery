@@ -85,7 +85,7 @@ export default function LeakPage() {
           <div>
             <p>A company can still pass on what its own server received, and no browser sees that. So your question is locked before it leaves, for the one computer that answers it. This site gets a box it can&apos;t open. <Link href="/private">Who can read what</Link></p>
             <p>That computer does read your question, and isn&apos;t told who asked. Our host writes each visit down and keeps it for 14 days: the address, the browser and the page.</p>
-            <p>Talks you keep stay in your browser, titles and all. There&apos;s no list of them here to send to anybody. To see whom another AI page really talked to, <Link href="/heard">record it and drop the file here</Link>.</p>
+            <p>Talks you keep stay in your browser, titles and all. There&apos;s no list of them here to send to anybody. To see whom another AI page really talked to, <Link href="/heard">record it and drop the file here</Link>. And this is <Link href="/fingerprint">what any page can read of your browser</Link>.</p>
           </div>
         </section>
       </main>
