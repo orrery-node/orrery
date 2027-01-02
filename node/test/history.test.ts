@@ -90,6 +90,8 @@ test('what it comes to: words, days, months with none in them, and nights by the
   assert.deepEqual([t.talks, t.said, t.words, t.days, t.night, t.months.map((m) => m.said), t.longest.title], [2, 3, 7 + 8 + 5, 3, 1, [1, 1, 0, 1], 'One']);
   assert.deepEqual(t.kinds.map((k) => [k.kind, k.things, [...k.in].map((p) => p.title)]), [['phone', 1, ['One']]], 'one number twice is one number');
   assert.deepEqual(t.about.map((a) => [a.name, a.in.size]), [['Your health', 1]], 'rental is no rent');
+  const where = async (text: string) => (await countPast([talkFrom(gpt('x', 5, [{ who: 'user', text }]))!], utc)).kinds.map((k) => [k.kind, k.things]);
+  assert.deepEqual([await where('27 Tanner Street, Bristol BS3 9QX'), await where('4512 Oak Avenue, Austin, TX 78704'), await where('The postcode is BS3 9QX')], [[['address', 1]], [['address', 1]], [['address', 1]]], 'a street and its postcode are one address');
   const there = await countPast(talks, () => 9 * 3_600_000);
   assert.deepEqual([there.night, there.months.map((m) => m.said)], [0, [2, 0, 1]], 'nine hours further east it was the first of February, and morning');
   assert.equal(wordsCounted('can\u2019t well-known 48,500 \u00e9t\u00e9'), 5);
@@ -98,7 +100,7 @@ test('what it comes to: words, days, months with none in them, and nights by the
 test('the year we made up comes to what the page shows of it', async () => {
   const t = await countPast(await readExport(new Blob([SAMPLE])), utc);
   assert.deepEqual([t.talks, t.said, t.words, t.days, t.months.length, t.night, t.longest.title], [66, 116, 1636, 67, 15, 11, 'Callum and the money']);
-  assert.deepEqual(t.kinds.map((k) => [k.kind, k.things]), [['email', 2], ['phone', 1], ['address', 2], ['number', 2], ['key', 1]]);
+  assert.deepEqual(t.kinds.map((k) => [k.kind, k.things]), [['email', 2], ['phone', 1], ['address', 1], ['number', 2], ['key', 1]]);
   assert.deepEqual(t.about.map((a) => a.name), SUBJECTS.map((s) => s.name));
 });
 

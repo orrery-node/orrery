@@ -204,6 +204,11 @@ export default function TryBox({ mail = false, contract = false, statement = fal
   };
 
   useEffect(() => { if (take) addFile(take); }, [take]); // eslint-disable-line react-hooks/exhaustive-deps
+  const had = useRef(false);
+  useEffect(() => {
+    if (!file && had.current && !run) onLeft?.();
+    had.current = !!file;
+  }, [file]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const off = status?.online === false;
   const picture = !file && status?.draws?.left ? toDraw(own) : null;
@@ -242,7 +247,7 @@ export default function TryBox({ mail = false, contract = false, statement = fal
         <>
           {file && (
             <div className="ask__file">
-              <FileName file={file} onRemove={() => { removeFile(); onLeft?.(); }} />
+              <FileName file={file} onRemove={removeFile} />
               <KeptBack file={file} onChange={keepBack} onOther={addFile} onMonths={addMonths} onTurn={turnAround} onJob={addJob} />
             </div>
           )}

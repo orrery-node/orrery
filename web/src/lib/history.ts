@@ -159,7 +159,7 @@ export type Told = {
   longest: Past; kinds: { kind: Kind; things: number; in: Set<Past> }[]; about: { name: string; in: Set<Past> }[];
 };
 
-const WORD = /[\p{L}\p{N}]+(?:['\u2019-][\p{L}\p{N}]+)*/gu, MOST = 60_000;
+const TOWN = /^(?:[A-Z]{1,2}\d[A-Z\d]? \d[A-Z]{2}|\D+ [A-Z]{2} \d{5}(?:-\d{4})?)$/, WORD = /[\p{L}\p{N}]+(?:['\u2019-][\p{L}\p{N}]+)*/gu, MOST = 60_000;
 export const wordsCounted = (t: string): number => t.match(WORD)?.length ?? 0;
 
 /** What all of it comes to. `off`: how far the clock on the wall is from UTC, which decides what counts as a night. */
@@ -177,7 +177,15 @@ export async function countPast(all: Past[], off: (at: number) => number = offHe
         from = Math.min(from, l.at); to = Math.max(to, l.at);
         days.add(Math.floor(d.getTime() / 86_400_000)); hours[d.getUTCHours()]++; month.set(m, (month.get(m) ?? 0) + 1);
       }
-      for (const f of findPrivate(text)) { const k = kinds.get(f.kind as Kind); if (k) { k.things.add(f.words[0].toLowerCase().replace(/[\s().-]/g, '')); k.in.add(t); } }
+      const here = findPrivate(text);
+      for (const f of here) {
+        const k = kinds.get(f.kind as Kind);
+        if (!k) continue;
+        k.in.add(t);
+        // The town and the postcode after a street are the rest of one address.
+        if (f.kind === 'address' && TOWN.test(f.words[0]) && here.some((o) => o.kind === 'address' && !TOWN.test(o.words[0]))) continue;
+        k.things.add(f.words[0].toLowerCase().replace(/[\s().-]/g, ''));
+      }
       FINDS.forEach((re, i) => { if (!about[i].in.has(t) && re.test(text)) about[i].in.add(t); });
       // The page goes on being a page while years of it are counted.
       if (performance.now() - since > 40) { await new Promise((go) => setTimeout(go)); since = performance.now(); }

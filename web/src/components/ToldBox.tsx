@@ -101,8 +101,8 @@ function Counted({ open, find, picked, onPick, onOther }: { open: Open; find: Re
           <div><dt>The longest</dt><dd><button type="button" className="att__try" onClick={() => onPick(t.longest)}>{t.longest.title}</button></dd></div>
         </dl>
         <div className="told__do">
-          <button type="button" className="pill" disabled={is === 'making'} onClick={() => void share()}>Share the numbers</button>
-          <button type="button" className="pill pill--gray" onClick={onOther}>{made ? 'Add your own' : 'Add another'}</button>
+          {!made && <button type="button" className="pill" disabled={is === 'making'} onClick={() => void share()}>Share the numbers</button>}
+          <button type="button" className={made ? 'pill' : 'pill pill--gray'} onClick={onOther}>{made ? 'Add your own' : 'Add another'}</button>
           <p role="status">
             {is === 'copied' && <>Copied as a picture, with the counts on it and none of the words. <a href={POST} target="_blank" rel="noopener noreferrer">Paste it into a post on X</a></>}
             {is === 'saved' && <>Saved as a picture, with the counts on it and none of the words. <a href={POST} target="_blank" rel="noopener noreferrer">Attach it to a post on X</a></>}
