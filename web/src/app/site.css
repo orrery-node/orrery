@@ -1436,10 +1436,6 @@ p.along a {
   .beat .beat__one {
     margin-left: 0;
   }
-  .beat dl > div {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 4px;
-  }
 }
 .job dl > div {
   grid-template-columns: minmax(0, 11fr) minmax(0, 20fr);
@@ -1504,6 +1500,11 @@ p.along a {
   }
   .kept__out dl > div dt {
     grid-column: 1 / -1;
+  }
+  .dates dl > div,
+  .beat dl > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
   }
   .res dl > div {
     grid-template-columns: minmax(0, 1fr) 128px;
