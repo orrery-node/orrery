@@ -128,7 +128,7 @@ describe('where a gift is met', () => {
     assert.match(src('components/TryBox.tsx'), /isGift\(run\.key\.line\)/);
   });
   it('shows a picture and a line of its own in a chat, and so does the page that sells a key', () => {
-    for (const f of ['gift', 'key', 'compare', 'agents', 'bill', 'onchain', 'history', 'chat', 'resume', 'burn', 'signed', 'uses', 'secrets', 'heard', 'vpn', 'at-work', 'label']) {
+    for (const f of ['gift', 'key', 'compare', 'agents', 'bill', 'onchain', 'history', 'chat', 'resume', 'burn', 'signed', 'uses', 'secrets', 'heard', 'vpn', 'at-work', 'label', 'leak']) {
       const page = src(`app/${f}/page.tsx`), jpg = readFileSync(new URL(`../../web/public/og-${f}.jpg`, import.meta.url)), at = jpg.findIndex((x, i) => x === 0xff && (jpg[i + 1] === 0xc0 || jpg[i + 1] === 0xc2));
       assert.deepEqual([jpg.readUInt16BE(at + 7), jpg.readUInt16BE(at + 5)], [1_280, 670], f);
       assert.ok(page.includes(`openGraph: { title: TITLE, description: ABOUT, images: [{ url: '/og-${f}.jpg', width: 1280, height: 670`) && page.includes(`images: ['/og-${f}.jpg']`), f);

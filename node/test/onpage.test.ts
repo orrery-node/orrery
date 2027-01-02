@@ -158,7 +158,7 @@ describe('the box in that frame', () => {
   it('is the only page of the site that may stand in a frame elsewhere', async () => {
     // By its address: the framework’s own types would change what a process looks like to the rest of this folder.
     const { default: config } = await import(new URL('../../web/next.config.ts', import.meta.url).href) as { default: { headers(): Promise<{ source: string; headers: { key: string; value: string }[] }[]> } }, rules = await config.headers(), kept = rules.find((r) => r.headers.some((h) => h.key === 'Content-Security-Policy'))!;
-    assert.deepEqual(kept.headers, [{ key: 'Content-Security-Policy', value: "frame-ancestors 'self'" }]);
+    assert.match(kept.headers[0].value, /frame-ancestors 'self'$/);
     const re = new RegExp(`^${kept.source}$`);
     assert.deepEqual(['/', '/key', '/try', '/embed', '/embed/box/x', '/embed/box'].map((p) => re.test(p)), [true, true, true, true, true, false]);
   });

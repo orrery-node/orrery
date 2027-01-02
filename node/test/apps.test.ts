@@ -381,7 +381,7 @@ describe('the door for apps on the site', () => {
     assert.match(read('next.config.ts'), /\['\/app\.js', '\/ask\.js'\]\.map\(\(source\) => \(\{ source, headers: \[\{ key: 'Access-Control-Allow-Origin', value: '\*' \}/);
   });
   it('never puts the window in a frame, and a press waits for its moment', () => {
-    assert.match(read('next.config.ts'), /source: '\/\(\(\?!embed\/box\$\)\.\*\)', headers: \[\{ key: 'Content-Security-Policy', value: "frame-ancestors 'self'" \}\]/);
+    assert.match(read('next.config.ts'), /source: '\/\(\(\?!embed\/box\$\)\.\*\)', headers: \[\{ key: 'Content-Security-Policy', value: onlyHere\(\{ dev \}\) \}\]/);
     assert.match(read('src/components/Allow.tsx'), /disabled=\{!ripe \|\| doing !== null \|\| !n\}/);
     assert.match(read('src/components/Allow.tsx'), /useEffect\(\(\) => \(app \? afterAMoment\(setRipe, window\) : undefined\), \[app, mine\]\);/);
   });
