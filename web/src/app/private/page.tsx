@@ -102,7 +102,7 @@ export default async function Private() {
             </tbody>
           </table>
         </div>
-        <p className="prv__fail">orrerynode.com, where you can ask without installing anything, carries boxes too. We <Link href="/vault">broke into it and searched its memory</Link> with {BROKE_IN.asked} questions on their way, and found none of them.</p>
+        <p className="prv__fail">orrerynode.com, where you can ask without installing anything, carries boxes too. We <Link href="/vault">broke into it and searched its memory</Link> with {BROKE_IN.asked} questions on their way, and found none of them. What leaves your browser you can <Link href="/heard">see for yourself</Link>, here and on any other AI&rsquo;s page.</p>
 
         <h2 className="brn__h2">{checksHeading()}</h2>
         <ol className="prv__checks">

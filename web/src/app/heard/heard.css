@@ -1,0 +1,259 @@
+/* /heard: who was sent a sentence, one line of time for each address. The frame is the one of /check. */
+.hrd {
+  scroll-margin-top: 88px;
+}
+.hrd .agn__file {
+  padding: 16px 16px 16px 24px;
+}
+.hrd__acts {
+  flex-wrap: wrap;
+  align-items: center;
+}
+.hrd__acts .pill {
+  padding: 0 18px;
+  color: var(--ground);
+  background: var(--fg);
+  text-decoration: none;
+}
+.hrd__acts .pill:hover {
+  color: var(--ground);
+  background: #fff;
+}
+.hrd__top {
+  display: grid;
+  gap: 8px;
+  padding: 32px 24px 24px;
+}
+.hrd__top > p {
+  max-width: 68ch;
+  font-size: 16px;
+  line-height: 24px;
+  color: var(--fg-2);
+  text-wrap: pretty;
+}
+.hrd__top > .hrd__is {
+  max-width: none;
+  font-size: 48px;
+  line-height: 52px;
+  letter-spacing: -0.035em;
+  color: var(--green);
+  overflow-wrap: anywhere;
+}
+.hrd__top > .hrd__is[data-off],
+.hrd__early b {
+  color: var(--look);
+}
+.hrd__early b {
+  font-weight: 500;
+}
+.hrd__for {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin-top: 12px;
+  font-size: 15px;
+  line-height: 24px;
+  color: var(--fg-3);
+}
+.hrd__for span {
+  flex: none;
+}
+.hrd__for input {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 0;
+  font: inherit;
+  color: var(--fg);
+  background: none;
+  border: 0;
+  border-bottom: 1px solid var(--line-2);
+  outline: none;
+  text-overflow: ellipsis;
+}
+.hrd__for input:read-only {
+  border-color: transparent;
+}
+.hrd__for input:focus:not(:read-only) {
+  border-color: var(--fg-2);
+}
+.hrd__rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  transition: opacity 0.2s ease;
+}
+.hrd__rows[data-busy] {
+  opacity: 0.4;
+}
+.hrd__rows li {
+  display: grid;
+  grid-template-columns: minmax(0, 260px) minmax(0, 1fr) minmax(0, 290px);
+  align-items: center;
+  gap: 8px 32px;
+  padding: 16px 24px;
+  border-top: 1px solid var(--line-2);
+}
+.hrd__rows p {
+  font-size: 15px;
+  line-height: 22px;
+  overflow-wrap: anywhere;
+}
+.hrd__rows b {
+  display: block;
+  font-weight: 500;
+  color: var(--fg);
+}
+.hrd__rows span {
+  display: block;
+  color: var(--fg-3);
+}
+.hrd__rows li[data-is='none'] b {
+  color: var(--fg-2);
+}
+.hrd__rows li[data-is='all'] p:last-child b,
+.hrd__rows li[data-is='some'] p:last-child b {
+  color: var(--look);
+}
+.hrd__rows svg {
+  display: block;
+  width: 100%;
+  height: 32px;
+}
+.hrd__rows path {
+  fill: none;
+  vector-effect: non-scaling-stroke;
+}
+.hrd__line {
+  stroke: var(--line-2);
+  stroke-width: 1px;
+}
+.hrd__call {
+  stroke: #77777d;
+  stroke-width: 1px;
+}
+.hrd__box {
+  stroke: var(--fg);
+  stroke-width: 3px;
+}
+.hrd__word {
+  stroke: var(--look);
+  stroke-width: 3px;
+}
+.hrd__word[data-is='some'] {
+  stroke-width: 2px;
+  stroke-opacity: 0.7;
+}
+.hrd__rest {
+  border-top: 1px solid var(--line-2);
+}
+.hrd__rest summary {
+  padding: 16px 24px;
+  font-size: 15px;
+  line-height: 24px;
+  color: var(--fg-2);
+  cursor: pointer;
+}
+.hrd__rest summary:hover {
+  color: var(--fg);
+}
+.hrd__no {
+  color: var(--fg);
+}
+.heard .tryp__main > .hrd__do {
+  max-width: none;
+  margin-top: clamp(72px, 8vw, 112px);
+}
+.hrd__do ol {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 32px 48px;
+  margin: 32px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.hrd__do h3 {
+  font-size: 17px;
+  font-weight: 500;
+  line-height: 24px;
+  color: var(--fg);
+}
+.hrd__do li > p,
+.hrd__do dd {
+  margin: 8px 0 0;
+  font-size: 15px;
+  line-height: 24px;
+  color: var(--fg-2);
+}
+.hrd__do li > .hrd__say {
+  min-height: 56px;
+  font-size: 20px;
+  line-height: 28px;
+  letter-spacing: -0.015em;
+  color: var(--fg);
+  text-wrap: balance;
+}
+.hrd__hand {
+  display: flex;
+  gap: 20px;
+}
+.hrd__hand button {
+  padding: 0;
+  font: inherit;
+  color: var(--fg);
+  background: none;
+  border: 0;
+  text-decoration: underline;
+  text-decoration-color: var(--line-2);
+  text-underline-offset: 4px;
+  cursor: pointer;
+}
+.hrd__hand button:hover {
+  text-decoration-color: currentColor;
+}
+.hrd__hand button:focus-visible {
+  outline: 2px solid var(--violet);
+  outline-offset: 2px;
+}
+.hrd__do dl {
+  display: grid;
+  gap: 12px;
+  margin: 8px 0 0;
+}
+.hrd__do dt {
+  font-size: 15px;
+  line-height: 24px;
+  color: var(--fg);
+}
+.hrd__do dd {
+  margin: 0;
+}
+@media (max-width: 900px) {
+  .hrd__rows li {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  .hrd__do ol {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 32px;
+  }
+}
+@media (max-width: 720px) {
+  .hrd .agn__file,
+  .hrd__top,
+  .hrd__rows li,
+  .hrd__rest summary {
+    padding-inline: 16px;
+  }
+  .hrd__top > .hrd__is {
+    font-size: 36px;
+    line-height: 40px;
+  }
+  .hrd__do li > .hrd__say {
+    min-height: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hrd__rows {
+    transition: none;
+  }
+}
