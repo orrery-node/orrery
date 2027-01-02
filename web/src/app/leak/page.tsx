@@ -68,7 +68,7 @@ export default function LeakPage() {
           </table>
           <div>
             <p>A list says what a page is allowed to do. It doesn&apos;t say that your words went there: some of those companies take payments, show a map or open a file you picked. A picture counts because its address can carry words, which is all a tracking pixel is.</p>
-            <p>We read each list on {READ.replace(/ /g, '\u00a0')}, signed out, from what the page sends every browser. Claude&apos;s page didn&apos;t let us read its list that way.</p>
+            <p>We read each list on {READ.replace(/ /g, '\u00a0')}, signed out, from what the page sends every browser. Claude&apos;s page didn&apos;t let us read its list that way. A short list is nothing special: Duck.ai and Chutes keep one too.</p>
           </div>
         </section>
 

@@ -54,9 +54,11 @@ export type Page = { who: string; to: string; names?: string[]; pictures: string
 export const PAGES: Page[] = [
   { who: 'Grok', to: '16 other companies', names: ['TikTok', 'Meta', 'Snapchat', 'Reddit', 'Google', 'Microsoft', 'Amazon', 'Mixpanel', 'Hightouch', 'OneTrust', 'Box', 'hCaptcha', 'Mapbox', 'PayPal', 'Plaid', 'Stripe'], pictures: 'Any address' },
   { who: 'ChatGPT', to: '14 other companies', names: ['TikTok', 'Meta', 'Snapchat', 'Reddit', 'Google', 'Microsoft', 'Datadog', 'Sentry', 'Atlassian', 'Mapbox', 'Plaid', 'Spotify', 'Stripe', 'Very Good Security'], pictures: 'Any address' },
-  { who: 'Copilot', to: 'Microsoft only', pictures: 'Any address' },
-  { who: 'Gemini', to: 'Google only, its ad network included', pictures: 'Google only' },
   { who: 'Venice', to: 'No limit set', pictures: 'No limit set' },
   { who: 'Perplexity', to: 'No limit set', pictures: 'No limit set' },
+  { who: 'Copilot', to: 'Microsoft only', pictures: 'Any address' },
+  { who: 'Gemini', to: 'Google only, its ad network included', pictures: 'Google only' },
+  { who: 'Chutes chat', to: 'Chutes only, its file store at Google included', pictures: 'Itself' },
+  { who: 'Duck.ai', to: 'DuckDuckGo only', pictures: 'DuckDuckGo only' },
   { who: 'orrerynode.com', to: 'Itself', pictures: 'Itself', ours: true },
 ];
