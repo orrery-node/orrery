@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
+import { requestFitting } from '../../web/src/lib/asksealed.ts';
 import { DAY_USD, Largest, LARGEST_CAP, LARGEST_USD, Programs, PROGRAMS_CAP } from '../../web/src/lib/free.ts';
 import { KEPT } from '../../web/src/lib/models.ts';
-import { askable, PRESS_IN, PRESS_OUT, thinksLong } from '../../web/src/lib/newcomers.ts';
+import { askable, PRESS_IN, PRESS_OUT, thinking, thinksLong } from '../../web/src/lib/newcomers.ts';
 import { DAY_CAP, draws, isLarge, listens, LONGEST, OURS_CAP_UNITS, PICTURE_CAP_UNITS } from '../../web/src/lib/passon.ts';
 
 // The models of the site's own node on /try: each is one the node sells, each costs less than what the site signs for one
@@ -40,8 +41,18 @@ describe('the models this site asks its own node for', () => {
     assert.deepEqual(listed.filter(thinksLong).sort(), [...NEW].sort());
     for (const id of ['gpt-oss-120b', 'llama-3.3-70b', 'deepseek-v3', 'qwen3-235b', 'n3uronik-muse', 'my-glm-5']) assert.equal(thinksLong(id), false, id);
     const route = read('web/src/app/api/try/route.ts');
-    assert.equal(route.match(/thinksLong\((p\.)?model\) \? \{ reasoning_effort: 'low' \} : \{\}/g)?.length, 2);
-    assert.match(read('web/src/lib/asksealed.ts'), /thinksLong\(model\) \? \{ reasoning_effort: 'low' \}/);
+    assert.equal(route.match(/\.\.\.thinking\((p\.)?model\)/g)?.length, 2);
+    assert.match(read('web/src/lib/asksealed.ts'), /\.\.\.thinking\(model\)/);
+    for (const id of listed) assert.deepEqual(thinking(id), NEW.includes(id) ? { reasoning_effort: 'low' } : {}, id);
+  });
+
+  it('a model with a switch for it is told not to think at all, so that what comes back is an answer', () => {
+    for (const id of ['qwen3.8-27b', 'qwen3.8-27b-abliterated-cyber-glp-49', 'qwen3.5-9b']) assert.deepEqual(thinking(id), { reasoning_effort: 'none' }, id);
+    for (const id of ['qwen3-14b', 'qwen3-235b', 'qwen2.5-0.5b', 'my-qwen3.8']) assert.deepEqual(thinking(id), {}, id);
+    const sent = (model: string) => (requestFitting(LONGEST.question, model, 'Is a gap of 18 months a problem?', []) as { reasoning_effort?: string }).reasoning_effort;
+    assert.equal(sent('qwen3.8-27b'), 'none');
+    assert.equal(sent('glm-5.4'), 'low');
+    assert.equal(sent('gpt-oss-120b'), undefined);
   });
 });
 

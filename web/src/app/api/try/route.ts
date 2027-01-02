@@ -33,7 +33,7 @@ import { ORRERY_FACTS } from '@/lib/facts';
 import { eachLine, wordsIn, type LiveEvent } from '@/lib/live';
 import { BOX_HEADER, inTheBox } from '@/lib/onpage';
 import { goingBy, Wall } from '@/lib/gallery';
-import { newcomerHeaders, pickOutside, PRESS_OUT, pressHeaders, thinksLong, waitsOf } from '@/lib/newcomers';
+import { newcomerHeaders, pickOutside, PRESS_OUT, pressHeaders, thinking, waitsOf } from '@/lib/newcomers';
 import { signCard } from '@/lib/card';
 import { capFor, DAY_CAP, draws, dueFor, isFile, isLarge, isPicture, listens, LONGEST, OURS_CAP_UNITS, passOn, readSealed, sealable, whoDraws, whoListens, writers, type Passer, type Tools } from '@/lib/passon';
 import { WRITES_WELL } from '@/lib/translated';
@@ -331,7 +331,7 @@ function live(d: Demo, prompt: string, wanted: string | null): Response {
             const r = await fetch(`http://127.0.0.1:${DEMO_PORT}/v1/chat/completions`, {
               method: 'POST',
               headers: { 'content-type': 'application/json', 'x-orrery-patience': '30', ...p.first },
-              body: JSON.stringify({ model: p.model, stream: true, max_tokens: p.words, ...(thinksLong(p.model) ? { reasoning_effort: 'low' } : {}), apart: crypto.randomUUID().slice(0, 13), alike: 1, messages: [{ role: 'system', content: ORRERY_FACTS }, { role: 'user', content: prompt }] }),
+              body: JSON.stringify({ model: p.model, stream: true, max_tokens: p.words, ...thinking(p.model), apart: crypto.randomUUID().slice(0, 13), alike: 1, messages: [{ role: 'system', content: ORRERY_FACTS }, { role: 'user', content: prompt }] }),
               signal: AbortSignal.any([abort.signal, first.signal]),
             });
             if (!r.ok || !r.body) {
@@ -483,7 +483,7 @@ export async function POST(req: Request) {
         model,
         // Room for a reasoning model to think and still answer: at 220 one question in six came back empty.
         max_tokens: 600,
-        ...(thinksLong(model) ? { reasoning_effort: 'low' } : {}),
+        ...thinking(model),
         apart: crypto.randomUUID().slice(0, 13), alike: 1,
         messages: [
           { role: 'system', content: ORRERY_FACTS },

@@ -6,7 +6,7 @@ import { LEFT_OUT } from './closest.ts';
 import { ORRERY_FACTS } from './facts.ts';
 import type { Fact } from './itself.ts';
 import { eachLine, type LiveEvent } from './live.ts';
-import { PRESS_OUT, thinksLong } from './newcomers.ts';
+import { PRESS_OUT, thinking } from './newcomers.ts';
 import { askedOf } from './notes.ts';
 import type { SealTo } from './passon.ts';
 import type { Signature } from './signed.ts';
@@ -73,7 +73,7 @@ const STANDING = (as: string) => ` Names and numbers were taken out before it re
 const keptBack = (before: Turn[], file?: Attached | null): Hidden[] => staying((file ?? before.find((t) => t.file)?.file)?.hidden);
 const requestFor = (model: string, turns: Turn[], file: Attached | null, asked: string, as?: string) => ({
   // A translation is written down, not worked out: a model left to itself drafts all of it in its head first, and that counts.
-  model, stream: true, max_tokens: PRESS_OUT, ...(file?.into || thinksLong(model) ? { reasoning_effort: 'low' } : {}), signed: true, apart: APART, ...(file || turns.some((t) => t.file) ? {} : { alike: 1 }),
+  model, stream: true, max_tokens: PRESS_OUT, ...(file?.into ? { reasoning_effort: 'low' as const } : {}), ...thinking(model), signed: true, apart: APART, ...(file || turns.some((t) => t.file) ? {} : { alike: 1 }),
   messages: [{ role: 'system', content: file || turns.some((t) => t.file) ? `${[file, ...turns.map((t) => t.file)].some(isAll) ? ABOUT_TALKS : file?.folder ? ABOUT_A_FOLDER : file?.into ? TRANSLATES(file.into) : file?.row ? ABOUT_A_ROW : [file, ...turns.map((t) => t.file)].some((f) => f?.labs) ? ABOUT_LABS : [file, ...turns.map((t) => t.file)].some((f) => f?.bill) ? ABOUT_A_BILL : [file, ...turns.map((t) => t.file)].some((f) => f?.resume) ? ABOUT_A_RESUME : [file, ...turns.map((t) => t.file)].some((f) => f?.rhythm) ? ABOUT_A_CHAT : ABOUT_A_FILE}${file?.mail || turns.some((t) => t.file?.mail) ? A_LETTER : ''}${file?.page || turns.some((t) => t.file?.page) ? A_PAGE : ''}${file && !file.folder && isLong(file) && !(file.list || statementOf(file)) ? IN_PARTS : ''}${as ? STANDING(as) : ''}` : ORRERY_FACTS }, ...turns.flatMap((t) => [{ role: 'user', content: withFile(t.q, t.file) }, { role: 'assistant', content: t.a }]), { role: 'user', content: asked }],
 });
 

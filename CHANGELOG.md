@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Everyone** · Qwen 3.5 and later answer straight away on orrerynode.com. They have a switch for thinking first, and the site now turns it off, so the 1,000 tokens an answer may take all go into the answer.
 - **Everyone** · What did you tell ChatGPT? Drop the file it gives you of all your talks on orrerynode.com/history, or the one from Claude, and your browser counts the words, the months, the messages after midnight, and the phone numbers, addresses and passwords you typed in. It works with your wifi off. Then pick a talk and go on with it in private: that one is sealed in your browser, with stand-ins for the names it found, and the rest of the file goes nowhere. You can post the numbers as a picture with not one word of yours on it.
 - **Everyone** · In a chat people write each other’s names without a capital, and orrerynode.com now keeps those back as well: “rowan?” leaves your browser as “Person B?”. A name that is an everyday word too, like Will or Rose, still needs its capital, so look before you ask.
 - **Everyone** · Who always writes first? Drop a WhatsApp chat on orrerynode.com/chat and your browser puts every message on a clock: who starts the conversations, who keeps whom waiting, the longest silence and the questions nobody answered. No AI does that part. Then ask the private one who is in the wrong. It gets the counts and the chat with Person A and Person B in it, and never a name your browser found.

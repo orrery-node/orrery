@@ -1,6 +1,6 @@
 // The browser's half of a question somebody pays for from their own wallet. It is sealed here to the key of the node their
 // channel pays, and the answer and its bill are opened here. The site carries both and can read neither.
-import { PRESS_OUT, thinksLong } from './newcomers.ts';
+import { PRESS_OUT, thinking } from './newcomers.ts';
 import type { SealTo } from './passon.ts';
 import { readAnswer } from './readanswer.ts';
 import type { Post, Saved } from './walletflow.ts';
@@ -24,7 +24,7 @@ export async function askSealedTo(post: Post, s: Pick<Saved, 'channel' | 'node' 
   const [{ walletSaid }, { LONG_BYTES, QUESTION_BYTES, sealTo }] = await Promise.all([import('./walletkey.ts'), import('./sealbox.ts')]);
   const no = walletSaid([prompt]);
   if (no) return { status: 400, body: { error: no.message } };
-  const request = { model: s.model, stream: true, max_tokens: PRESS_OUT, ...(thinksLong(s.model) ? { reasoning_effort: 'low' } : {}), messages: [{ role: 'user', content: prompt }] }, bytes = sizeOf(request) > QUESTION_BYTES ? LONG_BYTES : QUESTION_BYTES;
+  const request = { model: s.model, stream: true, max_tokens: PRESS_OUT, ...thinking(s.model), messages: [{ role: 'user', content: prompt }] }, bytes = sizeOf(request) > QUESTION_BYTES ? LONG_BYTES : QUESTION_BYTES;
   const given = await post('/api/wallet/key', { node: s.node.address, model: s.model }), to = given.body.to as SealTo | undefined;
   if (!to || to.address !== s.node.address) return { status: 503, body: { error: typeof given.body.error === 'string' ? given.body.error : `${s.node.name} gave no key to seal your question with, so nothing was sent. Try again in a minute.` } };
   let seal: Awaited<ReturnType<typeof sealTo>>;

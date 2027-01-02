@@ -144,6 +144,11 @@ export const PHOTO_OUT = 4_000;
 export const SOUND_OUT = 700;
 /** Models that think at length unless they are told not to. An answer here has room for so many words, and thinking takes them. */
 export const thinksLong = (model: string): boolean => /^(glm-5|kimi-k3|minimax-m|deepseek-v4|qwen4)/.test(model);
+/** The later Qwen 3s have a switch where those have a dial: told to think briefly they think at full length, and one spent
+ * all 1,000 tokens of an answer on it and said nothing. */
+const SWITCHED = /^qwen3\.[5-9]/;
+/** What goes along with a question to a model that thinks, and nothing for one that doesn't. */
+export const thinking = (model: string): { reasoning_effort?: 'low' | 'none' } => (SWITCHED.test(model) ? { reasoning_effort: 'none' } : thinksLong(model) ? { reasoning_effort: 'low' } : {});
 
 /** A model with fewer parameters than this, in billions, is asked by whoever picks it, and not for a question that names
  * none: that one is often the first somebody asks here, and its answer is what they take the network for. */
