@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Everyone** · Can your boss read what you ask ChatGPT? On a work account, yes, and OpenAI, Anthropic and Microsoft say on their own pages how. Write a question on the form on orrerynode.com/at-work, say which account and whose computer you would ask it with, and a sheet slides out for everybody who gets a copy. Then ask it there, where nobody signs in.
 - **Everyone** · Does a VPN hide what you ask ChatGPT? orrerynode.com/vpn puts your question on a postcard, with the internet address this site sees you at and a postmark from your browser’s own clock. Switch a VPN on and one line goes black. Your words, your account and the postmark stay. Switch the lock on and the card turns into the box that would leave your browser. Then ask it from there.
 - **Everyone** · The first page has a bench on it now: a card drawer, a résumé, a wax seal, a music box, a key board and five brass horns. Each is a page that takes a file of yours, your ChatGPT export, a WhatsApp chat, a .env, a saved answer, and works out in your browser what it says about you.
 - **Everyone** · Who can prove what the AI said? orrerynode.com/compare has a new row for it, with Venice, AntSeed, Surplus and Chutes next to us and a link to the page each cell was read on. Ours: a node on 1.23 or newer signs every answer word for word, and anyone you give the file to can check it on orrerynode.com/signed.
