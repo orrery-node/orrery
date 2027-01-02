@@ -6,6 +6,7 @@ import { lookup as dnsLookup } from 'node:dns';
 import http from 'node:http';
 import https from 'node:https';
 import { BlockList, isIP, type LookupFunction } from 'node:net';
+import { forgetting, letGo } from './forget.ts';
 
 const notPublic = new BlockList();
 for (const [net, bits] of [
@@ -147,6 +148,7 @@ export function seenSentence(s: Seen): { ok: boolean; text: string } {
 /** Who may ask right now: so many from one address in a window, so many a day in all, so many at the same time. */
 export function turns(o: { each: number; windowMs: number; perDay: number; atOnce: number }) {
   const asked = new Map<string, number[]>();
+  forgetting((now) => letGo(asked, o.windowMs, now));
   let day = { key: '', n: 0 };
   let open = 0;
   return (who: string, now: number): { no: string } | { done: () => void } => {

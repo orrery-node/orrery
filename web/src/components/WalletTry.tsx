@@ -195,7 +195,7 @@ export default function WalletTry() {
         <span className="lead">Or ask from your own wallet.</span> One transaction, then the page pays.
       </h2>
       <p className="d-lead">
-        Your wallet opens a payment channel to the cheapest node serving the model, with a deposit you choose. Every answer after that is paid from this page, with a key made in your browser that never leaves it. A wallet holding $OREY gets that node&apos;s holder price.
+        Your wallet opens a payment channel to the cheapest node serving the model, with a deposit you choose. Every answer after that is paid from this page, with a key made in your browser that never leaves it. Your question is sealed in this browser to that node&apos;s key, and so is the answer, so this site carries both and can open neither. A wallet holding $OREY gets that node&apos;s holder price.
       </p>
 
       <div className="try wal">

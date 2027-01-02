@@ -3,6 +3,9 @@
 // payment back. It relays only to nodes listed on Solana, never to an address a visitor types, and holds no key: every
 // voucher arrives signed by the page.
 
+import { forgetting, letGo } from './forget.ts';
+import { readAnswer, type AnswerRecord } from './readanswer.ts';
+
 export type RelayModel = { id: string; price: { input: number; output: number }; holdersOnly?: true; holdersFirstUntil?: string; kind?: string; weights?: unknown };
 export type RelayEntry = {
   address: string;
@@ -51,41 +54,7 @@ export function listed(entries: RelayEntry[], address: string): RelayEntry | nul
 export const isAddress = (s: unknown): s is string => typeof s === 'string' && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(s);
 export const isVoucher = (s: unknown): s is string => typeof s === 'string' && /^\d{1,20}\.[0-9a-f]{64}\.[1-9A-HJ-NP-Za-km-z]{80,90}$/.test(s);
 
-export type AnswerRecord = { requestId: string; model: string; inputTokens: number; outputTokens: number; cost: string };
-export type ReadAnswer = { answer: string; record: AnswerRecord | null; off: number };
-
-/** A node's streamed answer, read whole: the words, and the usage record it bills (the event named orrery). A paced
- * node sends several chunks to a frame as a list. */
-export function readAnswer(sse: string): ReadAnswer {
-  let answer = '';
-  let record: AnswerRecord | null = null;
-  let off = 0;
-  for (const block of sse.split(/\r?\n\r?\n/)) {
-    const lines = block.split(/\r?\n/);
-    const event = lines.find((l) => l.startsWith('event:'))?.slice(6).trim() ?? 'message';
-    const data = lines.filter((l) => l.startsWith('data:')).map((l) => l.slice(5).trimStart()).join('\n');
-    if (!data || data === '[DONE]') continue;
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(data);
-    } catch {
-      continue;
-    }
-    if (event === 'orrery') {
-      const y = parsed as Partial<AnswerRecord> & { cost?: unknown; off?: unknown };
-      if (typeof y.requestId === 'string' && typeof y.model === 'string' && Number.isFinite(y.inputTokens) && Number.isFinite(y.outputTokens) && /^\d+$/.test(String(y.cost))) {
-        record = { requestId: y.requestId, model: y.model, inputTokens: Number(y.inputTokens), outputTokens: Number(y.outputTokens), cost: String(y.cost) };
-        off = typeof y.off === 'number' && y.off > 0 ? Math.min(10_000, Math.floor(y.off)) : 0;
-      }
-      continue;
-    }
-    for (const chunk of Array.isArray(parsed) ? parsed : [parsed]) {
-      const c = (chunk as { choices?: { delta?: { content?: unknown } }[] }).choices?.[0]?.delta?.content;
-      if (typeof c === 'string') answer += c;
-    }
-  }
-  return { answer, record, off };
-}
+export { readAnswer, type AnswerRecord, type ReadAnswer } from './readanswer.ts';
 
 /** One value read from the chain at most once every keepMs however many visitors ask meanwhile; a failed read is not
  * kept, so the next one tries again. */
@@ -122,6 +91,7 @@ export function authorityOf(e: RelayEntry | null): string | null {
 /** A few requests from one address per window: the site carries questions it does not pay for, but it still carries them. */
 export function limiter(perWindow: number, windowMs: number) {
   const hits = new Map<string, number[]>();
+  forgetting((now) => letGo(hits, windowMs, now));
   return (ip: string, now = Date.now()): boolean => {
     const mine = (hits.get(ip) ?? []).filter((t) => now - t < windowMs);
     if (mine.length >= perWindow) {
@@ -141,6 +111,17 @@ export type Relayed =
   | { ok: true; answer: string; record: AnswerRecord; off: number }
   | { ok: false; status: number; code: string; message: string; owed?: string; paid?: string };
 
+/** What a node said instead of an answer. */
+function refusal(status: number, text: string): Relayed & { ok: false } {
+  let e: { error?: { code?: string; message?: string; owed?: string; paid?: string } } = {};
+  try {
+    e = JSON.parse(text);
+  } catch {
+    e = {};
+  }
+  return { ok: false, status, code: e.error?.code ?? 'node_error', message: e.error?.message ?? `the node answered ${status}`, ...(e.error?.owed ? { owed: String(e.error.owed) } : {}), ...(e.error?.paid ? { paid: String(e.error.paid) } : {}) };
+}
+
 /** One question to the node, paid through the page's channel: what came back, or what the node said instead. */
 export async function relayAsk(fetchFn: Fetch, endpoint: string, channel: string, model: string, prompt: string, maxTokens = 600): Promise<Relayed> {
   const r = await fetchFn(`${endpoint.replace(/\/$/, '')}/v1/chat/completions`, {
@@ -150,15 +131,7 @@ export async function relayAsk(fetchFn: Fetch, endpoint: string, channel: string
     signal: AbortSignal.timeout(60_000),
   });
   const text = await r.text();
-  if (r.status !== 200) {
-    let e: { error?: { code?: string; message?: string; owed?: string; paid?: string } } = {};
-    try {
-      e = JSON.parse(text);
-    } catch {
-      e = {};
-    }
-    return { ok: false, status: r.status, code: e.error?.code ?? 'node_error', message: e.error?.message ?? `the node answered ${r.status}`, ...(e.error?.owed ? { owed: String(e.error.owed) } : {}), ...(e.error?.paid ? { paid: String(e.error.paid) } : {}) };
-  }
+  if (r.status !== 200) return refusal(r.status, text);
   const read = readAnswer(text);
   if (!read.record) return { ok: false, status: 502, code: 'no_record', message: 'the node answered without saying what it billed' };
   return { ok: true, answer: read.answer, record: read.record, off: read.off };
@@ -183,7 +156,27 @@ export async function relayVoucher(fetchFn: Fetch, endpoint: string, channel: st
 
 export type Reply = { status: number; body: Record<string, unknown> };
 
-/** What /api/wallet/ask answers the page: the node's answer with what it billed, what the node said when it refused, or
+/** A question the page sealed to its node, carried there, and the boxes that come back, as they are. The words, the answer
+ * and the bill are in them, and nothing on this side opens one. */
+export async function carrySealed(fetchFn: Fetch, node: RelayEntry, channel: string, sealed: { epk: string; box: string; kem?: string }): Promise<Reply> {
+  const name = node.manifest?.name ?? 'The node';
+  try {
+    const r = await fetchFn(`${node.account.endpoint.replace(/\/$/, '')}/v1/chat/completions`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-orrery-channel': channel },
+      body: JSON.stringify({ wire: 1, epk: sealed.epk, ...(sealed.kem ? { kem: sealed.kem } : {}), box: sealed.box }),
+      signal: AbortSignal.timeout(60_000),
+    });
+    const text = await r.text();
+    if (r.status === 200) return { status: 200, body: { frames: text, node: name } };
+    const no = refusal(r.status, text);
+    return { status: no.status, body: { error: no.code === 'wire_key' ? `${name} has a new key. Ask again in a few seconds.` : no.message, code: no.code, ...(no.owed ? { owed: no.owed } : {}), ...(no.paid ? { paid: no.paid } : {}) } };
+  } catch {
+    return { status: 504, body: { error: `${name} did not answer in time. Nothing is owed for an answer that did not come.` } };
+  }
+}
+
+/** One question in plain words, for a Blink, which has nothing to seal it with: the node's answer with what it billed, what the node said when it refused, or
  * that it did not answer in time. */
 export async function askReply(fetchFn: Fetch, node: RelayEntry, channel: string, model: string, prompt: string, maxTokens = 600): Promise<Reply> {
   const name = node.manifest?.name ?? 'The node';

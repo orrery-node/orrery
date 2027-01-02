@@ -1,14 +1,21 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { webcrypto } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { Keypair } from '@solana/web3.js';
 import { decodeVoucher, verifyVoucher } from '../src/chain/voucher.ts';
+import { signerOf } from '../src/keys.ts';
+import { encrypt, mlkemKey, mlkemMessage, newEnclaveKey, openRequest, padFrame, wireMessage, type SealedBox } from '../src/seal.ts';
 import { askAndPay, deliver, fromOpen, holderWords, keepSaved, loadSaved, readSaved, SAVED_KEY, usd, type Post, type Saved } from '../../web/src/lib/walletflow.ts';
-import { askReply, voucherReply, type RelayEntry } from '../../web/src/lib/walletrelay.ts';
+import { askReply, carrySealed, voucherReply, type RelayEntry } from '../../web/src/lib/walletrelay.ts';
 
 const subtle = webcrypto.subtle as unknown as SubtleCrypto;
 const b64u = (b: Uint8Array) => Buffer.from(b).toString('base64url');
-const NODE = Keypair.generate().publicKey.toBase58();
+const nodeKey = Keypair.generate();
+const NODE = nodeKey.publicKey.toBase58();
+const wire = { ...newEnclaveKey(), mlkem: mlkemKey() };
+const hex = (b: Uint8Array) => Buffer.from(b).toString('hex');
+const wireKeys = { node: hex(nodeKey.publicKey.toBytes()), key: hex(wire.publicKey), sig: hex(signerOf(nodeKey)(wireMessage(wire.publicKey))), mlkem: wire.mlkem.ek.toString('base64'), mlkemSig: hex(signerOf(nodeKey)(mlkemMessage(wire.publicKey, wire.mlkem.ek))) };
 const WALLET = Keypair.generate().publicKey.toBase58();
 
 const opened = (channel: string, deposit = '2000000') => fromOpen(
@@ -16,10 +23,10 @@ const opened = (channel: string, deposit = '2000000') => fromOpen(
   WALLET, '5sig', 1_700_000_000_000,
 )!;
 
-/** A node behind the site's two routes, as the page sees it: it answers, bills each answer, takes payments, and turns
+/** A node behind the site's routes, as the page sees it: it hands out the key a question is sealed with, opens the question, answers in boxes, bills each answer, takes payments, and turns
  * a request away with 402 while the previous answer is unpaid, as a real node does. */
-function fakeSite(o: { unknownFirst?: number; dropVoucher?: number; lie?: bigint; noRecord?: boolean } = {}) {
-  const calls: string[] = [];
+function fakeSite(o: { unknownFirst?: number; dropVoucher?: number; lie?: bigint; noRecord?: boolean; noKey?: boolean; otherBox?: boolean } = {}) {
+  const calls: string[] = [], bodies: string[] = [], opens: string[] = [];
   let owed = 0n;
   let paid = 0n;
   let n = 0;
@@ -27,17 +34,24 @@ function fakeSite(o: { unknownFirst?: number; dropVoucher?: number; lie?: bigint
   let drop = o.dropVoucher ?? 0;
   const post: Post = async (path, body) => {
     calls.push(path);
+    bodies.push(JSON.stringify(body));
+    if (path === '/api/wallet/key') return o.noKey ? { status: 503, body: {} } : { status: 200, body: { to: { address: NODE, name: 'Quick Step', model: String(body.model), outside: true, context: null, ...wireKeys } } };
     if (path === '/api/wallet/ask') {
       if (unknown > 0) {
         unknown -= 1;
         return { status: 404, body: { error: 'channel not found on chain', code: 'unknown_channel' } };
       }
       if (owed > paid) return { status: 402, body: { error: 'previous requests are not paid for', code: 'payment_required', owed: owed.toString(), paid: paid.toString() } };
+      const box = openRequest(o.otherBox ? { ...newEnclaveKey(), mlkem: mlkemKey() } : wire, body.sealed as SealedBox), sealed = JSON.parse(box.plaintext.toString()) as { model: string; messages: { content: string }[] };
+      opens.push(sealed.messages[0]!.content);
+      const frame = (v: unknown) => `data: ${encrypt(box.key, padFrame(JSON.stringify(v))).toString('base64')}\n\n`;
       n += 1;
       const cost = 1_000n + BigInt(n) * 37n;
       owed += cost + (o.lie ?? 0n);
-      const record = { requestId: `r${n}`, model: String(body.model), inputTokens: 20 + n, outputTokens: 40 + n, cost: cost.toString() };
-      return { status: 200, body: { ok: true, answer: `Answer ${n}.`, ...(o.noRecord ? {} : { record }), off: 2000, node: 'Quick Step' } };
+      const record = { requestId: `r${n}`, model: sealed.model, inputTokens: 20 + n, outputTokens: 40 + n, cost: cost.toString() };
+      const frames = [frame({ choices: [{ delta: { content: 'Answer ' } }] }), frame({ choices: [{ delta: { content: `${n}.` } }] }), ...(o.noRecord ? [] : [`event: orrery\n${frame({ ...record, off: 2000 })}`]), 'data: [DONE]\n\n'].join('');
+      bodies.push(frames);
+      return { status: 200, body: { frames, node: 'Quick Step' } };
     }
     if (drop > 0) {
       drop -= 1;
@@ -47,7 +61,7 @@ function fakeSite(o: { unknownFirst?: number; dropVoucher?: number; lie?: bigint
     paid = v.cumulative > paid ? v.cumulative : paid;
     return { status: 200, body: { status: 200, paid: paid.toString(), owed: owed.toString() } };
   };
-  return { post, calls, state: () => ({ owed, paid }) };
+  return { post, calls, bodies, opens, state: () => ({ owed, paid }) };
 }
 
 async function pageKey() {
@@ -92,7 +106,7 @@ describe('asking from your own wallet: the page keeps its channel and pays each 
     const ch = Keypair.generate().publicKey;
     const site = fakeSite();
     const one = await askAndPay(site.post, opened(ch.toBase58()), key, 'one', { subtle });
-    assert.equal(one.ok, true);
+    assert.equal(one.ok, true, !one.ok ? one.message : '');
     const two = await askAndPay(site.post, one.saved, key, 'two', { subtle });
     assert.ok(two.ok);
     assert.equal(two.answer, 'Answer 2.');
@@ -100,7 +114,7 @@ describe('asking from your own wallet: the page keeps its channel and pays each 
     assert.equal(two.saved.paid, (1_037n + 1_074n).toString());
     assert.equal(two.saved.delivered, true);
     assert.deepEqual(site.state(), { owed: 2_111n, paid: 2_111n });
-    assert.deepEqual(site.calls, ['/api/wallet/ask', '/api/wallet/voucher', '/api/wallet/ask', '/api/wallet/voucher']);
+    assert.deepEqual(site.calls, ['/api/wallet/key', '/api/wallet/ask', '/api/wallet/voucher', '/api/wallet/key', '/api/wallet/ask', '/api/wallet/voucher']);
     assert.equal(verifyVoucher(session, ch, decodeVoucher(two.saved.voucher!)), true);
   });
 
@@ -127,7 +141,7 @@ describe('asking from your own wallet: the page keeps its channel and pays each 
     assert.ok(second.ok, !second.ok ? second.message : '');
     assert.equal(second.saved.delivered, true);
     assert.deepEqual(site.state(), { owed: 2_111n, paid: 2_111n });
-    assert.deepEqual(site.calls, ['/api/wallet/ask', '/api/wallet/voucher', '/api/wallet/voucher', '/api/wallet/ask', '/api/wallet/voucher', '/api/wallet/ask', '/api/wallet/voucher']);
+    assert.deepEqual(site.calls, ['/api/wallet/key', '/api/wallet/ask', '/api/wallet/voucher', '/api/wallet/voucher', '/api/wallet/key', '/api/wallet/ask', '/api/wallet/voucher', '/api/wallet/key', '/api/wallet/ask', '/api/wallet/voucher']);
   });
 
   it('never signs for more than the answers it has a record of', async () => {
@@ -141,7 +155,7 @@ describe('asking from your own wallet: the page keeps its channel and pays each 
     assert.equal(!second.ok && second.code, 'payment_required');
     assert.match(!second.ok ? second.message : '', /says \$0\.051037 is owed, more than the \$0\.001037 this page has paid for/);
     assert.equal(second.saved.paid, '1037');
-    assert.deepEqual(site.calls.slice(before), ['/api/wallet/ask']);
+    assert.deepEqual(site.calls.slice(before), ['/api/wallet/key', '/api/wallet/ask']);
 
     const unbilled = fakeSite({ noRecord: true });
     const s0 = opened(Keypair.generate().publicKey.toBase58());
@@ -151,6 +165,52 @@ describe('asking from your own wallet: the page keeps its channel and pays each 
     const tiny = await askAndPay(fakeSite().post, opened(Keypair.generate().publicKey.toBase58(), '500'), key, 'q', { subtle });
     assert.equal(!tiny.ok && tiny.code, 'over_deposit');
     assert.equal(tiny.saved.voucher, null);
+  });
+
+  it('seals the question in the page to the node the channel pays, and the site carries boxes both ways', async () => {
+    const { key } = await pageKey();
+    const site = fakeSite(), question = 'Should I tell my sister about the lighthouse?';
+    const r = await askAndPay(site.post, opened(Keypair.generate().publicKey.toBase58()), key, question, { subtle });
+    assert.ok(r.ok, !r.ok ? r.message : '');
+    assert.deepEqual(site.opens, [question]);
+    assert.equal(r.answer, 'Answer 1.');
+    const seen = site.bodies.join('\n');
+    for (const word of ['sister', 'lighthouse', 'Answer', 'inputTokens', 'requestId']) assert.equal(seen.includes(word), false, word);
+    const sizes = await Promise.all(['a', 'b'.repeat(900)].map(async (q) => {
+      const s = fakeSite();
+      await askAndPay(s.post, opened(Keypair.generate().publicKey.toBase58()), key, q, { subtle });
+      return s.bodies.find((b) => b.includes('"sealed"'))!.length;
+    }));
+    assert.ok(Math.abs(sizes[0]! - sizes[1]!) < 8, `a short question and a long one leave boxes of one size: ${sizes}`);
+  });
+
+  it('sends nothing when the node gives no key to seal with, or when the question holds a wallet’s words', async () => {
+    const { key } = await pageKey();
+    const keyless = fakeSite({ noKey: true });
+    const none = await askAndPay(keyless.post, opened(Keypair.generate().publicKey.toBase58()), key, 'A word about lighthouses', { subtle });
+    assert.match(!none.ok ? none.message : '', /gave no key to seal your question with, so nothing was sent/);
+    assert.deepEqual(keyless.calls, ['/api/wallet/key']);
+    assert.equal(keyless.bodies.join('').includes('lighthouses'), false);
+    const words = fakeSite();
+    const stopped = await askAndPay(words.post, opened(Keypair.generate().publicKey.toBase58()), key, `${'abandon '.repeat(11)}about`, { subtle });
+    assert.equal(stopped.ok, false);
+    assert.deepEqual(words.calls, []);
+  });
+
+  it('carries a sealed question on the page’s channel as it came, and hands the node’s boxes back unopened', async () => {
+    const entry: RelayEntry = { address: NODE, account: { endpoint: 'https://quick.example/' }, manifest: { name: 'Quick Step', models: [] } };
+    const sent: { url: string; init: RequestInit }[] = [];
+    const node = async (url: string, init?: RequestInit) => { sent.push({ url, init: init! }); return { status: 200, text: async () => 'data: BOX\n\ndata: [DONE]\n\n' }; };
+    assert.deepEqual(await carrySealed(node as never, entry, 'Chan', { epk: 'ab', kem: 'cd', box: 'ef' }), { status: 200, body: { frames: 'data: BOX\n\ndata: [DONE]\n\n', node: 'Quick Step' } });
+    assert.equal(sent[0]!.url, 'https://quick.example/v1/chat/completions');
+    assert.equal((sent[0]!.init.headers as Record<string, string>)['x-orrery-channel'], 'Chan');
+    assert.deepEqual(JSON.parse(String(sent[0]!.init.body)), { wire: 1, epk: 'ab', kem: 'cd', box: 'ef' });
+    const unpaid = async () => ({ status: 402, text: async () => '{"error":{"code":"payment_required","message":"previous requests are not paid for","owed":"5","paid":"0"}}' });
+    assert.deepEqual(await carrySealed(unpaid as never, entry, 'Chan', { epk: 'ab', box: 'ef' }), { status: 402, body: { error: 'previous requests are not paid for', code: 'payment_required', owed: '5', paid: '0' } });
+    const down = async () => { throw new Error('timeout'); };
+    assert.equal((await carrySealed(down as never, entry, 'Chan', { epk: 'ab', box: 'ef' })).status, 504);
+    const route = readFileSync(new URL('../../web/src/app/api/wallet/ask/route.ts', import.meta.url), 'utf8');
+    assert.ok(route.includes('readSealed(') && route.includes('That question was not sealed'), 'the route takes boxes and turns plain words away');
   });
 
   it('hands over nothing twice, and the site’s two routes answer the page in the shape it reads', async () => {

@@ -162,10 +162,8 @@ export async function answerReply(o: {
   if (!node) return done('No answer', `${p.node.name} left the network list before it answered, so the site did not ask it and nothing was paid. All ${usd(deposit)} comes back to your wallet on its own ${back}.`);
   const saved = fromOpen({ channel: p.channel, node: p.node, model: p.model, price: p.price, holderTiers: p.holderTiers, deposit: p.deposit }, p.wallet, null);
   if (!saved) return done('No answer', `The site could not read this channel back, so it did not ask and nothing was paid. All ${usd(deposit)} comes back to your wallet on its own ${back}.`);
-  const post: Post = (path, body) => (path === '/api/wallet/ask'
-    ? o.ask(node, String(body.channel), String(body.model), String(body.prompt))
-    : o.voucher(node, String(body.channel), String(body.voucher)));
-  const asked = await askAndPay(post, saved, p.session.privateKey, p.question, { subtle: o.subtle, sleep: o.sleep });
+  const post: Post = (_path, body) => o.voucher(node, String(body.channel), String(body.voucher));
+  const asked = await askAndPay(post, saved, p.session.privateKey, p.question, { subtle: o.subtle, sleep: o.sleep, ask: (s, q) => o.ask(node, s.channel, s.model, q) });
   if (!asked.ok) {
     const paid = BigInt(asked.saved.paid);
     return done('No answer', `${asked.message} ${paid === 0n ? `Nothing was paid, and all ${usd(deposit)}` : `At least ${usd(deposit - paid)} of the ${usd(deposit)}`} comes back to your wallet on its own ${back}.`);

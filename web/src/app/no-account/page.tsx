@@ -102,7 +102,7 @@ export default function NoAccount() {
             </div>
             <div>
               <dt>orrerynode.com</dt>
-              <dd><p>Gets the box, the model it is for and the internet address it came from. It pays for the answer in USDC and has no key that opens the box.</p></dd>
+              <dd><p>Gets the box, the model it is for and the internet address it came from. It pays for the answer in USDC and has no key that opens the box. <Link href="/vault">We broke in to check</Link>.</p></dd>
             </div>
             <div>
               <dt>The computer that answers</dt>

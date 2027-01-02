@@ -1,8 +1,9 @@
 // Asking from your own wallet, the page's own steps between the wallet and the site: the channel it opened, kept in
-// this browser so a reload picks it up, and one question at a time, paid from the page. The site carries the question
-// and the payment to the node; the key that signs stays in the browser. Nothing here imports a package beyond the page
+// this browser so a reload picks it up, and one question at a time, paid from the page. The site carries the question,
+// sealed, and the payment to the node; the key that signs stays in the browser. Nothing here imports a package beyond the page
 // code next to it, so the tests run it as the page does.
 import { newPageChannel, settle, type PageChannel } from './walletpay.ts';
+import { askSealedTo } from './walletseal.ts';
 
 export const SAVED_KEY = 'orrery.wallet.channel.v1';
 export const DEPOSITS = [1_000_000n, 2_000_000n, 5_000_000n] as const;
@@ -122,12 +123,15 @@ export async function deliver(post: Post, s: Saved): Promise<Saved> {
  * the page's own latest payment again, and never signs for more than the answers it has a record of. */
 export async function askAndPay(
   post: Post, saved: Saved, key: CryptoKey, prompt: string,
-  o: { subtle?: SubtleCrypto; sleep?: (ms: number) => Promise<void>; waits?: number[] } = {},
+  o: {
+    subtle?: SubtleCrypto; sleep?: (ms: number) => Promise<void>; waits?: number[];
+    /** How the question gets to the node: sealed in this browser, unless whoever calls says otherwise. */
+    ask?: (s: Saved, prompt: string) => ReturnType<Post>;
+  } = {},
 ): Promise<Asked> {
   const sleep = o.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   let s = await deliver(post, saved);
-  const body = { channel: s.channel, node: s.node.address, model: s.model, prompt };
-  const ask = () => post('/api/wallet/ask', body).catch(() => ({ status: 0, body: { error: 'The question did not reach the site. Try again in a moment.' } as Record<string, unknown> }));
+  const ask = () => (o.ask ? o.ask(s, prompt) : askSealedTo(post, s, prompt)).catch(() => ({ status: 0, body: { error: 'The question did not reach the site. Try again in a moment.' } as Record<string, unknown> }));
   let r = await ask();
   for (const ms of o.waits ?? [1_500, 3_000, 5_000]) {
     if (!(r.status === 404 && r.body.code === 'unknown_channel')) break;

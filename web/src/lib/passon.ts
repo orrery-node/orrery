@@ -209,6 +209,8 @@ async function keyOf({ e, model: m }: Picked, t: Tools, team: readonly string[])
     return null;
   }
 }
+/** The key of one node somebody's own channel pays, whatever this site itself would pay for the model. */
+export const keyOfNode = async (e: Entry, model: string, fetchNode: Tools['fetchNode'], team: readonly string[]): Promise<SealTo | null> => (e.wire ? (await keyOf({ e, model }, { fetchNode } as Tools, team))?.to ?? null : null);
 async function keysOf(picks: readonly Picked[], t: Tools, team: readonly string[], most = 3): Promise<SealTo[]> {
   const asked = await Promise.all(oneForTools(picks, ({ e, model: m }) => !e.noTools?.includes(m)).slice(0, most + 1).map((p) => keyOf(p, t, team)));
   return asked.flatMap((x) => (x ? [x.to] : [])).slice(0, most);

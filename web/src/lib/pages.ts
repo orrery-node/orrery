@@ -5,12 +5,12 @@ import { NAME, TICKER } from '../brand.ts';
 export type Page = { path: string; is: string };
 
 export const PAGES: Page[] = [
-  { path: '/', is: `What ${NAME} is, and a box that asks a private question for real` },
-  { path: '/try', is: 'Ask an open model on somebody else’s computer: free, no account' },
+  { path: '/', is: `What ${NAME} is, and a box for a private question` },
+  { path: '/try', is: 'Ask an open model in private: free, no account' },
   { path: '/dark', is: 'Watch where your question goes' },
-  { path: '/app', is: 'The question box on a phone\u2019s home screen' },
+  { path: '/app', is: 'The question box on your phone' },
   { path: '/uses', is: 'Five recorded runs, a lease to a pull request' },
-  { path: '/scam', is: 'Is an email or text a scam: links checked, then a private AI' },
+  { path: '/scam', is: 'Is an email or text a scam: ask a private AI' },
   { path: '/contract', is: 'A contract to sign: lines people read too late' },
   { path: '/statement', is: 'A bank statement: what leaves by itself' },
   { path: '/blood-test', is: 'A blood test: only its numbers go to the AI' },
@@ -26,6 +26,7 @@ export const PAGES: Page[] = [
   { path: '/apps', is: 'Private AI in your app, paid by its users' },
   { path: '/key', is: 'A private API key this site never sees' },
   { path: '/gift', is: 'Private AI answers for a friend, as a link' },
+  { path: '/vault', is: 'We broke into our own server: no question' },
   { path: '/private', is: 'Who can read what, and how an enclave is checked' },
   { path: '/onchain', is: 'What Solana keeps of a paid answer' },
   { path: '/compare', is: 'Next to Venice, AntSeed, Surplus and Chutes, sourced' },

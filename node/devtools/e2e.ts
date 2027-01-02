@@ -13661,6 +13661,13 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
     }
   }
 
+  // The key a page seals its question with: the site asks the node for it, as /api/wallet/key does.
+  const wireOf = async (address: string, body: Record<string, unknown>) => {
+    const { keyOfNode } = await import('../../web/src/lib/passon.ts');
+    const entry = registry.usable().find((e) => e.address === address)!;
+    return { status: 200, body: { to: await keyOfNode(entry as never, String(body.model), (url, o) => fetch(url, { signal: AbortSignal.timeout(o?.timeoutMs ?? 4_000) }), []) } as Record<string, unknown> };
+  };
+
   // The site's side of asking from any wallet: it picks the node for a model from the node list it keeps (here the
   // rehearsal router's), carries the page's questions there and the page's signed payments back, and passes on what the
   // node says when a payment is late, so the page can send it and ask again.
@@ -13714,7 +13721,7 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
   // from a channel whose opening transaction was only just sent, picks its saved channel up again after a reload, and
   // when its payments did not reach the node it sends the same payment again once the node asks for it.
   {
-    const wfName = 'the page asks from a channel it opened a moment ago, picks the channel up again after a reload, and when its payment did not reach the node sends that same payment again when the node asks, then is answered and nothing is owed';
+    const wfName = 'the page asks from a channel it opened a moment ago, picks the channel up again after a reload, and when its payment did not reach the node sends that same payment again when the node asks, then is answered and nothing is owed; the site carried boxes only, with no word of a question, an answer or a bill in them';
     try {
       const wp = await import('../../web/src/lib/walletpay.ts');
       const { openChannelTx } = await import('../../web/src/lib/openchannel.ts');
@@ -13738,10 +13745,14 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
       let drops = 2;
       let late = 0;
       let lastPaid: Record<string, unknown> = {};
+      const carried: string[] = [];
       const post: Parameters<typeof wf.askAndPay>[0] = async (path, body) => {
+        carried.push(JSON.stringify(body));
+        if (path === '/api/wallet/key') return wireOf(picked.address, body);
         if (path === '/api/wallet/ask') {
-          const r = await wr.askReply(fetch as never, node, String(body.channel), String(body.model), String(body.prompt), 16);
+          const r = await wr.carrySealed(fetch as never, node, String(body.channel), body.sealed as never);
           if (r.status === 402) late += 1;
+          carried.push(JSON.stringify(r.body));
           return r;
         }
         if (drops > 0) {
@@ -13765,8 +13776,9 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
       check(wfName,
         !!opened && first.ok && first.answer.length > 0 && !first.saved.delivered && !!reloaded && reloaded.paid === first.saved.paid
           && !!second?.ok && second.answer.length > 0 && late === 1 && second.saved.delivered
-          && second.saved.paid === (firstCost + secondCost).toString() && lastPaid.paid === second.saved.paid && lastPaid.owed === second.saved.paid,
-        `asked again ${slept.length}× while Solana confirmed · first ${first.ok ? `answered, ${first.cost} units, handed over: ${first.saved.delivered}` : first.message} · reload ${reloaded ? `paid ${reloaded.paid}` : 'lost'} · node said late ${late}× · second ${second?.ok ? 'answered' : second?.message ?? '-'} · node paid ${String(lastPaid.paid ?? '-')}/${String(lastPaid.owed ?? '-')} · page ${second?.saved.paid ?? '-'}`);
+          && second.saved.paid === (firstCost + secondCost).toString() && lastPaid.paid === second.saved.paid && lastPaid.owed === second.saved.paid
+          && carried.filter((c) => c.includes('"box"')).length >= 2 && !/Asked the moment|Asked after|inputTokens|"answer"|"record"/.test(carried.join('\n')),
+        `${carried.filter((c) => c.includes('"box"')).length} questions carried in boxes · asked again ${slept.length}× while Solana confirmed · first ${first.ok ? `answered, ${first.cost} units, handed over: ${first.saved.delivered}` : first.message} · reload ${reloaded ? `paid ${reloaded.paid}` : 'lost'} · node said late ${late}× · second ${second?.ok ? 'answered' : second?.message ?? '-'} · node paid ${String(lastPaid.paid ?? '-')}/${String(lastPaid.owed ?? '-')} · page ${second?.saved.paid ?? '-'}`);
     } catch (e) {
       check(wfName, false, `the page could not ask: ${(e as Error).message.slice(0, 200)}`);
     }
@@ -13813,7 +13825,8 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
       let nodePaid = '0';
       const closeSteps: string[] = [];
       const post: Parameters<typeof wf.askAndPay>[0] = async (path, body) => {
-        if (path === '/api/wallet/ask') return wr.askReply(fetch as never, node, String(body.channel), String(body.model), String(body.prompt), 16);
+        if (path === '/api/wallet/key') return wireOf(picked.address, body);
+        if (path === '/api/wallet/ask') return wr.carrySealed(fetch as never, node, String(body.channel), body.sealed as never);
         if (path === '/api/wallet/close') {
           closeSteps.push(String(body.step));
           const r = cc.closeReply({
@@ -13890,7 +13903,8 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
       await conn.confirmTransaction(openSig, 'confirmed');
       const opened = wf.fromOpen({ ...fcOpen, node: { address: picked.address, name: picked.name }, model: picked.model, price: picked.price, holderTiers: picked.holderTiers, deposit: fcDeposit.toString() }, fcKp.publicKey.toBase58(), openSig)!;
       const post: Parameters<typeof wf.askAndPay>[0] = async (path, body) => {
-        if (path === '/api/wallet/ask') return wr.askReply(fetch as never, node, String(body.channel), String(body.model), String(body.prompt), 16);
+        if (path === '/api/wallet/key') return wireOf(picked.address, body);
+        if (path === '/api/wallet/ask') return wr.carrySealed(fetch as never, node, String(body.channel), body.sealed as never);
         if (path === '/api/wallet/close') {
           const r = cc.closeReply({
             step: body.step as 'start' | 'finish', wallet: String(body.wallet), channel: String(body.channel), node: String(body.node), blockhash: (await conn.getLatestBlockhash()).blockhash,
@@ -13962,10 +13976,8 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
       const cheapest = wr.pickNode(ap.forAnyWallet(usable), 'mistral-small-steps')!;
       const node = wr.listed(usable, open.node.address)!;
       const opened = wf.fromOpen({ channel: open.channel, node: { address: open.node.address, name: open.node.name }, model: open.node.model, price: open.node.price, holderTiers: open.node.holderTiers, deposit: open.deposit.toString() }, blKp.publicKey.toBase58(), blSig)!;
-      const post: Parameters<typeof wf.askAndPay>[0] = async (path, body) => path === '/api/wallet/ask'
-        ? wr.askReply(fetch as never, node, String(body.channel), String(body.model), String(body.prompt), ap.BLINK_MAX_TOKENS)
-        : wr.voucherReply(fetch as never, node, String(body.channel), String(body.voucher));
-      const asked = await wf.askAndPay(post, opened, blSession.privateKey, question, { subtle: blSubtle });
+      const post: Parameters<typeof wf.askAndPay>[0] = async (_path, body) => wr.voucherReply(fetch as never, node, String(body.channel), String(body.voucher));
+      const asked = await wf.askAndPay(post, opened, blSession.privateKey, question, { subtle: blSubtle, ask: (s, q) => wr.askReply(fetch as never, node, s.channel, s.model, q, ap.BLINK_MAX_TOKENS) });
       const paid = asked.ok ? BigInt(asked.saved.paid) : 0n;
       check(blName,
         made.reply.status === 200 && made.reply.body.type === 'transaction' && open.node.address === cheapest.address

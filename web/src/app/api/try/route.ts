@@ -40,6 +40,7 @@ import { WRITES_WELL } from '@/lib/translated';
 import { charsOf, PHOTO_BYTES, QUESTION_BYTES } from '@/lib/sealbox';
 import { askNewcomerFirst, cappedHeaders, pickNewcomer } from '@/lib/newcomers';
 import { MOST, Sets } from '@/lib/sets';
+import { forgetting, letGo } from '@/lib/forget';
 import { shortestLine, Turns, type Away } from '@/lib/turns';
 import { visitorOf } from '@/lib/visitor';
 import { drawnWithKeys, forSale, handOver, inAdvance, paidDesk, paymentIn, priceFor } from '@/lib/paiddesk';
@@ -51,6 +52,7 @@ export const dynamic = 'force-dynamic';
 const PER_IP = ASKS.questions;
 const WINDOW_MS = ASKS.minutes * 60_000;
 const PER_DAY = 2000;
+const DAY_MS = 86_400_000;
 /** As long as a request can be: the box for a photo, the second key and a holder's pass around it. */
 const MOST_BODY = charsOf(PHOTO_BYTES) + 16_384;
 const MAX_PROMPT = 400;
@@ -207,7 +209,7 @@ async function sealed(req: Request, given: unknown, pass: unknown, more: unknown
   if (box && large(await demo().catch(() => null), s.model, s.to)) return json(400, { error: 'That model answers on orrerynode.com/try.' });
   // What goes wrong with somebody's recordings is held against their recordings, and they can still type.
   const ip = who.visitor, held = voice ? `${ip} said` : drawn ? `${ip} drew` : ip, cost = pass !== undefined || voice || drawn ? 0 : page(req) && !box ? sets.cost(ip, set, s.model) : 1, missed = (misses.get(held) ?? []).filter((t) => Date.now() - t < WINDOW_MS);
-  const barred = (past.get(held) ?? 0) + 86_400_000 - Date.now(), refused = barred > 0 ? voice ? 'This address asked for more than the page does. You can still type.' : 'This address asked for more than the page does. Your own router has no such limit.'
+  const barred = (past.get(held) ?? 0) + DAY_MS - Date.now(), refused = barred > 0 ? voice ? 'This address asked for more than the page does. You can still type.' : 'This address asked for more than the page does. Your own router has no such limit.'
     : missed.length >= 2 * PER_IP ? voice ? 'Too many recordings from one address went unanswered. Try again in ten minutes, or type it.' : 'Too many questions from one address went unanswered. Try again in ten minutes.' : voice ? allowSaid(ip) : drawn ? allowDrawn(ip) : !cost ? null : allow(ip, cost);
   if (refused) return (desk && await handOver(desk, given, { ...who, payment: null, first: refused.split('. ')[0] + '.' })) ?? later(box ? inTheBox(refused) : refused, barred > 0 ? Math.ceil(barred / 1000) : missed.length >= 2 * PER_IP ? waitSeconds(missed, Date.now()) : drawn ? tillTomorrow() : waitOf(ip, voice ? said : hits));
   const together = pass === undefined && !voice && !drawn && cost !== 1;
@@ -437,6 +439,12 @@ async function fromAnApp(req: Request): Promise<Response> {
   return r;
 }
 const used = new UsedAnswers();
+// No address stays longer than it is counted for.
+forgetting((now) => {
+  for (const times of [hits, said, misses]) letGo(times, WINDOW_MS, now);
+  for (const [who, at] of past) if (now - at >= DAY_MS) past.delete(who);
+  for (const list of [sets, used, spoken, pictures]) list.sweep(now);
+});
 export const OPTIONS = maySend;
 
 export async function POST(req: Request) {

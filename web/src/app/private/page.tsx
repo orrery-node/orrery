@@ -20,6 +20,7 @@ import { OFFLINE_CMD, OFFLINE_NOTE } from '@/lib/private-offline';
 import { PROOF, PROOF_NOTE } from '@/lib/private-proof';
 import { REFUSALS, REFUSALS_NOTE } from '@/lib/private-refusals';
 import { IN_CODE, IN_CODE_FORMATS, IN_CODE_KINDS, IN_CODE_LOCAL, IN_CODE_NOTE } from '@/lib/private-in-code';
+import { BROKE_IN } from '@/lib/vault';
 import { AGENT_JOB, AGENT_RUN, AGENT_WAYS } from '@/lib/private-agents';
 import { KEPT, KEPT_NODE_SAYS, KEPT_NOTE, KEPT_OWNER, KEPT_ROUTER_SAYS } from '@/lib/private-kept';
 import { PAY_ENDS, PAY_NODE_SAYS, PAY_NOTE, PAY_ROUTER_SAYS, PAY_SAYS_NOTE } from '@/lib/private-payment';
@@ -101,6 +102,7 @@ export default async function Private() {
             </tbody>
           </table>
         </div>
+        <p className="prv__fail">orrerynode.com, where you can ask without installing anything, carries boxes too. We <Link href="/vault">broke into it and searched its memory</Link> with {BROKE_IN.asked} questions on their way, and found none of them.</p>
 
         <h2 className="brn__h2">{checksHeading()}</h2>
         <ol className="prv__checks">

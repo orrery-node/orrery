@@ -89,6 +89,8 @@ export class Spoken extends Share {
   constructor(now: () => number = Date.now) {
     super(SPOKEN_CAP, 'This site has paid for as much writing down as it does in a day. It starts again at 00:00 UTC. You can still type.', now);
   }
+  /** Yesterday's addresses go at midnight, UTC. */
+  sweep(): void { this.of(''); }
   /** What one address has had of it. */
   of(address: string): bigint {
     const day = nextDay(this.now());
@@ -113,6 +115,8 @@ export class Pictures extends Share {
     if (day !== this.today) { this.today = day; this.each.clear(); }
     return this.each;
   }
+  /** Yesterday's addresses go at midnight, UTC. */
+  sweep(): void { this.same(); }
   /** Counts one for this address before it is drawn, or says that it has had its share. */
   take(address: string): boolean {
     const had = this.same().get(address) ?? 0;

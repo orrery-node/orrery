@@ -2,6 +2,7 @@
 // while when many of its answers were used before, or when it asks for more than the desk pays for. A website could do that
 // to its visitors on purpose, so an app's questions are counted by address and website together: it can only lock out itself.
 import { createHash, randomBytes } from 'node:crypto';
+import { letGo } from './forget.ts';
 
 const SALT = randomBytes(16);
 /** What the desk counts an app's questions by, in the shape of an address nobody has. The desk can't tell from it who asked. */
@@ -17,8 +18,8 @@ export class UsedAnswers {
   private readonly seen = new Map<string, number[]>();
   private recent(visitor: string, now: number): number[] { return (this.seen.get(visitor) ?? []).filter((t) => t > now - HOUR); }
   over(visitor: string, now = Date.now()): boolean { return this.recent(visitor, now).length >= USED_AN_HOUR; }
+  sweep(now: number): void { letGo(this.seen, HOUR, now); }
   add(visitor: string, now = Date.now()): void {
-    if (this.seen.size > 5_000) for (const v of [...this.seen.keys()]) if (!this.recent(v, now).length) this.seen.delete(v);
     this.seen.set(visitor, [...this.recent(visitor, now), now]);
   }
 }

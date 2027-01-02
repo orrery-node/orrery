@@ -1,0 +1,185 @@
+/* /vault — the door stands at the right of the first screen and the words on the dark wall beside it */
+.vlt__top {
+  position: relative;
+  min-height: min(100svh, 920px);
+  overflow: hidden;
+}
+.vlt__top > video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 74% 50%;
+  mask-image: linear-gradient(to bottom, #000 72%, transparent);
+}
+.vlt__top > div {
+  position: relative;
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: clamp(128px, 24vh, 232px) var(--gutter) 0;
+}
+.vlt__top h1 {
+  max-width: 7.4em;
+  font-size: clamp(44px, 6vw, 92px);
+  line-height: 1;
+  letter-spacing: -0.045em;
+}
+.vlt__top h1 .lead,
+.vlt .onc__part h2 .lead {
+  display: block;
+}
+.vlt__top div > p {
+  max-width: 27em;
+  margin: 24px 0 28px;
+  font-size: 17px;
+  line-height: 1.5;
+  color: var(--fg-2);
+}
+.vlt .onc__part {
+  max-width: 1440px;
+}
+.vlt .onc__part > .cmp__code {
+  margin-top: 40px;
+}
+.vlt__two {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 64px;
+  margin-top: 48px;
+}
+.vlt__two figure {
+  margin: 0;
+}
+.vlt__two figcaption,
+.vlt__two figure > p:last-child {
+  font-size: 16px;
+  color: var(--fg-2);
+}
+.vlt__n {
+  margin: 12px 0 24px;
+  font-size: 18px;
+}
+.vlt__n b {
+  margin-right: 8px;
+  font-variant-numeric: tabular-nums;
+  font-size: clamp(64px, 8vw, 120px);
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: -0.05em;
+}
+.vlt__cells {
+  display: grid;
+  grid-template-columns: repeat(25, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 20px;
+}
+.vlt__cells i {
+  aspect-ratio: 1;
+  border: 1px solid var(--line-2);
+  border-radius: 3px;
+}
+.vlt__cells i.on {
+  border-color: transparent;
+  background: var(--fg);
+}
+.vlt__two + .cmp__ends {
+  margin-top: 64px;
+}
+.vlt__wrap {
+  margin-top: 40px;
+  overflow-x: auto;
+}
+.vlt__shelves th,
+.vlt__shelves td {
+  padding: 24px 32px 24px 0;
+  border-bottom: 1px solid var(--line-2);
+  vertical-align: top;
+}
+.vlt__shelves thead th {
+  padding-bottom: 12px;
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--fg-2);
+}
+.vlt__shelves tbody th {
+  width: 27%;
+  font-size: 18px;
+  font-weight: 500;
+}
+.vlt__shelves td {
+  color: var(--fg-2);
+}
+.vlt__shelves td:last-child {
+  width: 26%;
+  padding-right: 0;
+  color: var(--fg);
+}
+.vlt__none {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 32px;
+  margin: 48px 0 0;
+}
+.vlt__none dt {
+  font-size: 18px;
+  font-weight: 500;
+}
+.vlt__none dt::before {
+  content: 'No ';
+  color: var(--fg-2);
+}
+.vlt__none dd {
+  margin: 8px 0 0;
+  font-size: 16px;
+  color: var(--fg-2);
+}
+.vlt__more {
+  margin-top: 32px;
+}
+@media (max-width: 900px) {
+  .vlt__two {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .vlt__none {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .vlt__top {
+    min-height: max(100svh, 840px);
+  }
+  .vlt__top > video {
+    height: 52%;
+    top: auto;
+    bottom: 0;
+    mask-image: linear-gradient(to bottom, transparent, #000 24%, #000 78%, transparent);
+  }
+  .vlt__top > div {
+    padding-top: 112px;
+  }
+}
+@media (max-width: 700px) {
+  .vlt__shelves,
+  .vlt__shelves tbody,
+  .vlt__shelves tr,
+  .vlt__shelves tbody th,
+  .vlt__shelves td,
+  .vlt__shelves td:last-child {
+    display: block;
+    width: auto;
+  }
+  .vlt__shelves thead {
+    display: none;
+  }
+  .vlt__shelves tr {
+    padding: 24px 0;
+    border-bottom: 1px solid var(--line-2);
+  }
+  .vlt__shelves tbody th,
+  .vlt__shelves td {
+    padding: 0 0 8px;
+    border: 0;
+  }
+  .vlt__cells {
+    gap: 4px;
+  }
+}

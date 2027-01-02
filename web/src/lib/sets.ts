@@ -20,12 +20,15 @@ export class Sets {
 
   /** How many questions asking this model costs: two to begin a set, none to go on with it, one for anything else. */
   cost(visitor: string, set: unknown, model: string, now = Date.now()): number {
-    for (const [k, s] of this.open) if (now - s.at > SET_MS) this.open.delete(k);
+    this.sweep(now);
     const key = this.key(visitor, set), s = key && this.open.get(key);
     if (!key) return 1;
     if (!s) return COUNTS_AS;
     return s.models.get(model) === 'missed' || (!s.models.has(model) && s.models.size < MOST) ? 0 : 1;
   }
+
+  /** Lets go of every set that is over, and of the address in its name. */
+  sweep(now: number): void { for (const [k, s] of this.open) if (now - s.at > SET_MS) this.open.delete(k); }
 
   /** The question is let through, at the cost above. */
   take(visitor: string, set: unknown, model: string, now = Date.now()): void {
