@@ -35,17 +35,23 @@ describe('a talk somebody gave you', () => {
     assert.deepEqual([states, n], [['unread', 'unread', 'held', 'held'], 3]);
   });
 
-  it('has a seal that is whole only when nothing is off, and in pieces when a word was changed', async () => {
+  it('has a seal that is whole only when nothing is off, in pieces when an answer was changed, and cracked when a question was', async () => {
     const text = talkText({ on: '30 December 2026', heard, turns: [{ q: 'Is the porch mine?', a: 'Half of it.', signed: await sign('Is the porch mine?', 'Half of it.') }], also: [] }), look = async (): Promise<Listed> => ({ key: hex, name: 'Porch Node' });
     const seal = async (t: string, l = look) => waxOf(await shownIn(t, l));
     assert.equal(await seal(text), 'whole');
     assert.equal(await seal(text.replace('Half of it.', 'None of it.')), 'broken');
-    assert.equal(await seal(text.replace('Is the porch mine?', 'Is the porch yours?')), 'none', 'the answer is as signed and the question is not: no seal, and the words say what is off');
+    const asked = text.replace('Is the porch mine?', 'Is the porch yours?');
+    assert.equal(await seal(asked), 'cracked', 'the answer is as signed and the question is not');
+    assert.equal(await seal(asked.replace('Half of it.', 'None of it.')), 'broken', 'an answer that was changed is the worse of the two');
+    assert.equal(await seal(asked, async () => ({ key: 'ff'.repeat(32), name: 'Porch Node' })), 'none', 'a crack is said of an answer that the listed key signed, and of no other');
     assert.equal(await seal(talkText({ on: '30 December 2026', heard, turns: [{ q: 'And the roof?', a: 'All of it.' }], also: [] })), 'none', 'nobody signed it');
     assert.equal(await seal(text, async () => ({ key: 'ff'.repeat(32), name: 'Porch Node' })), 'none', 'another key than the listed one');
     assert.deepEqual([waxOf(null), waxOf([])], ['none', 'none']);
     assert.match(src('components/Proof.tsx'), /<span className="wax" data-is=\{waxOf\(found\)\} aria-hidden="true" \/>/, 'the words beside it say the same');
-    assert.match(src('app/signed/signed.css'), /prefers-reduced-motion: reduce\) \{\s*\.wax \{\s*transition: none/);
+    const css = src('app/signed/signed.css');
+    assert.match(css, /prefers-reduced-motion: reduce\) \{\s*\.wax \{\s*transition: none/);
+    assert.match(css, /@property --moment \{\s*syntax: '<integer>'/, 'a whole number, so that no step stands between two pictures');
+    assert.deepEqual([...css.matchAll(/--moment: (\d+);/g)].map((m) => Number(m[1])), [0, 2, 10], 'whole, cracked and in pieces, of the eleven in the picture');
   });
 
   it('opens with an answer that really was signed, and says what it cannot tell', async () => {

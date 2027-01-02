@@ -3,18 +3,29 @@
   position: relative;
 }
 /* The seal: eleven moments in one strip, whole at the top and in pieces at the foot. Put a word back and it runs the other way. */
+/* Eleven moments of the seal stand under each other in one picture. Counting them as a whole number keeps every step of the
+   way on one of them, from any of the three to any other. */
+@property --moment {
+  syntax: '<integer>';
+  inherits: false;
+  initial-value: 0;
+}
 .wax {
+  --moment: 0;
   display: block;
   width: 232px;
   aspect-ratio: 640 / 564;
   margin: -12px 0 4px -28px;
-  background: url(/wax.webp) 0 0 / 100% 1100% no-repeat;
+  background: url(/wax.webp) 0 calc(var(--moment) * 10%) / 100% 1100% no-repeat;
   mix-blend-mode: screen;
   pointer-events: none;
-  transition: background-position 0.42s steps(10), opacity 0.3s ease;
+  transition: --moment 0.42s linear, opacity 0.3s ease;
+}
+.wax[data-is='cracked'] {
+  --moment: 2;
 }
 .wax[data-is='broken'] {
-  background-position: 0 100%;
+  --moment: 10;
 }
 .wax[data-is='none'] {
   display: none;

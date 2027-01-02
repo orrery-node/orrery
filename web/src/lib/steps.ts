@@ -64,8 +64,14 @@ export function talkShort(all: readonly { vouch: Vouch }[]): { is: string; off: 
   return { is: held ? `${held} of ${n} answers can be vouched for` : 'Nobody can vouch for this', off: true };
 }
 
-/** The seal over the file: whole when nothing is off, in pieces when a word was changed, and not there when there is nothing to seal. */
-export const waxOf = (all: readonly { vouch: Vouch }[] | null): 'whole' | 'broken' | 'none' => (!all?.length ? 'none' : all.some((a) => a.vouch.state === 'changed') ? 'broken' : talkShort(all).off ? 'none' : 'whole');
+/** The seal over the file: whole when nothing is off, in pieces when a word of an answer was changed, cracked when every
+ * answer fits and a question over one does not, and not there when there is nothing to seal. */
+export function waxOf(all: readonly { vouch: Vouch }[] | null): 'whole' | 'cracked' | 'broken' | 'none' {
+  if (!all?.length) return 'none';
+  if (all.some((a) => a.vouch.state === 'changed')) return 'broken';
+  if (!talkShort(all).off) return 'whole';
+  return all.every((a) => a.vouch.state === 'held') && all.some((a) => a.vouch.asked === 'no') ? 'cracked' : 'none';
+}
 
 /** What the page says of one step. */
 export const STATE: Record<Step['state'], string> = {
