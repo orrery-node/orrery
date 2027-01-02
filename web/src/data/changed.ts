@@ -12,7 +12,7 @@ export const CHANGED: Record<string, string> = {
   '/hospital-bill': '2026-12-30T10:31Z',
   '/resume': '2027-01-02T09:09Z',
   '/chat': '2027-01-02T09:46Z',
-  '/history': '2027-01-02T10:14Z',
+  '/history': '2027-01-02T10:29Z',
   '/folder': '2026-12-29T16:53Z',
   '/invoices': '2026-12-29T16:53Z',
   '/translate': '2027-01-01T09:55Z',
