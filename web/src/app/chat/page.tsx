@@ -10,7 +10,7 @@ import '../scam/scam.css';
 
 export const metadata: Metadata = {
   title: `Your group chat, counted, then read by a private AI — ${NAME}`,
-  description: 'Drop a WhatsApp chat. Your browser counts who writes first, who keeps whom waiting and when it went quiet, then a private AI says who is in the wrong. It never learns a name.',
+  description: 'Drop a WhatsApp chat. Your browser counts who writes first, who keeps whom waiting and when it went quiet, then a private AI says who is in the wrong. It reads Person A and Person B.',
 };
 
 /** What the browser goes by, in the words of somebody who would count it by hand. */
