@@ -7,6 +7,7 @@ export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
 export const UNRELEASED: Change[] = [
+  { who: 'everyone', text: 'The first page has a bench on it now: a card drawer, a r\u00e9sum\u00e9, a wax seal, a music box, a key board and five brass horns. Each is a page that takes a file of yours, your ChatGPT export, a WhatsApp chat, a .env, a saved answer, and works out in your browser what it says about you.' },
   { who: 'everyone', text: 'Who can prove what the AI said? orrerynode.com/compare has a new row for it, with Venice, AntSeed, Surplus and Chutes next to us and a link to the page each cell was read on. Ours: a node on 1.23 or newer signs every answer word for word, and anyone you give the file to can check it on orrerynode.com/signed.' },
   { who: 'everyone', text: 'Drop your whole ChatGPT export on any question box on orrerynode.com and it knows what it has. All your talks go to the page that counts them, and a browser\u2019s recording of a page to the one that shows who got your words, without picking the file a second time. It is handed over inside your browser and sent nowhere.' },
   { who: 'everyone', text: 'The first answer comes sooner. A question on orrerynode.com that names no model goes to a computer that begins quickly, and not to one whose model thinks for a quarter of a minute before its first word. Slower ones still get their turns, and you can always pick one by name.' },

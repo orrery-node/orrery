@@ -8,6 +8,7 @@ import Filmed from '@/components/Filmed';
 import ScrollFX from '@/components/ScrollFX';
 import Wire from '@/components/Wire';
 import Elsewhere from '@/components/Elsewhere';
+import Bench from '@/components/Bench';
 import LightsOut from '@/components/LightsOut';
 import { aboutJson } from '@/lib/about';
 import { BUY_URL, CA, NAME, NPM_PACKAGE, NPM_URL, PROGRAM_ID, REPO_URL, TICKER, WORKING_TITLE, X_URL } from '@/brand';
@@ -210,6 +211,8 @@ export default async function Home() {
         </section>
 
         <LightsOut />
+
+        <Bench />
 
         <div className="body">
           <section className="split split--film" id="keep" data-wire-k="Recorded" data-wire-v="one import changed, nothing installed">

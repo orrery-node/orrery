@@ -1,0 +1,157 @@
+.bench {
+  position: relative;
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 120px var(--gutter) 40px;
+}
+.bench__head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 400px);
+  align-items: end;
+  gap: 16px 48px;
+  margin-bottom: 36px;
+}
+.bench__head h2 {
+  font-size: clamp(30px, 3.1vw, 46px);
+  line-height: 1.08;
+  letter-spacing: -0.028em;
+}
+.bench__head p {
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--fg-2);
+}
+.bench__row {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.bench__piece {
+  grid-column: span 3;
+}
+.bench__piece--history,
+.bench__piece--heard {
+  grid-column: span 6;
+}
+.bench__piece--chat img {
+  object-position: 74% 50%;
+}
+.bench__piece--heard img {
+  object-position: 50% 100%;
+}
+.bench__piece a {
+  position: relative;
+  display: block;
+  height: 400px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: #050506;
+  color: var(--fg);
+}
+.bench__piece img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 0.5s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.bench__piece a:hover {
+  border-color: var(--line-2);
+}
+.bench__piece a:hover img {
+  transform: scale(1.025);
+}
+.bench__piece a:focus-visible {
+  outline: 2px solid var(--fg);
+  outline-offset: 3px;
+}
+.bench__words {
+  position: absolute;
+  left: 20px;
+  right: 20px;
+  top: 20px;
+  display: grid;
+  gap: 6px;
+}
+.bench__words b {
+  font-size: 22px;
+  font-weight: 500;
+  line-height: 1.16;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+.bench__words span {
+  max-width: 36ch;
+  font-size: 15px;
+  line-height: 1.4;
+  color: var(--fg-2);
+}
+.bench__piece--history .bench__words b,
+.bench__piece--heard .bench__words b {
+  font-size: 28px;
+}
+
+@media (max-width: 1020px) {
+  .bench__piece {
+    grid-column: span 6;
+  }
+  .bench__piece--history,
+  .bench__piece--heard {
+    grid-column: span 12;
+  }
+  .bench__piece--history img {
+    object-position: 50% 60%;
+  }
+}
+@media (max-width: 720px) {
+  .bench {
+    padding: 80px 16px 24px;
+  }
+  .bench__head {
+    grid-template-columns: minmax(0, 1fr);
+    margin-bottom: 24px;
+  }
+  .bench__row {
+    gap: 12px;
+  }
+  .bench__piece a {
+    height: 236px;
+  }
+  .bench__piece--history a,
+  .bench__piece--heard a {
+    height: 260px;
+  }
+  .bench__words {
+    left: 14px;
+    right: 14px;
+    top: 14px;
+  }
+  .bench__words b {
+    font-size: 17px;
+  }
+  .bench__piece--history .bench__words b,
+  .bench__piece--heard .bench__words b {
+    font-size: 21px;
+  }
+  .bench__piece:not(.bench__piece--history):not(.bench__piece--heard) .bench__words span {
+    display: none;
+  }
+  .bench__words span {
+    font-size: 14px;
+  }
+  .bench__piece--history .bench__words span {
+    max-width: 21ch;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bench__piece img {
+    transition: none;
+  }
+  .bench__piece a:hover img {
+    transform: none;
+  }
+}
