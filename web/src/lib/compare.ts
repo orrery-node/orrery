@@ -84,8 +84,8 @@ export const ROWS: Row[] = [
     ours: 'A node on 1.23 or newer signs each answer, word for word, and anyone can check one',
     theirs: [
       { says: 'Signed by the enclave, on TEE models', from: `${VENICE}/guides/features/tee-e2ee-models` },
-      { says: 'The seller signs a hash of each answer', from: `${ANTSEED}/transport/` },
-      { says: 'Spot checks, not proof of one answer', from: `${SURPLUS}/docs/marketplace/provider-verification` },
+      { says: 'A hash signed by sellers that support it', from: `${ANTSEED}/transport/` },
+      { says: 'Samples are checked, not every answer', from: `${SURPLUS}/docs/marketplace/provider-verification` },
       { says: 'The machine is attested, on TEE models', from: `${CHUTES}/core-concepts/security-architecture/` },
     ],
   },
