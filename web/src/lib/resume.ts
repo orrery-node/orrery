@@ -86,6 +86,20 @@ export function resumeIn(text: string, now = new Date()): Resume | null {
   return { stays, gaps, short: stays.filter((s) => !s.school && !s.now && !s.years && s.to - s.from < 12), worked, ...(says ? { says } : {}), today, body, ...(others ? { others: true as const } : {}) };
 }
 
+const TITLE = /\b(?:manager|director|assistant|associate|engineer|developer|designer|analyst|accountant|nurse|teacher|tutor|cook|chef|baker|server|waiter|waitress|host(?:ess)?|bartender|barista|driver|clerk|cashier|supervisor|lead|leader|head|chief|officer|president|owner|founder|partner|consultant|coordinator|specialist|technician|mechanic|operator|representative|agent|advisor|adviser|administrator|secretary|receptionist|intern|trainee|apprentice|volunteer|editor|writer|producer|photographer|researcher|scientist|professor|lecturer|librarian|lawyer|attorney|paralegal|pharmacist|therapist|physician|doctor|architect|electrician|plumber|carpenter|welder|foreman|buyer|planner|recruiter|worker|labou?rer|guard|janitor|cleaner|housekeeper|caregiver|nanny|ceo|cto|cfo|coo|vp)s?\b/i;
+/** Who somebody worked for, by where a résumé says it: beside the job, on the line with the dates. A place with no Inc. after its
+ * name is found by nothing else. */
+export function employersIn(r: Resume): string[] {
+  const out = new Set<string>();
+  for (const s of r.stays) {
+    if (s.school) continue;
+    const parts = s.what.split(/\s*[,|@\u2013\u2014]\s*|\s+(?:at|-)\s+/).map((p) => p.trim()).filter(Boolean);
+    const firm = parts.length > 1 && parts.some((p) => TITLE.test(p)) ? parts.find((p) => !TITLE.test(p) && /^[\p{Lu}\d]/u.test(p) && /\p{L}{3}/u.test(p) && p.length <= 60) : undefined;
+    if (firm) out.add(firm);
+  }
+  return [...out];
+}
+
 /** What a stay is called: its own line without the dates, or the nearest one where the dates stand alone. */
 function nameOf(lines: string[], i: number, dates: string): string {
   const bare = (s: string) => s.replace(/\s+/g, ' ').replace(/^[\s,;:|.)\u2022\u00b7\u2013\u2014-]+|[\s,;:|(\u2022\u00b7\u2013\u2014-]+$/g, '').trim();

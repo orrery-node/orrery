@@ -5,7 +5,7 @@ import { Alone, askSealed, Said, type Lines, type OpensAWallet, type Past } from
 import { PassBook, type Kept } from '@/lib/holderpass';
 import { LISTS, type AtHand } from '@/lib/allowance';
 import { KeyBook, THOUGHT } from '@/lib/keyask';
-import { attachWords, isAll, PASTE_CHARS, PASTED, type Attached } from '@/lib/attach';
+import { attachWords, employersToo, isAll, PASTE_CHARS, PASTED, type Attached } from '@/lib/attach';
 import type { Carried } from '@/lib/carry';
 import type { Page } from '@/lib/itself';
 import type { Paid, Sealing } from '@/lib/live';
@@ -102,7 +102,7 @@ export function useAsk(start: /** An answer that is there already, to go on from
     try {
       const f = await coming((s) => { said = s; });
       if (talkNow.current !== mine) return;
-      setFile(isAll(f) && f.hidden ? f : (await finder()).keepBack(f, f.pair ? held.current?.hidden : []));
+      setFile(isAll(f) && f.hidden ? f : employersToo((await finder()).keepBack(f, f.pair ? held.current?.hidden : [])));
       setError(said);
     } catch (e) {
       // Somebody who closed a photo has nothing to be told.
@@ -147,7 +147,7 @@ export function useAsk(start: /** An answer that is there already, to go on from
       if (at) {
         // What stayed here the day it was saved stays here, by the same stand-ins.
         const { alsoIn, keepBack } = await finder();
-        at.file = talk.turns.reduce((x, t) => alsoIn(t.q, x), at.file!.hidden ? at.file! : keepBack(at.file!));
+        at.file = talk.turns.reduce((x, t) => alsoIn(t.q, x), at.file!.hidden ? at.file! : employersToo(keepBack(at.file!)));
       }
       const { runOfTalk } = await import('@/lib/talkrun'), mine = ++talkNow.current;
       setBusy(false);

@@ -7,9 +7,9 @@ import { closest } from './closest.ts';
 import { textIn } from './plain.ts';
 import { labsIn, labsText, type Labs } from './labs.ts';
 import { BILL_ABOUT, BILL_QUESTIONS, CHAT_QUESTIONS, FILE_QUESTIONS, LAB_QUESTIONS, MAIL_QUESTIONS, PAGE_QUESTIONS, QUESTIONS, RESUME_QUESTIONS, RESUME_WHOLE, STATEMENT_ABOUT, STATEMENT_QUESTIONS, TALK_QUESTIONS, VERSION_QUESTIONS } from './questions.ts';
-import { ITSELF, resumeIn, resumeText, type Resume } from './resume.ts';
+import { employersIn, ITSELF, resumeIn, resumeText, type Resume } from './resume.ts';
 import { LINES, statementIn, statementText, type Statement } from './statement.ts';
-import { staying, veil, type Hidden } from './veil.ts';
+import { standIns, staying, veil, type Hidden } from './veil.ts';
 import type { Compared } from './versions.ts';
 
 export { lengthOf } from './closest.ts';
@@ -108,6 +108,12 @@ export function resumeOf(file: Attached): Resume | null {
   const has = dated.get(file), r = has === undefined ? (file.chat || file.mail || file.page || file.twice || file.row || file.into || file.folder || file.resume || file.list || file.labs || file.bill || isAll(file) || labsOf(file) || billOf(file) || statementOf(file) ? null : resumeIn(file.text)) : has;
   dated.set(file, r);
   return r;
+}
+/** A résumé with everybody in it kept back whom its own lines name as an employer, beside what was found in it already. */
+export function employersToo<T extends Attached>(file: T): T {
+  const r = resumeOf(file), have = file.hidden ?? [], known = have.flatMap((h) => h.words.map((w) => w.toLowerCase()));
+  const more = r ? employersIn(r).filter((e) => !known.some((w) => w === e.toLowerCase() || w.startsWith(`${e.toLowerCase()} `))) : [];
+  return more.length ? { ...file, hidden: standIns(more.map((e) => ({ kind: 'company' as const, show: e, words: [e] })), file.text, have) } : file;
 }
 /** A medical bill that says what it comes to and not what for. */
 export const noCharges = (file: Attached): boolean => !file.chat && !file.mail && !file.twice && !file.bill && !isAll(file) && onlySums(file.text);

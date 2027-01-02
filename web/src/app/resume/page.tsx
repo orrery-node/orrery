@@ -54,7 +54,7 @@ export default function ResumePage() {
           <h2><span className="lead">The AI reads the work.</span> Whose it is stays with you.</h2>
           <div>
             <p>A résumé has your name, your street, your phone number and everybody you ever worked for on one page. Your browser swaps them for stand-ins before it seals the rest to the computer that answers, and puts them back into the answer on your side.</p>
-            <p>It can miss one, a company above all, so the page shows you every word that goes before it does. Type what it missed and that stays too.</p>
+            <p>It can miss one, a small place most of all, so the page shows you every word that goes before it does. Type what it missed and that stays too.</p>
             <p>The gaps are counted here and go along as they are, because a language model is poor at counting months.</p>
             <p><Link href="/private">Who can read what</Link></p>
           </div>

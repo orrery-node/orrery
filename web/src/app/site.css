@@ -1395,7 +1395,8 @@ p.along a {
   background: none;
 }
 .kept__who ul {
-  max-height: 252px;
+  /* Five rows and a half: a list that ends on the edge of a row looks finished. */
+  max-height: 281px;
   margin: 0 0 12px;
   padding: 0;
   overflow: auto;

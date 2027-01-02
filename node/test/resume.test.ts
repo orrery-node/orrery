@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
-import { attachWords, labsOf, leaving, questionsFor, resumeOf, statementOf, wentWith, withFile } from '../../web/src/lib/attach.ts';
+import { attachWords, employersToo, labsOf, leaving, questionsFor, resumeOf, statementOf, wentWith, withFile } from '../../web/src/lib/attach.ts';
 import { findPrivate } from '../../web/src/lib/findprivate.ts';
 import { RESUME_QUESTIONS } from '../../web/src/lib/questions.ts';
-import { lasted, resumeIn, resumeText, sayLong, sayMonth } from '../../web/src/lib/resume.ts';
+import { employersIn, lasted, resumeIn, resumeText, sayLong, sayMonth } from '../../web/src/lib/resume.ts';
 import { standIns } from '../../web/src/lib/veil.ts';
 
 const NOW = new Date('2027-01-02T12:00:00Z');
@@ -86,7 +86,7 @@ describe('the dates of a résumé', () => {
 });
 
 describe('a résumé that goes with a question', () => {
-  const plain = attachWords('cv.pdf', ONE), file = { ...plain, hidden: standIns(findPrivate(ONE), ONE) }, gone = leaving(file);
+  const plain = attachWords('cv.pdf', ONE), file = employersToo({ ...plain, hidden: standIns(findPrivate(ONE), ONE) }), gone = leaving(file);
   it('is known for one, and is nothing else', () => {
     assert.ok(resumeOf(file));
     assert.equal(labsOf(file), null);
@@ -96,12 +96,21 @@ describe('a résumé that goes with a question', () => {
   });
   it('goes without a name, and without the people who would speak for somebody', () => {
     const q = RESUME_QUESTIONS[0], went = wentWith(file, q);
-    for (const w of ['Marisol', 'Vandermeer', 'Juniper', '555-0142', 'example.com', 'Achterberg', 'Copperline', 'Harrow', 'Wilhelmina', 'Strand', '555-0177', 'References']) assert.ok(!went.includes(w), w);
+    for (const w of ['Marisol', 'Vandermeer', 'Juniper', '555-0142', 'example.com', 'Achterberg', 'Copperline', 'Harrow', 'Lantern', 'Wilhelmina', 'Strand', '555-0177', 'References']) assert.ok(!went.includes(w), w);
     assert.match(went, /^Worked out from its dates by the computer of the person it is about, with no AI\./);
     assert.match(went, /Nothing is listed for 18 months, September 2023 to February 2025, after Assistant General Manager, Company B and before General Manager, Company A\./);
     assert.match(went, /The jobs in it add up to/);
     assert.match(went, /takeout in eight days/);
     assert.match(withFile(q, gone), /\n\nMy r\u00e9sum\u00e9:\nWorked out/);
+  });
+  it('keeps back a place that nothing but its line gives away, and never the job', () => {
+    assert.deepEqual(employersIn(resumeIn(ONE, NOW)!), ['Copperline Kitchen LLC', 'Harrow & Finch Inc.', 'The Lantern Room']);
+    assert.deepEqual(file.hidden!.filter((h) => h.kind === 'company').map((h) => [h.as, h.show]), [['Company A', 'Copperline Kitchen LLC'], ['Company B', 'Harrow & Finch Inc.'], ['Company C', 'The Lantern Room']]);
+    assert.match(wentWith(file, 'x'), /Server, Company C September 2015 to May 2018/);
+    const of = (l: string) => employersIn(resumeIn(`Experience\n${l} Jan 2020 - now\nCook, Inn One Jan 2018 - Dec 2019\nSkills\nBread`, NOW)!)[0];
+    assert.deepEqual(['Blue Heron | Line Cook |', 'Nurse at Saint Orla', 'Brickyard, Senior Engineer, Austin, TX', 'Head Chef \u2014 Oslo House'].map(of), ['Blue Heron', 'Saint Orla', 'Brickyard', 'Oslo House']);
+    assert.equal(of('Painting, sculpture'), 'Inn One', 'with no job on the line nobody can say which part is the firm');
+    assert.equal(employersToo(attachWords('a', 'A lease, signed')).hidden, undefined);
   });
   it('keeps what was found on top when it is too long to go whole', () => {
     const long = attachWords('cv.pdf', ONE.replace('Opened the second', `${'Kept the walk-in cooler stocked for the weekend. '.repeat(500)}Opened the second`)), went = wentWith(long, 'Who ran the takeout?');
