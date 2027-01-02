@@ -2218,6 +2218,120 @@ p.along a {
   color: var(--fg-2);
 }
 
+/* the planet machine on the first page: daylight, then none */
+.lights {
+  --ink: #17140f;
+  --ink-2: #6b6356;
+  position: relative;
+  height: 92svh;
+  min-height: 620px;
+  max-height: 1000px;
+  margin-top: 72px;
+  overflow: hidden;
+  isolation: isolate;
+  background: #dedbd3;
+  color: var(--ink);
+  transition: background 0.5s ease, color 0.5s ease;
+}
+.lights.is-dark {
+  --ink: var(--fg);
+  --ink-2: var(--fg-2);
+  background: #0a0a0c;
+}
+.lights__photo {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+}
+.lights__photo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 100% 52%;
+}
+.lights__photo--night {
+  z-index: -1;
+  opacity: 0;
+  transition: opacity 0.45s ease;
+}
+.lights.is-dark .lights__photo--night {
+  opacity: 1;
+}
+.lights.is-dark .lights__photo--day {
+  opacity: 0;
+  transition: opacity 0.1s linear 0.45s;
+}
+.lights__text {
+  position: absolute;
+  left: max(var(--gutter), calc((100% - 1280px) / 2 + var(--gutter)));
+  top: 14%;
+  max-width: 560px;
+}
+.lights h2 {
+  margin-bottom: 20px;
+  font-size: clamp(38px, 4.6vw, 68px);
+  line-height: 1.02;
+  color: inherit;
+}
+.lights h2 .lead {
+  color: var(--ink-2);
+  transition: color 0.5s ease;
+}
+.lights p {
+  max-width: 440px;
+  margin-bottom: 28px;
+  font-size: 18px;
+  line-height: 1.5;
+  color: var(--ink-2);
+  transition: color 0.5s ease;
+}
+.lights .pill {
+  background: var(--ink);
+  color: #f6f3ec;
+}
+.lights.is-dark .pill {
+  background: #f6f6f6;
+  color: #0a0a0c;
+}
+.lights__switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 0 8px;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 500;
+  color: inherit;
+  cursor: pointer;
+}
+.lights__switch i {
+  position: relative;
+  width: 34px;
+  height: 20px;
+  border-radius: 999px;
+  background: var(--ink);
+}
+.lights__switch i::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 17px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #f6f3ec;
+  transition: left 0.2s ease;
+}
+.lights.is-dark .lights__switch i {
+  background: rgba(255, 255, 255, 0.24);
+}
+.lights.is-dark .lights__switch i::after {
+  left: 3px;
+}
+
 /* film */
 .film {
   position: relative;
@@ -3187,6 +3301,27 @@ p.along a {
   }
   .film__media {
     object-position: 70% 50%;
+  }
+  .lights {
+    height: 94svh;
+    min-height: 640px;
+    margin-top: 48px;
+  }
+  .lights__photo {
+    top: 42%;
+    -webkit-mask-image: linear-gradient(180deg, transparent, #000 22%);
+    mask-image: linear-gradient(180deg, transparent, #000 22%);
+  }
+  .lights__photo img {
+    object-position: 50% 50%;
+  }
+  .lights__text {
+    left: 16px;
+    right: 16px;
+    top: 48px;
+  }
+  .lights p {
+    font-size: 16px;
   }
   .film__shade {
     background: linear-gradient(180deg, var(--ground) 0%, rgba(0, 0, 0, 0) 14%, rgba(0, 0, 0, 0.2) 40%, rgba(0, 0, 0, 0.92) 72%, var(--ground) 100%);

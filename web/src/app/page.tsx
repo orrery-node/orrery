@@ -8,6 +8,7 @@ import Filmed from '@/components/Filmed';
 import ScrollFX from '@/components/ScrollFX';
 import Wire from '@/components/Wire';
 import Elsewhere from '@/components/Elsewhere';
+import LightsOut from '@/components/LightsOut';
 import { aboutJson } from '@/lib/about';
 import { BUY_URL, CA, NAME, NPM_PACKAGE, NPM_URL, PROGRAM_ID, REPO_URL, TICKER, WORKING_TITLE, X_URL } from '@/brand';
 import { PY_IMPORT, PY_IMPORT_WAS } from '@/lib/askline';
@@ -207,6 +208,8 @@ export default async function Home() {
             <p>Anyone, no approval. <Link href="/run" className="facts__go">See them live</Link></p>
           </div>
         </section>
+
+        <LightsOut />
 
         <div className="body">
           <section className="split split--film" id="keep" data-wire-k="Recorded" data-wire-v="one import changed, nothing installed">

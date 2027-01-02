@@ -93,4 +93,14 @@ describe('the planet machine on /dark', () => {
     assert.ok(statSync(web('public/og-dark.jpg')).size > 20_000);
     assert.match(src('components/DarkRoom.tsx'), /import\('\.\/planet-machine'\)/, 'nobody else on this site loads it');
   });
+
+  it('is shown on the first page with two photographs, fetched when the reader gets near, and leads to /dark', () => {
+    const band = src('components/LightsOut.tsx'), home = src('app/page.tsx');
+    assert.match(home, /<LightsOut \/>/);
+    assert.match(band, /href="\/dark"/);
+    assert.match(band, /loading="lazy"/);
+    assert.doesNotMatch(band, /planet-machine|three|fetch\(|sendBeacon|localStorage/, 'a picture, and nothing that runs or reports');
+    assert.match(band, /touched\.current \|\| !e\.isIntersecting/, 'the light stays the way the reader put it');
+    assert.match(band, /aria-pressed=\{!dark\}/);
+  });
 });
