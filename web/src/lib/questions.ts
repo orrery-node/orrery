@@ -29,5 +29,7 @@ export const RHYTHM_QUESTIONS = ['Who is in the wrong here?', 'Who puts more int
 export const MAIL_QUESTIONS = ['Is this a scam?', 'What do they want from me?', 'How do I answer this?'] as const;
 /** Every talk that is kept in this browser. */
 export const TALK_QUESTIONS = ['What was I told to do next?', 'What was I told about money?', 'What do I keep asking about?'] as const;
+/** About a talk somebody had with another AI, and brought along (lib/history). */
+export const PAST_QUESTIONS = ['Where did we leave off?', 'What would you have told me?', 'What did I decide in the end?'] as const;
 /** The page somebody was reading: a letter, a thread, a result. */
 export const PAGE_QUESTIONS = ['What matters most here?', 'What should worry me?', 'How do I answer this?'];

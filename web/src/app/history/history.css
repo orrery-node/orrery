@@ -1,0 +1,244 @@
+/* /history — what somebody told another AI, counted in their own browser */
+.told {
+  margin-top: 36px;
+  scroll-margin-top: 88px;
+}
+.told[data-over] .att__drop,
+.told[data-over] .told__sum {
+  border-color: var(--green);
+}
+.told__sum {
+  padding: 32px;
+  background: var(--ground-3);
+  border: 1px solid var(--line-2);
+  border-radius: 14px;
+}
+.told p {
+  margin: 0;
+}
+.told .told__big {
+  font-size: clamp(22px, 2.2vw, 28px);
+  line-height: 1.2;
+  letter-spacing: -0.016em;
+  color: var(--fg-2);
+}
+.told__big b {
+  display: block;
+  margin-bottom: 8px;
+  font-size: clamp(64px, 9.6vw, 136px);
+  font-weight: 500;
+  line-height: 0.92;
+  letter-spacing: -0.045em;
+  color: var(--fg);
+}
+.told .told__in {
+  max-width: 62ch;
+  margin-top: 16px;
+  font-size: 17px;
+  line-height: 1.6;
+  color: var(--fg-2);
+}
+.told__bars {
+  display: flex;
+  gap: clamp(1px, 0.5vw, 6px);
+  height: 176px;
+  margin-top: 40px;
+  border-bottom: 1px solid var(--line-2);
+  touch-action: pan-y;
+}
+.told__bars i {
+  display: flex;
+  flex: 1 1 0;
+  align-items: flex-end;
+  min-width: 0;
+}
+.told__bars b {
+  display: block;
+  width: 100%;
+  background: #4c4c4c;
+  border-radius: 4px 4px 0 0;
+}
+.told__bars i[data-top] b {
+  background: var(--green);
+}
+.told__years {
+  position: relative;
+  height: 20px;
+  margin-top: 8px;
+  font-family: var(--mono);
+  font-size: 13px;
+  color: var(--dim);
+}
+.told__years span {
+  position: absolute;
+}
+.told .told__near {
+  margin-top: 12px;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--fg-2);
+}
+.told__near b {
+  font-weight: 500;
+  color: var(--fg);
+}
+.told__facts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 24px 32px;
+  margin: 32px 0 0;
+  padding-top: 24px;
+  border-top: 1px solid var(--line-2);
+}
+.told__facts dt {
+  font-size: 15px;
+  color: var(--fg-3);
+}
+.told__facts dd {
+  margin: 4px 0 0;
+  font-size: 18px;
+  line-height: 1.4;
+  color: var(--fg);
+}
+.told__facts .att__try {
+  text-align: left;
+  color: var(--fg);
+}
+.told__do {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  margin-top: 32px;
+}
+.told__do p {
+  flex-basis: 100%;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--fg-2);
+}
+.told__do p:empty {
+  display: none;
+}
+.told__do a {
+  color: var(--fg);
+  text-underline-offset: 3px;
+}
+.told__what {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 40px 48px;
+  margin-top: 48px;
+}
+.told__what h3 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 500;
+  letter-spacing: -0.012em;
+}
+.told__what ul,
+.told__list ul {
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line-2);
+}
+.told__what li {
+  border-bottom: 1px solid var(--line-2);
+}
+.told__what button {
+  display: flex;
+  gap: 16px;
+  align-items: baseline;
+  justify-content: space-between;
+  width: 100%;
+  padding: 12px 0;
+  font: inherit;
+  font-size: 17px;
+  text-align: left;
+  color: var(--fg);
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.told__what small {
+  font-size: 15px;
+  white-space: nowrap;
+  color: var(--fg-3);
+}
+.told__what button:hover small,
+.told__what button[aria-pressed='true'] small {
+  color: var(--fg);
+}
+.told__what button[aria-pressed='true'] span {
+  text-decoration: underline;
+  text-decoration-color: var(--green);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 5px;
+}
+.told__what button:focus-visible {
+  outline: 2px solid rgba(153, 69, 255, 0.8);
+  outline-offset: 2px;
+}
+.told__list {
+  margin-top: 64px;
+  scroll-margin-top: 88px;
+}
+.told__list .ask__own {
+  margin-top: 24px;
+}
+.told__list li {
+  display: flex;
+  gap: 16px 24px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--line-2);
+}
+.told__list li p {
+  min-width: 0;
+}
+.told__list li b {
+  display: block;
+  font-size: 17px;
+  font-weight: 500;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  color: var(--fg);
+}
+.told__list li span {
+  font-size: 15px;
+  color: var(--fg-3);
+}
+.told__list li .pill {
+  flex: none;
+}
+.told__more {
+  margin-top: 20px;
+  font-size: 16px;
+}
+.told__box {
+  margin-top: 64px;
+  scroll-margin-top: 88px;
+}
+.told__box .ask {
+  margin-top: 24px;
+}
+@media (max-width: 720px) {
+  .told__sum {
+    padding: 24px 20px;
+  }
+  .told__bars {
+    height: 128px;
+  }
+  .told__facts,
+  .told__what {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .told__facts {
+    gap: 16px;
+  }
+  .told__list li {
+    align-items: flex-start;
+  }
+}

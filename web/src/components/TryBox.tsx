@@ -46,7 +46,7 @@ const storeHere = (): Storage | null => { try { return window.localStorage; } ca
 
 /** One press asks. The question goes to a node other people run when one is up, and what the page shows is what the
  * site's router says as it happens: which node took it, the words as they come in, what that node was paid. */
-export default function TryBox({ mail = false, contract = false, statement = false, labs = false, bill = false, resume = false, chat = false, first = null, start = null, away: unseen = false, onAgain }: { /** The page is about an email, so it asks for one. */ mail?: boolean; /** The page is about a contract. */ contract?: boolean; /** The page is about a bank statement. */ statement?: boolean; /** The page is about a blood test. */ labs?: boolean; /** The page is about a hospital bill. */ bill?: boolean; /** The page is about a résumé. */ resume?: boolean; /** The page is about a chat. */ chat?: boolean; /** The model a page is about, chosen from the start. */ first?: string | null; /** An answer to go on from. */ start?: Run | null; /** What starting over means where that answer came from. */ /** It is on the page and out of sight. */ away?: boolean; onAgain?: () => void }) {
+export default function TryBox({ mail = false, contract = false, statement = false, labs = false, bill = false, resume = false, chat = false, take = null, onLeft, first = null, start = null, away: unseen = false, onAgain }: { /** A talk from elsewhere, to go on with here. */ take?: File | null; /** It was taken off again. */ onLeft?: () => void; /** The page is about an email, so it asks for one. */ mail?: boolean; /** The page is about a contract. */ contract?: boolean; /** The page is about a bank statement. */ statement?: boolean; /** The page is about a blood test. */ labs?: boolean; /** The page is about a hospital bill. */ bill?: boolean; /** The page is about a résumé. */ resume?: boolean; /** The page is about a chat. */ chat?: boolean; /** The model a page is about, chosen from the start. */ first?: string | null; /** An answer to go on from. */ start?: Run | null; /** What starting over means where that answer came from. */ /** It is on the page and out of sight. */ away?: boolean; onAgain?: () => void }) {
   const [own, setOwn] = useState('');
   const [model, setModel] = useState<string | null>(first);
   const [more, setMore] = useState(''), [all, setAll] = useState(false);
@@ -93,7 +93,7 @@ export default function TryBox({ mail = false, contract = false, statement = fal
   }, [known]);
 
   // On this site's own question page the newest models stand in the open. A page about a letter or a bill has them folded away.
-  const models = [null, ...new Set([...MODELS, ...(first ? [first] : []), ...(known ?? [])])], quiet = mail || contract || statement || labs || bill || resume || chat;
+  const models = [null, ...new Set([...MODELS, ...(first ? [first] : []), ...(known ?? [])])], quiet = mail || contract || statement || labs || bill || resume || chat || !!take;
   const shown = all ? models : models.filter((m, i) => (quiet ? model !== null && (m === null || m === model) : i <= NEWEST || m === model));
 
   // What it should know about whoever asks. A page about a letter or a bill sends what is on the paper and nothing else.
@@ -203,6 +203,8 @@ export default function TryBox({ mail = false, contract = false, statement = fal
     box.current?.scrollIntoView({ block: 'nearest' });
   };
 
+  useEffect(() => { if (take) addFile(take); }, [take]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const off = status?.online === false;
   const picture = !file && status?.draws?.left ? toDraw(own) : null;
   const next = model ? null : status?.next, waits = status?.waits ?? {};
@@ -240,7 +242,7 @@ export default function TryBox({ mail = false, contract = false, statement = fal
         <>
           {file && (
             <div className="ask__file">
-              <FileName file={file} onRemove={removeFile} />
+              <FileName file={file} onRemove={() => { removeFile(); onLeft?.(); }} />
               <KeptBack file={file} onChange={keepBack} onOther={addFile} onMonths={addMonths} onTurn={turnAround} onJob={addJob} />
             </div>
           )}

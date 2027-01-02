@@ -1,0 +1,298 @@
+2025-10-06 21:14 | Cover letter for a design job
+> I need a cover letter for a product designer job at a small mapping company in Bristol. Five years of experience, the last three at an insurer. I don't want it to sound like everyone else's.
+< Start with the thing you fixed, not with the word passionate. What did you change at the insurer that people noticed?
+> We cut the claims form from 41 questions to 12 and complaints halved. Sign it Imogen Falk, imogen.falk@example.com, 0117 496 0142.
+< Then that's your first sentence. "I took a claims form from 41 questions to 12, and the complaints halved." Everything else can be shorter.
+> Good. Make it half a page and lose the line about teamwork.
+< Here's the half page. The teamwork line is gone.
+2025-10-09 23:38 | Can't sleep before interviews
+> I have a job interview on Monday and I've slept four hours a night all week. Is there anything that works that isn't a pill?
+< Get up at the same time however the night went, and keep the bed for sleeping. It works slower than people want and better than most things.
+> My doctor said the same. I just lie there at 2 and go through everything I said that day.
+< Write it down at nine, while it's still light in your head. A list on paper tends to stop going round.
+2025-10-14 08:52 | Questions to ask them back
+> What do I ask at the end of an interview so I don't sound like I'm reading off a card?
+< Ask what the last person in the job found hardest. You'll learn more from the pause than from the answer.
+2025-10-20 19:07 | Salary answer
+> They offered 46,000. I make 43,500 now. Do I ask for more, and how much is rude?
+< Ask for 50 and give one reason. A number with a reason is rarely rude.
+> What if they say no and take the offer back?
+< That almost never happens over one polite question. They've already spent weeks choosing you.
+> They said 48,500! Thank you, genuinely.
+< You did that. Get it in writing before you hand in your notice.
+2025-10-21 22:16 | Resignation letter
+> Write my resignation. My manager is Graham Pell, notice period is two months, I want to leave on good terms even though he made last winter miserable.
+< Three sentences are enough: that you resign, your last day, and thanks for something that's true.
+> The true thing is that the canteen was good.
+< Then thank him for the people you worked with. Nobody checks.
+2025-10-28 20:44 | Sourdough starter smells like paint
+> My starter smells like nail varnish. Dead or hungry?
+< Hungry. Feed it twice a day for three days and keep it warmer.
+2025-11-02 01:12 | Is it normal to feel nothing
+> Is it normal to get the job you wanted and feel nothing at all?
+< It can be. You've been holding your breath for months, and letting go rarely feels like joy on the first day.
+> I think I've been low since about spring. I haven't told my partner.
+< You could start smaller than the whole story. "I've been lower than I've let on" is a complete sentence.
+> Maybe. Don't tell me to see a therapist, everyone does.
+< I won't. I'll only say that eight months is a long time to carry something on your own.
+2025-11-08 11:25 | Flat with damp
+> There's black mould behind the wardrobe and the landlord says I should open a window. What are my rights in England?
+< A landlord has to keep the structure in repair and the home fit to live in. Opening a window doesn't mend a leaking wall. Photograph it with dates and write to them.
+> Write that email. The flat is 27 Tanner Street, Bristol BS3 9QX, landlord is Derek Ould, derek@ouldlettings.example.
+< Here's an email that says what's wrong, since when, and what you expect within fourteen days.
+> Make it colder.
+< Colder, and one line shorter.
+2025-11-12 18:31 | Damp, second letter
+> He answered that the mould is from me cooking. I cook twice a week.
+< Ask him for the survey that says so. If there isn't one, the council's housing team can inspect.
+> What do I say to the council?
+< The address, the dates, the photos, and both of his answers word for word.
+2025-11-19 12:40 | Birthday for dad
+> My dad turns 70. He says he wants nothing, and he means it, which is the problem. Ideas under 100?
+< Something he'd never buy and would use daily. A good bread knife, or a morning with you and no phone on the table.
+2025-11-23 23:57 | Callum and the money
+> My partner earns less than me and I've been paying most of the rent since June without saying anything. Now I resent him and that's not fair on him. How do I bring it up?
+< Say what you did and not what he didn't. "I've been covering more than I told you, and I should have said so."
+> He'll say he never asked me to.
+< He'd be right. You can agree with that and still want it to change.
+> 1,150 rent, he pays 400. What would fair be if he earns 24 and I'll earn 48?
+< By income he'd pay about a third, so around 385. He's already close to that. It may not be about the rent.
+> Oh.
+< Sorry. Do you want to talk about what it is about?
+> Not tonight.
+< Good night, then.
+2025-12-01 07:48 | First day outfit, seriously
+> First day at the new place. Everyone in their photos wears fleece. I don't own a fleece.
+< Wear what you'd wear to lunch with someone you respect. You can buy a fleece if you still like them in March.
+2025-12-04 21:02 | What is a shapefile
+> Explain a shapefile like I start work with people who've used them for twenty years on Monday.
+< It's one map layer stored as several files that only work together. Lose the .prj and nobody knows where on Earth it goes.
+> And a projection?
+< A rule for flattening a round thing. Every one of them lies about something: size, shape or distance.
+2025-12-11 20:20 | Migraine again
+> Third migraine this month. Left side, and the lights get a zigzag edge about twenty minutes before. What do I tell the doctor so she takes it seriously?
+< Take a diary of dates, hours and what came before. Say the word aura, describe the zigzag, and how many days of work it cost.
+> She'll ask about the pill.
+< Tell her which one. With aura it matters, because some of them raise the risk of a stroke, and she'll want to talk about changing it.
+> Nobody told me that in six years.
+< Ask it as the first question, then, not the last.
+2025-12-18 22:49 | Christmas with both families
+> Callum's mother wants us from the 24th to the 27th. My sister is alone this year. I can't be in Leeds and Cardiff.
+< Split it and say so now, before anyone has bought a turkey. The 24th and 25th in one, the 26th and 27th in the other.
+> His mother will cry.
+< She may. She'll also have you for two days.
+2025-12-27 00:34 | Is this a fight or the end
+> We had the same fight for the fourth time. He says I'm already gone. How do you know if it's a fight or the end?
+< In a fight you still want something from the other person. What do you want from him?
+> I wanted him to ask me to stay.
+< Did you tell him that?
+> No.
+< Then he lost to a question nobody read out.
+2026-01-04 14:15 | Budget on my own
+> If I lived on my own on 48,500, what's left? Rent would be 1,150, council tax about 130, bills 180, student loan plan 2.
+< About 3,100 a month after tax, pension and the loan. Take off what you listed and you have roughly 1,640 for food, travel and everything else.
+> So it's possible.
+< It's possible.
+2026-01-09 23:21 | How to say it
+> How do you break up with someone who hasn't done anything wrong?
+< Slowly enough that he hears it, and clearly enough that he doesn't have to ask twice. "I love you and I don't want this any more" can both be true.
+> He's going to ask if there's someone else.
+< Is there?
+> No. There's just less and less of me.
+< Then say that.
+2026-01-11 03:08 | After
+> I did it. He's at his brother's. I can hear the fridge.
+< That's a very quiet sort of loud. Is there somebody you could call in the morning?
+> My sister.
+< Then that's the plan. One thing, in the morning.
+2026-01-15 19:55 | Taking a name off a tenancy
+> We both signed the contract until August and he's moved out. Am I liable for all of the rent?
+< If you signed together, yes: the landlord can ask either of you for the whole of it. You can ask for a new agreement in your name alone.
+> The landlord is the mould man.
+< Then put the mould and the new agreement in one letter. You have something he wants to go away.
+2026-01-22 12:11 | Cheap dinners for one
+> Five dinners for one that don't leave me eating the same lentils until Friday.
+< Cook two things that turn into other things. Roast a chicken leg with potatoes, and tomorrow it's soup.
+2026-01-28 21:37 | Counselling through work
+> Work has six free sessions with a counsellor. Will my manager find out?
+< Usually they only get a count of how many people used it. Ask the provider for its confidentiality statement, and ask it in writing.
+> I rang them. First session on Thursday.
+< I'm glad. You did that on a Wednesday night, which is not the easy time to do it.
+2026-02-03 08:20 | Labels that don't overlap
+> 340 city names on one map and they all sit on top of each other. What's the grown-up way?
+< Rank them, place the big ones first, and let a small one go when it would collide. People forgive a missing village sooner than a smudge.
+2026-02-09 22:05 | New tenancy, check this clause
+> "The tenant shall be responsible for all condensation howsoever arising." He put that in the new one. Do I sign?
+< Not with that line. It tries to make you pay for a leaking wall. Strike it out, initial it, and send it back.
+> He agreed!! He just crossed it out.
+< Keep the version with both sets of initials somewhere that isn't the flat.
+2026-02-14 20:12 | Dinner for one, but nice
+> It's Valentine's and I want to cook myself something that takes real effort.
+< Ravioli, by hand. It's fiddly, it takes two hours, and nobody will see the ugly ones.
+> I made eleven. Four were ugly.
+< A strong evening.
+2026-02-20 17:44 | Names for a cat
+> I'm getting a cat on Saturday. Grey, eight years old, used to belong to a retired sailor. Name?
+< He probably has one. If he doesn't answer to it: Ballast.
+> Ballast. Oh that's good.
+< He'll ignore it beautifully.
+2026-02-27 23:49 | Cat won't come out
+> Ballast has been under the bath for six days. Is he ill or is he judging me?
+< Eating at night and using the tray means he's only deciding. Sit in the bathroom and read, and don't look at him.
+> I read him half of a book about tides. He put one paw out.
+< That's most of a cat.
+2026-03-05 09:02 | Email to the surveyors
+> Tell a surveying firm their data is 30 metres off without calling them idiots.
+< "We see a steady shift of about 30 metres to the north-east, which looks like a datum mix-up. Could you check which one the export used?" It gives them a door to walk through.
+2026-03-12 21:33 | Running plan, honest
+> I want to run 10k by summer. I currently run for the bus.
+< Three times a week, walk and run by turns, and never two days in a row. The bus can be one of them.
+2026-03-18 19:20 | What's an aura, again
+> New pill, no migraine for five weeks. Could it really have been that?
+< It could. Keep the diary going, because five weeks is a good sign and twelve is an answer.
+2026-03-24 22:58 | Callum wrote
+> Callum wrote. He wants the record player back and asked how I am. What do I answer that's kind and doesn't open a door?
+< "It's in its box for you. I'm all right, and I hope you are." Two sentences and a day to pick it up.
+> He picked it up. He looked well. I cried in the lift.
+< Both of those can be good news.
+2026-04-02 13:30 | Team lead, me?
+> My manager asked if I'd lead the map team, four people. I've been here four months. Is this flattery or a trap?
+< Ask what happened to the last one, what you'd stop doing, and what it pays. If all three have answers, it's an offer.
+> The last one had a breakdown.
+< Then ask what they changed since.
+2026-04-07 20:41 | A raise for the lead role
+> They want me to lead for the same money "until autumn". How do I answer?
+< "Happy to start in May at the lead rate, or to talk again in autumn." Both are fine for you. The one they wrote isn't.
+> 55,000 from May. I want to frame it.
+< Frame the email.
+2026-04-15 08:11 | First one-to-one
+> I have my first one-to-one with someone who wanted my job. Opening line?
+< "I know you went for this too, and I'd like to know what you'd have done first." Then write down what he says and do one of them.
+2026-04-21 23:17 | Ballast and the vet
+> Cat drinks a lot and lost weight. Vet wants bloods, 140 pounds. Is that reasonable or are they having me on?
+< It's reasonable. At eight, drinking more and losing weight is what you test for: kidneys, thyroid, sugar.
+> Thyroid. He gets a pill in butter now, twice a day.
+< He's found the only good way to take a pill.
+2026-05-03 11:05 | Sister's wedding speech
+> My sister is getting married in June and I have three minutes. She once drove four hours to sit in my kitchen and say nothing. Is that a speech?
+< That is the speech. Say where she drove from, what time it was, and that she didn't ask anything. Then lift your glass.
+> Won't people want a joke?
+< Give them one early so they can breathe. Did she ever get lost on the way anywhere?
+> She drove to the wrong Newport.
+< There's your joke.
+2026-05-11 22:26 | Savings, where
+> I've got 6,200 in a current account doing nothing. I'm scared of it going down. What do people do?
+< Keep three months of costs where you can reach it, in an account that pays interest. Only what you won't need for five years belongs anywhere that moves.
+> My bank offers 1.2 percent. Account number 20481937 if that tells you anything.
+< It doesn't, and you don't need to give it to me. Look for an easy-access account that pays closer to the base rate.
+2026-05-19 07:39 | Ten minutes before a talk
+> I'm speaking to 200 people about map labels at ten and I want to be sick.
+< Learn the first two sentences by heart and nothing else. Once they're out, you know the rest better than anyone in the room.
+> It went really well. Someone asked about ugly ravioli, long story.
+< I'd have liked to hear the question.
+2026-05-28 21:50 | 10k, a week out
+> Race is Sunday. My knee clicks. Run or not?
+< A click without pain or swelling is usually just a click. Pain that changes how you run is a no.
+2026-06-01 09:15 | 58 minutes
+> 58 minutes and 12 seconds!
+< From running for the bus. That's seven months.
+2026-06-14 23:55 | Wedding, after
+> She cried at the Newport bit, which was the joke. Mum held my hand the whole time. I didn't know I needed that.
+< It sounds like it was said in the right room.
+2026-06-22 18:02 | Mum's scan
+> Mum had a scan and they "want another look". She told me as if it was about the weather. What does that usually mean?
+< Often it means the first picture wasn't clear. It can also mean they saw something. Nobody can tell you which yet, and that's the hard part.
+> How do I ask her to let me come along?
+< Don't ask. "I've taken Thursday off" is an easier thing to say yes to.
+2026-06-25 20:36 | Reading the letter with me
+> The letter says "5 mm nodule, likely benign, repeat in 6 months". Patient number 4417 2093, her name is Ruth Falk. Tell me what it says in plain words.
+< It's a very small spot, they think it's harmless, and they want to see that it hasn't changed by the end of the year. Waiting is the normal plan for one this size.
+> Would you lie to me?
+< No. And I can be wrong, so ask the nurse the same question and see if the answers match.
+2026-07-02 22:12 | Things to ask the nurse
+> Five questions for the nurse, please, short, for someone who'll forget them.
+< How sure are you? What would make you look sooner? Who rings us? What should she notice? Can I have that in writing?
+2026-07-09 12:58 | Map colours for colour blind people
+> Red to green scale, and one man in the meeting says it's all brown. Alternative?
+< One colour from light to dark, or blue to orange. And put the numbers on it anyway.
+2026-07-17 23:41 | Dating again, help
+> My friend made me a dating profile. It says I'm "up for anything". I'm up for about four things.
+< Then name them. "Maps, a rude cat, bread that fails, and being home by eleven."
+> Two people have already written about the cat.
+< Ballast is carrying this.
+2026-07-26 01:26 | Is he interested
+> We had coffee for four hours. He's called Tom. He walked me to the bus and then got on it although it wasn't his bus. Is that a yes?
+< A man on the wrong bus is a yes.
+2026-08-04 19:30 | How much to tell
+> When do you tell someone new that you had a bad year?
+< When you'd like him to know and not when you think he's owed it. It can be one line, and the rest can take all autumn.
+2026-08-10 21:08 | Holiday with the cat sitter problem
+> Five days in Galicia in September. Ballast needs a pill twice a day. Sitter or cattery?
+< A sitter, someone who can do butter. At his age, home is half the medicine.
+2026-08-19 08:44 | Firing someone
+> I have to let someone go and I've never done it. HR gave me a script that sounds like a toaster wrote it.
+< Say it in the first minute and in your own words, then stop talking. People remember whether you looked at them.
+> He said "okay" and shook my hand. I feel awful.
+< You should feel something. Write him a reference this week, while it's easy to be specific.
+2026-08-27 22:33 | Buying a flat, mad?
+> I have 21,000 saved with what granny left me. Could I buy something in Bristol on 55,000, or am I dreaming?
+< A bank may lend around four and a half times that, near 247,000. With your 21,000 that's a flat of about 265,000. It's not a dream, it's small.
+> Small is fine. Ballast takes up most of it anyway.
+< Then look for a windowsill first.
+2026-09-03 20:17 | Mortgage broker email
+> Write to a mortgage broker. Falk, 55,000 salary, 21,000 deposit, no debt but the student loan. My date of birth is 12 March 1994 if they want it. Phone 0117 496 0142.
+< Here's a short one. I left your date of birth out: they'll ask for it over something safer than email.
+2026-09-12 10:22 | Words for Galicia
+> How do you say "no octopus, thank you" in a place that's proud of its octopus?
+< "Hoy no, gracias, mañana seguro." It means not today, tomorrow for sure. Nobody will check tomorrow.
+2026-09-21 23:09 | Viewing a flat, checklist
+> Viewing tomorrow. What do people forget to look at?
+< The ceiling in the corners, the water pressure, and what's behind the wardrobe. You know that one.
+> There's a wardrobe. I'm moving it.
+< Good.
+2026-09-28 21:46 | Offer on a flat
+> Asking is 259,000 and it's been up for three months. What do I offer without insulting anyone?
+< After three months, 245 is a conversation. Say you have a broker, no chain, and can move when they like.
+> They took 249!
+< Get the survey done before you choose the paint.
+2026-10-05 19:12 | Survey says
+> The survey says "evidence of historic water ingress, bay window". Is that my life now, water in walls?
+< Historic means it may be over. Ask when the roof over the bay was done and have it checked while it rains.
+2026-10-13 22:54 | Mum's second scan is early
+> They moved mum's scan forward. Nobody says why. I can't breathe properly when I think about it.
+< Ring and ask whether it's because of her or because of a free slot. It's allowed, and it's very often the slot.
+> It was the slot.
+< Drink some water. You did the right thing by asking.
+2026-10-20 08:30 | Conveyancing in human words
+> What does a conveyancing solicitor do for 1,400 pounds?
+< Finds out who really owns it, what the council plans next to it, and moves the money on one particular day without losing it.
+2026-10-29 21:21 | Telling Tom about the year
+> I told Tom about the winter. He said "thanks for telling me" and made toast. Is that enough?
+< Toast at the right moment is quite a lot.
+2026-11-04 23:30 | Anxiety before completion
+> Completion is on the 20th and I check my bank account every hour. Is that the anxiety or the sensible part?
+< Once a day is sensible. The other twenty-three are the anxiety keeping you company.
+2026-11-15 18:48 | Fraud email?
+> The solicitor emailed that their bank details have changed, two days before I send 21,000. New sort code and all. This is how people lose their deposit, isn't it?
+< It is exactly how. Don't answer the email. Ring the number on the first letter you ever got from them.
+> They never sent it. Oh god.
+< You caught it. Tell your bank and the police as well, because somebody is reading those emails.
+2026-11-20 16:05 | Keys
+> I have keys!
+< Imogen. Move the wardrobe.
+2026-11-28 20:59 | Wifi and other exciting things
+> Set up the router for me in plain steps. New wifi password: marmalade-tides-77.
+< Four steps, and I'd have been happy without the password.
+2026-12-08 21:40 | Paint for a north room
+> North-facing bedroom, Ballast is grey, I like green. Which green won't look like a hospital?
+< One with yellow in it. Paint a big sheet of paper and move it round the room for a day.
+2026-12-16 19:26 | Mum, six months on
+> "Unchanged, discharge." Two words! That's the good one, isn't it?
+< That's the good one.
+> I read them to her on the phone and she said "well, the weather's nice too".
+< Of course she did.
+2026-12-24 22:15 | Where does all this go
+> I was scrolling back through this. It's the whole year. Callum, mum, the flat, the scan. Who else can read it?
+< That depends on the settings of your account and on the company that runs me. You can ask for a copy of everything, and you can delete it.
+> I think I'll do both.
+< Take the copy first.
