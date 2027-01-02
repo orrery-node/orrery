@@ -14,7 +14,7 @@ const ABOUT = 'Drop the .env, the log or the code you pasted. Your browser says 
 export const metadata: Metadata = {
   title: `Did a key slip into an AI? What each one opens — ${NAME}`,
   description: ABOUT,
-  openGraph: { title: TITLE, description: ABOUT, images: [{ url: '/og-secrets.jpg', width: 1280, height: 670, alt: 'IMAGE_ALT' }] },
+  openGraph: { title: TITLE, description: ABOUT, images: [{ url: '/og-secrets.jpg', width: 1280, height: 670, alt: 'The key board of a small hotel with the twelve keys of one .env file on its hooks. The plate over each says what it opens: every order, real money, acts as you on GitHub. Four say there is nothing to change. Above it: See what each one opens' }] },
   twitter: { card: 'summary_large_image', site: '@OrreryNode', creator: '@OrreryNode', title: TITLE, description: ABOUT, images: ['/og-secrets.jpg'] },
 };
 
