@@ -1,12 +1,14 @@
 'use client';
 
 import { useMemo, useRef, useState } from 'react';
-import { billOf, clausesOf, isAll, isLong, labsOf, leaving, noCharges, statementOf, wentWith, type Attached } from '@/lib/attach';
+import { billOf, clausesOf, isAll, isLong, labsOf, leaving, noCharges, resumeOf, statementOf, wentWith, type Attached } from '@/lib/attach';
 import { BILL_QUESTIONS, STATEMENT_ABOUT, STATEMENT_QUESTIONS } from '@/lib/questions';
+import { ITSELF, resumeText } from '@/lib/resume';
 import { rowsIn, statementText } from '@/lib/statement';
 import { MoreMonths } from './Attach';
 import Changes from './Changes';
 import Charges from './Charges';
+import Dates from './Dates';
 import GoesOut from './GoesOut';
 import Results from './Results';
 import { inOtherLetters, listOf, pieces, standIns, staying, type Hidden } from '@/lib/veil';
@@ -25,10 +27,10 @@ export default function KeptBack({ file, onChange, onOther, onMonths, onTurn, op
   const hidden = file.hidden ?? [], here = staying(hidden), say = example(here), long = isLong(leaving(file));
   const others = useMemo(() => inOtherLetters(file.text), [file.text]);
   const clauses = clausesOf(file);
-  const labs = labsOf(file), bill = labs ? null : billOf(file), statement = labs || bill ? null : statementOf(file), sums = useMemo(() => noCharges(file), [file]);
+  const labs = labsOf(file), bill = labs ? null : billOf(file), statement = labs || bill ? null : statementOf(file), resume = labs || bill || statement ? null : resumeOf(file), sums = useMemo(() => noCharges(file), [file]);
   /** The lines of a statement in which nothing comes back yet. */
-  const lines = useMemo(() => (statement || labs || bill || sums || file.chat || file.mail || file.page || file.twice || isAll(file) ? 0 : rowsIn(file.text).length), [file, statement, labs, bill, sums]);
-  const shown = useMemo(() => pieces(some(statement ? [...STATEMENT_QUESTIONS.map((q, i) => `\u201c${q}\u201d takes along:\n${statementText(statement, STATEMENT_ABOUT[i])}`), `A question of your own takes along:\n${statementText(statement)}`, `and the lines closest to it:\n${file.text}`].join('\n\n') : file.text), staying(file.hidden)), [file, statement]);
+  const lines = useMemo(() => (statement || labs || bill || sums || resume || file.chat || file.mail || file.page || file.twice || isAll(file) ? 0 : rowsIn(file.text).length), [file, statement, labs, bill, sums, resume]);
+  const shown = useMemo(() => pieces(some(statement ? [...STATEMENT_QUESTIONS.map((q, i) => `\u201c${q}\u201d takes along:\n${statementText(statement, STATEMENT_ABOUT[i])}`), `A question of your own takes along:\n${statementText(statement)}`, `and the lines closest to it:\n${file.text}`].join('\n\n') : resume ? resumeText(resume) + ITSELF + resume.body : file.text), staying(file.hidden)), [file, statement, resume]);
 
   /** A photo has been read by somebody's computer already, before anything could be kept back from it. */
   const read = file.photo && <p className="kept__photo"><b>{file.photo} read this off your photo, and saw what you left uncovered.</b> It can misread a number, so compare it with the paper.</p>;
@@ -56,6 +58,7 @@ export default function KeptBack({ file, onChange, onOther, onMonths, onTurn, op
       {read}
       {file.pair && <Changes pair={file.pair} onTurn={onTurn} />}
       {statement && <GoesOut s={statement} between={file.between} more={onMonths && <MoreMonths onFiles={onMonths}>Add more months, or another account</MoreMonths>} />}
+      {resume && <Dates r={resume} />}
       {lines > 0 && !clauses.length && (
         <div className="kept__found">
           <p><b>{lines} lines of a statement, and nothing in them comes back yet</b></p>
@@ -80,7 +83,7 @@ export default function KeptBack({ file, onChange, onOther, onMonths, onTurn, op
           <ul>{file.mail.map((f) => <li key={f}>{f}</li>)}</ul>
         </div>
       )}
-      {clauses.length > 0 && !file.pair && (
+      {clauses.length > 0 && !file.pair && !resume && (
         <div className="kept__found kept__clauses">
           <p><b>Your browser picked out {clauses.length} lines people read too late</b></p>
           <dl>{clauses.map((c, i) => <div key={i}><dt>{c.k === clauses[i - 1]?.k ? <span className="sr">{c.k}</span> : c.k}</dt><dd>{c.at && <span className="num">{c.at}</span>}{c.say}</dd></div>)}</dl>

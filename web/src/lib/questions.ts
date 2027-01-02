@@ -15,6 +15,10 @@ export const LAB_QUESTIONS = ['What do these results mean, in plain words?', 'Wh
 /** An itemized medical bill. Each of these takes along what was found on it, and nothing else of it. */
 export const BILL_QUESTIONS = ['What should I ask the billing office about?', 'Write the letter that asks about it.', 'What am I paying the most for?'] as const;
 export const BILL_ABOUT = ['ask', 'ask', 'what'] as const;
+/** A résumé, before somebody who hires reads it. What its dates say goes along with any question about one. */
+export const RESUME_QUESTIONS = ['What will they ask me about first?', 'Which line sounds weakest, and how would you write it?', 'How do I explain the gap?'] as const;
+/** The same where every month is accounted for. */
+export const RESUME_WHOLE = [RESUME_QUESTIONS[0], RESUME_QUESTIONS[1], 'What does it not say that it should?'] as const;
 /** Messages between people. */
 export const CHAT_QUESTIONS = ['Who is in the wrong here?', 'What did we agree on?', 'What should I write back?'] as const;
 /** An email somebody got. */

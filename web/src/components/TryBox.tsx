@@ -13,7 +13,7 @@ import { SHARE_LEAVES_OUT, shareSealed } from '@/lib/live';
 import { isAll, questionsFor } from '@/lib/attach';
 import { inSeconds } from '@/lib/newcomers';
 import Also from './Also';
-import { AddBill, AddContract, AddFile, AddMail, AddResults, AddStatement, FileName } from './Attach';
+import { AddBill, AddContract, AddFile, AddMail, AddResults, AddResume, AddStatement, FileName } from './Attach';
 import HolderAsk from './HolderAsk';
 import KeyAsk from './KeyAsk';
 import KeptBack, { WhatItRead } from './KeptBack';
@@ -46,7 +46,7 @@ const storeHere = (): Storage | null => { try { return window.localStorage; } ca
 
 /** One press asks. The question goes to a node other people run when one is up, and what the page shows is what the
  * site's router says as it happens: which node took it, the words as they come in, what that node was paid. */
-export default function TryBox({ mail = false, contract = false, statement = false, labs = false, bill = false, first = null, start = null, away: unseen = false, onAgain }: { /** The page is about an email, so it asks for one. */ mail?: boolean; /** The page is about a contract. */ contract?: boolean; /** The page is about a bank statement. */ statement?: boolean; /** The page is about a blood test. */ labs?: boolean; /** The page is about a hospital bill. */ bill?: boolean; /** The model a page is about, chosen from the start. */ first?: string | null; /** An answer to go on from. */ start?: Run | null; /** What starting over means where that answer came from. */ /** It is on the page and out of sight. */ away?: boolean; onAgain?: () => void }) {
+export default function TryBox({ mail = false, contract = false, statement = false, labs = false, bill = false, resume = false, first = null, start = null, away: unseen = false, onAgain }: { /** The page is about an email, so it asks for one. */ mail?: boolean; /** The page is about a contract. */ contract?: boolean; /** The page is about a bank statement. */ statement?: boolean; /** The page is about a blood test. */ labs?: boolean; /** The page is about a hospital bill. */ bill?: boolean; /** The page is about a résumé. */ resume?: boolean; /** The model a page is about, chosen from the start. */ first?: string | null; /** An answer to go on from. */ start?: Run | null; /** What starting over means where that answer came from. */ /** It is on the page and out of sight. */ away?: boolean; onAgain?: () => void }) {
   const [own, setOwn] = useState('');
   const [model, setModel] = useState<string | null>(first);
   const [more, setMore] = useState(''), [all, setAll] = useState(false);
@@ -93,7 +93,7 @@ export default function TryBox({ mail = false, contract = false, statement = fal
   }, [known]);
 
   // On this site's own question page the newest models stand in the open. A page about a letter or a bill has them folded away.
-  const models = [null, ...new Set([...MODELS, ...(first ? [first] : []), ...(known ?? [])])], quiet = mail || contract || statement || labs || bill;
+  const models = [null, ...new Set([...MODELS, ...(first ? [first] : []), ...(known ?? [])])], quiet = mail || contract || statement || labs || bill || resume;
   const shown = all ? models : models.filter((m, i) => (quiet ? model !== null && (m === null || m === model) : i <= NEWEST || m === model));
 
   // What it should know about whoever asks. A page about a letter or a bill sends what is on the paper and nothing else.
@@ -254,6 +254,8 @@ export default function TryBox({ mail = false, contract = false, statement = fal
             <AddResults onFiles={addFiles} disabled={off || busy} />
           ) : bill && !file ? (
             <AddBill onFiles={addFiles} disabled={off || busy} />
+          ) : resume && !file ? (
+            <AddResume onFiles={addFiles} disabled={off || busy} />
           ) : (
             <ul className="ask__qs">
               {questionsFor(file, mail).map((q) => (
@@ -268,7 +270,7 @@ export default function TryBox({ mail = false, contract = false, statement = fal
           )}
           <form className="ask__own" data-over={over || undefined} onSubmit={(e) => { e.preventDefault(); ask(own, near.filter((n) => !turned.includes(n.t))); }}>
             <label className="sr" htmlFor="try-prompt">Your question</label>
-            <input id="try-prompt" value={own} maxLength={400} autoComplete="off" placeholder={file ? 'Or ask your own about it' : mail ? 'Paste the email or text here' : contract ? 'Paste the contract here' : statement ? 'Or paste its lines here' : labs ? 'Paste the results here' : bill ? 'Paste the charges here' : 'Or ask your own'} onChange={(e) => { mic.typed(); setOwn(e.target.value); }} onPaste={paste} />
+            <input id="try-prompt" value={own} maxLength={400} autoComplete="off" placeholder={file ? 'Or ask your own about it' : mail ? 'Paste the email or text here' : contract ? 'Paste the contract here' : statement ? 'Or paste its lines here' : labs ? 'Paste the results here' : bill ? 'Paste the charges here' : resume ? 'Paste its words here' : 'Or ask your own'} onChange={(e) => { mic.typed(); setOwn(e.target.value); }} onPaste={paste} />
             {mic.button}
             <AddFile onFiles={addFiles} disabled={off || busy} />
             <button ref={go} className="pill" type="submit" aria-describedby={near.length ? 'along-says' : undefined} disabled={off || !own.trim()}>Ask</button>

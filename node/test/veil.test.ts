@@ -239,7 +239,7 @@ describe('the page', () => {
 
   it('says that it can miss some, shows the text as it goes, and lets each of them be changed', () => {
     assert.ok(kept.indexOf('Your browser can miss a name, so look before you ask.') < kept.indexOf('<details'), 'and says it before anybody opens anything');
-    assert.match(kept, /pieces\(some\(statement \? \[.*\$\{file\.text\}`\]\.join\('\\n\\n'\) : file\.text\), staying\(file\.hidden\)\)/);
+    assert.match(kept, /pieces\(some\(statement \? \[.*\$\{file\.text\}`\]\.join\('\\n\\n'\) : resume \? resumeText\(resume\) \+ ITSELF \+ resume\.body : file\.text\), staying\(file\.hidden\)\)/);
     assert.match(kept, /'Keep back' : 'Send it'/);
   });
 

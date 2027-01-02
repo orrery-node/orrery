@@ -15,6 +15,7 @@ export const PAGES: Page[] = [
   { path: '/statement', is: 'A bank statement: what leaves by itself' },
   { path: '/blood-test', is: 'A blood test: only its numbers go to the AI' },
   { path: '/hospital-bill', is: 'A hospital bill: what is on it twice' },
+  { path: '/resume', is: 'Your résumé: its gaps, and what they ask first' },
   { path: '/folder', is: 'One question about a folder: only what fits goes' },
   { path: '/invoices', is: 'Five invoices in one table, numbers checked' },
   { path: '/translate', is: 'A letter translated, numbers checked' },

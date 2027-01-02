@@ -104,6 +104,21 @@ export function AddBill({ onFiles, disabled }: { onFiles: (f: File[]) => void; d
   );
 }
 
+/** Where the page is about a résumé: the way to add one, and one made up for whoever has none at hand. */
+export function AddResume({ onFiles, disabled }: { onFiles: (f: File[]) => void; disabled?: boolean }) {
+  const input = useRef<HTMLInputElement>(null), [gone, setGone] = useState(false);
+  return (
+    <div className="att__mail">
+      <button type="button" className="att__drop" disabled={disabled} onClick={() => input.current?.click()}>
+        <b>Add your résumé</b>
+        <span>Drop the PDF or the Word file here, or copy its words and paste them below</span>
+      </button>
+      <input ref={input} type="file" accept=".pdf,.docx,.txt,.md,application/pdf,text/plain" multiple hidden aria-label="The résumé" onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ''; if (f.length) onFiles(f); }} />
+      <p className="att__none">{gone ? 'It could not be loaded. Try again in a moment.' : <>Nothing at hand? Look at <button type="button" className="att__try" disabled={disabled} onClick={() => void import('@/lib/sampleresume').then((m) => m.sampleResume()).then((f) => onFiles([f]), () => setGone(true))}>a résumé</button> we made up.</>}</p>
+    </div>
+  );
+}
+
 /** What banks let people download. */
 const STATEMENTS = '.csv,.tsv,.txt,.pdf,text/csv,text/plain,application/pdf';
 /** More months of the statement that is there, or another account. */
