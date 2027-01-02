@@ -8,9 +8,14 @@ import '../docs/docs.css';
 import '../try/try.css';
 import '../scam/scam.css';
 
+const TITLE = 'Who always writes first?';
+const ABOUT = 'Drop a WhatsApp chat. Your browser counts who writes first, who keeps whom waiting and when it went quiet, then a private AI says who is in the wrong. It reads Person A and Person B.';
+
 export const metadata: Metadata = {
   title: `Your group chat, counted, then read by a private AI — ${NAME}`,
-  description: 'Drop a WhatsApp chat. Your browser counts who writes first, who keeps whom waiting and when it went quiet, then a private AI says who is in the wrong. It reads Person A and Person B.',
+  description: ABOUT,
+  openGraph: { title: TITLE, description: ABOUT, images: [{ url: '/og-chat.jpg', width: 1280, height: 670, alt: 'The brass cylinder of a music box with a pin for each message of a chat, the green ones starting a conversation' }] },
+  twitter: { card: 'summary_large_image', site: '@OrreryNode', creator: '@OrreryNode', title: TITLE, description: ABOUT, images: ['/og-chat.jpg'] },
 };
 
 /** What the browser goes by, in the words of somebody who would count it by hand. */

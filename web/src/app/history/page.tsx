@@ -9,9 +9,14 @@ import '../try/try.css';
 import '../scam/scam.css';
 import './history.css';
 
+const TITLE = 'You told ChatGPT all of this';
+const ABOUT = 'Drop the file ChatGPT or Claude gives you of the talks you kept. Your browser counts the words, the nights and the phone numbers in it, then you go on with any talk in private.';
+
 export const metadata: Metadata = {
   title: `Read your ChatGPT export: what you told it, counted — ${NAME}`,
-  description: 'Drop the file ChatGPT or Claude gives you of the talks you kept. Your browser counts the words, the nights and the phone numbers in it, then you go on with any talk in private.',
+  description: ABOUT,
+  openGraph: { title: TITLE, description: ABOUT, images: [{ url: '/og-history.jpg', width: 1280, height: 670, alt: 'A wooden card drawer labelled ChatGPT, pulled open, with a card for each talk in it' }] },
+  twitter: { card: 'summary_large_image', site: '@OrreryNode', creator: '@OrreryNode', title: TITLE, description: ABOUT, images: ['/og-history.jpg'] },
 };
 
 /** Read on both firms' help pages on 2 January 2027. */

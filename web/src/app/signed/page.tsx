@@ -10,9 +10,14 @@ import '../scam/scam.css';
 import '../check/check.css';
 import './signed.css';
 
+const TITLE = 'Did an AI really say that?';
+const ABOUT = 'Anybody can edit a screenshot of an AI answer. Answers from the Orrery network are signed by the computer that gave them, with a key listed on Solana. Drop the file and see whether a word was changed.';
+
 export const metadata: Metadata = {
   title: `Did an AI really say that? Check who signed it — ${NAME}`,
-  description: 'Anybody can edit a screenshot of an AI answer. Answers from the Orrery network are signed by the computer that gave them, with a key listed on Solana. Drop the file and see whether a word was changed.',
+  description: ABOUT,
+  openGraph: { title: TITLE, description: ABOUT, images: [{ url: '/og-signed.jpg', width: 1280, height: 670, alt: 'A green wax seal in pieces on a letter in which one word was changed' }] },
+  twitter: { card: 'summary_large_image', site: '@OrreryNode', creator: '@OrreryNode', title: TITLE, description: ABOUT, images: ['/og-signed.jpg'] },
 };
 
 /** For whoever is handed an answer and wonders whether it was edited on the way. */

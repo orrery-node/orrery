@@ -8,9 +8,14 @@ import '../docs/docs.css';
 import '../try/try.css';
 import '../scam/scam.css';
 
+const TITLE = 'What will they ask you first?';
+const ABOUT = 'Drop your résumé. Your browser finds the gaps and adds up the years, then a private AI says what an interviewer will ask first. Your name stays with you. No account.';
+
 export const metadata: Metadata = {
   title: `Check your résumé with a private AI — ${NAME}`,
-  description: 'Drop your résumé. Your browser finds the gaps and adds up the years, then a private AI says what an interviewer will ask first. Your name stays with you. No account.',
+  description: ABOUT,
+  openGraph: { title: TITLE, description: ABOUT, images: [{ url: '/og-resume.jpg', width: 1280, height: 670, alt: 'A résumé on a dark desk, with green tiles over the name and the employers and a brass bracket around a gap of 18 months' }] },
+  twitter: { card: 'summary_large_image', site: '@OrreryNode', creator: '@OrreryNode', title: TITLE, description: ABOUT, images: ['/og-resume.jpg'] },
 };
 
 /** What the browser goes by, in the words of somebody who would do the same with a calendar. */

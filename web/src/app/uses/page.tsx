@@ -10,9 +10,12 @@ import './uses.css';
 
 const ABOUT = 'Five real runs of a private AI, recorded: a lease, a crash log, a database, a pull request and a letter. The command for each, what it answered and what the answer cost.';
 
+const TITLE = 'Five things you wouldn’t paste into a chatbot';
 export const metadata: Metadata = {
   title: `What to ask a private AI: a lease, a log, a database — ${NAME}`,
   description: ABOUT,
+  openGraph: { title: TITLE, description: ABOUT, images: [{ url: '/og-uses.jpg', width: 1280, height: 670, alt: 'A receipt for five private AI answers, $0.005111 in all' }] },
+  twitter: { card: 'summary_large_image', site: '@OrreryNode', creator: '@OrreryNode', title: TITLE, description: ABOUT, images: ['/og-uses.jpg'] },
 };
 
 /** Text with `code` in it. */

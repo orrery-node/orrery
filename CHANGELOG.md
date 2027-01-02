@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Everyone** · A link you send somebody now shows what’s behind it. Paste orrerynode.com/history, /chat, /resume, /signed, /burn or /uses into a post or a chat and its own picture stands there: the card drawer, the music box, the résumé with the name covered.
 - **Everyone** · Qwen 3.5 and later answer straight away on orrerynode.com. They have a switch for thinking first, and the site now turns it off, so the 1,000 tokens an answer may take all go into the answer.
 - **Everyone** · What did you tell ChatGPT? Drop the file it gives you of all your talks on orrerynode.com/history, or the one from Claude, and your browser counts the words, the months, the messages after midnight, and the phone numbers, addresses and passwords you typed in. It works with your wifi off. Then pick a talk and go on with it in private: that one is sealed in your browser, with stand-ins for the names it found, and the rest of the file goes nowhere. You can post the numbers as a picture with not one word of yours on it.
 - **Everyone** · In a chat people write each other’s names without a capital, and orrerynode.com now keeps those back as well: “rowan?” leaves your browser as “Person B?”. A name that is an everyday word too, like Will or Rose, still needs its capital, so look before you ask.

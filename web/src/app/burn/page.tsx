@@ -10,9 +10,14 @@ import './burn.css';
 
 export const revalidate = 3600;
 
+const TITLE = '9,662,852 $OREY are gone';
+const ABOUT = `Our dev wallet burned all 9,662,852 $${TICKER} it held, 98 seconds after launch. Any node can burn more with a share of what it earns, and routers check it on Solana.`;
+
 export const metadata: Metadata = {
   title: `The $${TICKER} that is gone, and how a node burns more — ${NAME}`,
-  description: `Our dev wallet burned all 9,662,852 $${TICKER} it held, 98 seconds after launch. Any node can burn more with a share of what it earns, and routers check it on Solana.`,
+  description: ABOUT,
+  openGraph: { title: TITLE, description: ABOUT, images: [{ url: '/og-burn.jpg', width: 1280, height: 670, alt: 'A sheet with the 9,662,852 $OREY of our dev wallet on it, burning on a brass stand' }] },
+  twitter: { card: 'summary_large_image', site: '@OrreryNode', creator: '@OrreryNode', title: TITLE, description: ABOUT, images: ['/og-burn.jpg'] },
 };
 
 /** The one burn that isn't a node's: everything the dev wallet held, in one transaction on 6 November 2026. */
